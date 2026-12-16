@@ -119,6 +119,9 @@ describe('notification catalog', () => {
       // Batch G2 item 12: announcements.
       'engage.announcement.published',
       'engage.announcement.reminder',
+      'engage.event.reminder',
+      'engage.ask.replied',
+      'engage.group.decided',
       'engage.moderation.outcome',
       'engage.kudos.received',
       'engage.survey.open',

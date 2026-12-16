@@ -174,6 +174,32 @@ export class CelebrationPrefsDto {
 }
 
 /** Batch G2 item 100: an update to a space. */
+/** Answer 3319 (1): when and where an event is, its seat limit and the day replies close. */
+export class EventDto {
+  @IsDateString({ strict: true })
+  startsAt!: string;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  endsAt?: string;
+
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(300)
+  venue?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  seats?: number;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  replyBy?: string;
+}
+
 export class PostDto {
   @IsUUID()
   spaceId!: string;
@@ -197,6 +223,100 @@ export class PostDto {
   @IsOptional()
   @IsDateString({ strict: true })
   closesOn?: string;
+
+  /** Answer 3319 (1): an event: the body says what it is. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EventDto)
+  event?: EventDto;
+}
+
+/** Answer 3319 (3) and (4): an idea (with a title) or a question (without). */
+export class AskDto {
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(150)
+  title?: string;
+
+  @trim()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(3000)
+  body!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  anonymous?: boolean;
+}
+
+/** HR's status and reply. */
+export class AskRespondDto {
+  @IsIn(['new', 'under_review', 'planned', 'done', 'not_now', 'answered'])
+  status!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  reply?: string;
+}
+
+export class AskModerateDto {
+  @IsIn(['publish', 'hide'])
+  action!: 'publish' | 'hide';
+}
+
+/** Answer 3319 (4): a session's title, what it is about, and the days questions are open. */
+export class QaSessionDto {
+  @trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(150)
+  title!: string;
+
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(1000)
+  about?: string;
+
+  @IsDateString({ strict: true })
+  opensOn!: string;
+
+  @IsDateString({ strict: true })
+  closesOn!: string;
+}
+
+/** Answer 3319 (5): ask for an interest group. */
+export class GroupRequestDto {
+  @trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(80)
+  name!: string;
+
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(300)
+  about?: string;
+}
+
+export class GroupDecisionDto {
+  @IsIn(['approve', 'decline'])
+  decision!: 'approve' | 'decline';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
+}
+
+/** Answer 3319 (1): Going, Maybe or Not going. */
+export class RsvpDto {
+  @IsIn(['going', 'maybe', 'not_going'])
+  answer!: 'going' | 'maybe' | 'not_going';
 }
 
 /** Batch G2 item 73: thank 1 to 20 colleagues for a company value, with an optional badge. */

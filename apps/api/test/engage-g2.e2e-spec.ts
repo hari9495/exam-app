@@ -10,6 +10,8 @@ import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { AnnouncementsService } from '../src/engage/announcements.service';
 import { SurveysService } from '../src/engage/surveys.service';
+import { FeedService } from '../src/engage/feed.service';
+import { CalendarFeedService } from '../src/time/calendar-feed.service';
 
 // Batch G2 (M09 Engage), end to end against the real database (forced RLS, the app role): item 12 announcements: the
 // key, the audience by location and department, the email rule, scheduling, reading and acknowledging, reminders by
@@ -569,6 +571,46 @@ describe('Batch G2 Engage', () => {
       expect(closed.poll).toMatchObject({ closed: true, votes: [0, 1] });
     });
 
+    it('answer 3319 (1): events: a start in the future, seats, reply-by; Going / Maybe / Not going; full; closed; reminded the day before once', async () => {
+      const hsr = ((await api('emp1', 'get', '/engage/my/spaces').expect(200)).body as { id: string; name: string }[]).find((x) => x.name === 'Hosur plant')!.id;
+      const start = new Date(Date.now() + 3 * 86_400_000).toISOString();
+      const ev = (event: object, extra: object = {}) => api('emp1', 'post', '/engage/my/posts').send({ spaceId: hsr, body: 'Diwali lunch in the canteen', event: { startsAt: start, seats: 1, ...event }, ...extra });
+      await ev({ startsAt: new Date(Date.now() - 60_000).toISOString() }).expect(400);
+      await ev({ startsAt: shift(3) }).expect(400);
+      await ev({ endsAt: new Date(Date.now() - 60_000).toISOString() }).expect(400);
+      await ev({ replyBy: shift(5) }).expect(400);
+      await ev({ seats: 0 }).expect(400);
+      await ev({}, { options: ['a', 'b'], closesOn: shift(2) }).expect(400);
+      const p = (await ev({ venue: 'Canteen, block B', replyBy: shift(2) }).expect(201)).body;
+      const seen = ((await api('r1', 'get', '/engage/my/feed').expect(200)).body.posts as { id: string; kind: string; event: object }[]).find((x) => x.id === p.id)!;
+      expect(seen).toMatchObject({ kind: 'event', event: { venue: 'Canteen, block B', seats: 1, going: 0, mine: null, full: false, closed: false } });
+      expect((await api('r1', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'going' }).expect(200)).body).toMatchObject({ going: 1, mine: 'going', full: true });
+      await api('r1', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'going' }).expect(200);
+      expect((await api('r2', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'going' }).expect(409)).body.code).toBe('ENGAGE_EVENT_FULL');
+      expect((await api('r2', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'maybe' }).expect(200)).body).toMatchObject({ going: 1, maybe: 1, mine: 'maybe' });
+      await api('r2', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'yes' }).expect(400);
+      await api('emp2', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'going' }).expect(404);
+      await api('empB', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'going' }).expect(404);
+      // It is in the calendar link of people who answered Going or Maybe, not of others.
+      const cal = app.get(CalendarFeedService) as unknown as { events: (tx: unknown, c: unknown, userId: string, now: Date) => Promise<{ id: string; summary: string }[]> };
+      const inCal = (who: Who) => inA((tx) => cal.events(tx, { organizationId: org.A.id, isSuperAdmin: false }, users[who], new Date()));
+      expect((await inCal('r1')).filter((e) => e.id === `event-${p.id}`).map((e) => e.summary)).toEqual(['Event: Diwali lunch in the canteen']);
+      expect((await inCal('r3')).some((e) => e.id === `event-${p.id}`)).toBe(false);
+      // A poll is not an event.
+      const poll = (await api('emp1', 'post', '/engage/my/posts').send({ spaceId: hsr, body: 'Tea?', options: ['Yes', 'No'], closesOn: shift(2) }).expect(201)).body;
+      await api('r1', 'post', `/engage/my/posts/${poll.id}/rsvp`).send({ answer: 'going' }).expect(400);
+      // The day before: Going and Maybe reminded, once; Not going never.
+      await api('emp1', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'not_going' }).expect(200);
+      const feed = app.get(FeedService);
+      const dayBefore = new Date(new Date(start).getTime() - 86_400_000);
+      expect(await feed.remindEvents(dayBefore)).toBeGreaterThanOrEqual(1);
+      expect(await feed.remindEvents(dayBefore)).toBe(0);
+      expect(await inA((tx) => tx.userNotification.count({ where: { type: 'engage.event.reminder', entityId: p.id } }))).toBe(2);
+      // Replies close after the reply-by day.
+      await inA((tx) => tx.engPost.update({ where: { id: p.id }, data: { eventReplyBy: new Date(`${shift(-1)}T00:00:00Z`) } }));
+      expect((await api('r2', 'post', `/engage/my/posts/${p.id}/rsvp`).send({ answer: 'not_going' }).expect(409)).body.code).toBe('ENGAGE_EVENT_CLOSED');
+    });
+
     it('another company sees none of it (surveys)', async () => {
       expect((await api('adminB', 'get', '/engage/surveys').expect(200)).body).toEqual([]);
       await api('adminB', 'get', `/engage/surveys/${ids.survey}/results`).expect(404);
@@ -662,6 +704,125 @@ describe('Batch G2 Engage', () => {
       expect(n.contextText).not.toMatch(/IDIOT/i);
       expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: users.emp1, type: 'engage.moderation.routed' } }))).toBe(0);
       await api('adminB', 'post', `/engage/moderation/posts/${ids.held}/route-to-hr`).expect(404);
+    });
+  });
+
+  describe('answers 3319 (3), (4): the ideas box and ask-leadership sessions', () => {
+    type Ask = { id: string; title: string | null; author: string | null; votes: number; voted: boolean; status: string; reply: { text: string } | null; state: string; mine: boolean };
+    const ideas = async (who: Who) => (await api(who, 'get', '/engage/my/ideas').expect(200)).body as { canAnonymous: boolean; canManage: boolean; ideas: Ask[] };
+
+    it('ideas: share, upvote (a toggle), HR sets the status with a reply and the author is told; the key only', async () => {
+      await api('emp1', 'post', '/engage/my/ideas').send({ body: 'No title' }).expect(400);
+      await api('emp1', 'post', '/engage/my/ideas').send({ title: 'Ok', body: 'Too short a title' }).expect(400);
+      const idea = (await api('emp1', 'post', '/engage/my/ideas').send({ title: 'Water cooler on floor 2', body: 'The walk to floor 1 takes ten minutes.' }).expect(201)).body;
+      expect(idea.state).toBe('published');
+      expect((await api('emp2', 'post', `/engage/my/asks/${idea.id}/vote`).expect(200)).body).toEqual({ voted: true, votes: 1 });
+      expect((await api('emp2', 'post', `/engage/my/asks/${idea.id}/vote`).expect(200)).body).toEqual({ voted: false, votes: 0 });
+      await api('emp2', 'post', `/engage/my/asks/${idea.id}/vote`).expect(200);
+      expect((await ideas('emp2')).ideas.find((x) => x.id === idea.id)).toMatchObject({ author: expect.stringContaining('emp1'), votes: 1, voted: true, status: 'new', mine: false });
+      expect((await ideas('emp2')).canManage).toBe(false);
+      await api('emp1', 'put', `/engage/moderation/asks/${idea.id}`).send({ status: 'planned', reply: 'Yes' }).expect(403);
+      await api('hr', 'put', `/engage/moderation/asks/${idea.id}`).send({ status: 'planned' }).expect(400);
+      await api('hr', 'put', `/engage/moderation/asks/${idea.id}`).send({ status: 'answered', reply: 'x' }).expect(400);
+      await api('hr', 'put', `/engage/moderation/asks/${idea.id}`).send({ status: 'planned', reply: 'Ordered; it arrives next month.' }).expect(200);
+      expect((await ideas('emp1')).ideas.find((x) => x.id === idea.id)).toMatchObject({ status: 'planned', reply: { text: 'Ordered; it arrives next month.' } });
+      expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: users.emp1, type: 'engage.ask.replied', entityId: idea.id } }))).toBe(1);
+      expect(await inA((tx) => tx.auditLog.count({ where: { entityId: idea.id, action: 'engage.ask.responded' } }))).toBe(1);
+      // Another company sees none of it.
+      expect((await ideas('empB')).ideas.some((x) => x.id === idea.id)).toBe(false);
+      await api('empB', 'post', `/engage/my/asks/${idea.id}/vote`).expect(404);
+    });
+
+    it('ideas: anonymous only when the company allows it, and then no name is kept anywhere; a blocked word holds it for a moderator', async () => {
+      expect((await ideas('emp1')).canAnonymous).toBe(false);
+      await api('emp1', 'post', '/engage/my/ideas').send({ title: 'Quiet room', body: 'A room for calls.', anonymous: true }).expect(400);
+      const on = await inA((tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'engage.ideas_anonymous', value: 'on' } }));
+      const anon = (await api('emp1', 'post', '/engage/my/ideas').send({ title: 'Quiet room', body: 'A room for calls.', anonymous: true }).expect(201)).body;
+      expect(await inA((tx) => tx.engAsk.findUniqueOrThrow({ where: { id: anon.id } }))).toMatchObject({ authorUserId: null });
+      expect(await inA((tx) => tx.auditLog.findFirstOrThrow({ where: { entityId: anon.id } }))).toMatchObject({ actorUserId: null });
+      expect((await ideas('hr')).ideas.find((x) => x.id === anon.id)).toMatchObject({ author: null, mine: false });
+      await inA((tx) => tx.setting.delete({ where: { id: on.id } }));
+      const held = (await api('emp1', 'post', '/engage/my/ideas').send({ title: 'Fire the idiot manager', body: 'Please.' }).expect(201)).body;
+      expect(held.state).toBe('held');
+      expect((await ideas('emp2')).ideas.some((x) => x.id === held.id)).toBe(false);
+      expect((await ideas('emp1')).ideas.find((x) => x.id === held.id)?.state).toBe('held');
+      await api('emp2', 'post', `/engage/my/asks/${held.id}/vote`).expect(404);
+      await api('emp1', 'post', `/engage/moderation/asks/${held.id}/state`).send({ action: 'hide' }).expect(403);
+      expect((await api('hr', 'post', `/engage/moderation/asks/${held.id}/state`).send({ action: 'hide' }).expect(200)).body.state).toBe('hidden');
+      await api('hr', 'post', `/engage/moderation/asks/${held.id}/state`).send({ action: 'hide' }).expect(409);
+      expect((await ideas('emp1')).ideas.some((x) => x.id === held.id)).toBe(false);
+    });
+
+    it('sessions: engage.announce plans one; questions only while open; HR answers; another company sees none', async () => {
+      await api('emp1', 'post', '/engage/announcements/qa').send({ title: 'Ask the CEO', opensOn: today, closesOn: shift(7) }).expect(403);
+      await api('hr', 'post', '/engage/announcements/qa').send({ title: 'Ask the CEO', opensOn: shift(-1), closesOn: shift(7) }).expect(400);
+      await api('hr', 'post', '/engage/announcements/qa').send({ title: 'Ask the CEO', opensOn: shift(3), closesOn: shift(1) }).expect(400);
+      await api('hr', 'post', '/engage/announcements/qa').send({ title: 'Ask the CEO', opensOn: today, closesOn: shift(120) }).expect(400);
+      const s = (await api('hr', 'post', '/engage/announcements/qa').send({ title: 'Ask the CEO, December', about: 'Arjun answers live on the 20th.', opensOn: today, closesOn: shift(7) }).expect(201)).body;
+      const later = (await api('hr', 'post', '/engage/announcements/qa').send({ title: 'Ask the CFO', opensOn: shift(10), closesOn: shift(12) }).expect(201)).body;
+      const list = (await api('emp1', 'get', '/engage/my/qa').expect(200)).body as { canPlan: boolean; sessions: { id: string; open: boolean }[] };
+      expect(list.canPlan).toBe(false);
+      expect(list.sessions.find((x) => x.id === s.id)?.open).toBe(true);
+      expect(list.sessions.find((x) => x.id === later.id)?.open).toBe(false);
+      expect((await api('emp1', 'post', `/engage/my/qa/${later.id}/questions`).send({ body: 'When is the bonus?' }).expect(409)).body.code).toBe('ENGAGE_QA_CLOSED');
+      await api('emp1', 'post', `/engage/my/qa/${s.id}/questions`).send({ title: 'No', body: 'Titles are for ideas' }).expect(400);
+      await api('emp1', 'post', `/engage/my/qa/${s.id}/questions`).send({ body: 'Anonymous?', anonymous: true }).expect(400);
+      const q = (await api('emp1', 'post', `/engage/my/qa/${s.id}/questions`).send({ body: 'Will we open a Pune office?' }).expect(201)).body;
+      await api('emp2', 'post', `/engage/my/asks/${q.id}/vote`).expect(200);
+      await api('hr', 'put', `/engage/moderation/asks/${q.id}`).send({ status: 'planned', reply: 'x' }).expect(400);
+      await api('hr', 'put', `/engage/moderation/asks/${q.id}`).send({ status: 'answered', reply: 'Yes, in March.' }).expect(200);
+      const board = (await api('emp2', 'get', `/engage/my/qa/${s.id}`).expect(200)).body as { session: { questions: number }; questions: Ask[] };
+      expect(board.session.questions).toBe(1);
+      expect(board.questions[0]).toMatchObject({ votes: 1, voted: true, status: 'answered', reply: { text: 'Yes, in March.' } });
+      await api('adminB', 'get', `/engage/my/qa/${s.id}`).expect(404);
+      await api('empB', 'post', `/engage/my/qa/${s.id}/questions`).send({ body: 'Hello?' }).expect(404);
+      expect(((await api('empB', 'get', '/engage/my/qa').expect(200)).body.sessions as unknown[]).length).toBe(0);
+    });
+  });
+
+  describe('answer 3319 (5): interest groups', () => {
+    it('off by default; asked for, approved by HR (the asker joins); join, post, leave; declined with a reason; names unique; another company sees none', async () => {
+      expect((await api('emp1', 'get', '/engage/my/groups').expect(200)).body).toMatchObject({ on: false, canDecide: false });
+      await api('emp1', 'post', '/engage/my/groups').send({ name: 'Weekend cricket' }).expect(403);
+      const on = await inA((tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'engage.interest_groups', value: 'on' } }));
+      await api('emp1', 'post', '/engage/my/groups').send({ name: 'ab' }).expect(400);
+      await api('emp1', 'post', '/engage/my/groups').send({ name: 'Idiot club' }).expect(400);
+      const g = (await api('emp1', 'post', '/engage/my/groups').send({ name: 'Weekend cricket', about: 'Tennis-ball cricket on Saturdays.' }).expect(201)).body;
+      expect((await api('emp2', 'post', '/engage/my/groups').send({ name: 'weekend CRICKET' }).expect(409)).body.code).toBe('ENGAGE_GROUP_EXISTS');
+      // Not a space until approved.
+      expect(((await api('emp1', 'get', '/engage/my/spaces').expect(200)).body as { id: string }[]).some((x) => x.id === g.id)).toBe(false);
+      expect((await api('hr', 'get', '/engage/my/groups').expect(200)).body.requests.map((r: { id: string }) => r.id)).toContain(g.id);
+      expect((await api('emp2', 'get', '/engage/my/groups').expect(200)).body.requests).toEqual([]);
+      await api('emp1', 'post', `/engage/moderation/groups/${g.id}`).send({ decision: 'approve' }).expect(403);
+      await api('hr', 'post', `/engage/moderation/groups/${g.id}`).send({ decision: 'decline' }).expect(400);
+      expect((await api('hr', 'post', `/engage/moderation/groups/${g.id}`).send({ decision: 'approve' }).expect(200)).body.state).toBe('active');
+      await api('hr', 'post', `/engage/moderation/groups/${g.id}`).send({ decision: 'approve' }).expect(404);
+      expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: users.emp1, type: 'engage.group.decided', entityId: g.id } }))).toBe(1);
+      const dir = (who: Who) => api(who, 'get', '/engage/my/spaces').expect(200).then((r) => (r.body as { id: string; kind: string; members: number; joined: boolean }[]).find((x) => x.id === g.id));
+      expect(await dir('emp1')).toMatchObject({ kind: 'interest', members: 1, joined: true });
+      expect(await dir('emp2')).toMatchObject({ joined: false });
+      // Only members post and read there.
+      await api('emp2', 'post', '/engage/my/posts').send({ spaceId: g.id, body: 'Can I play?' }).expect(404);
+      expect((await api('emp2', 'post', `/engage/my/spaces/${g.id}/join`).expect(200)).body).toEqual({ joined: true, members: 2 });
+      const post = (await api('emp2', 'post', '/engage/my/posts').send({ spaceId: g.id, body: 'Can I play?' }).expect(201)).body;
+      expect(post.state).toBe('published');
+      expect(((await api('emp1', 'get', `/engage/my/feed?spaceId=${g.id}`).expect(200)).body.posts as { id: string }[]).map((p) => p.id)).toContain(post.id);
+      await api('r1', 'get', `/engage/my/feed?spaceId=${g.id}`).expect(404);
+      expect((await api('emp2', 'post', `/engage/my/spaces/${g.id}/leave`).expect(200)).body).toEqual({ joined: false, members: 1 });
+      // A location space can't be joined or left.
+      const hsr = ((await api('emp1', 'get', '/engage/my/spaces').expect(200)).body as { id: string; name: string }[]).find((x) => x.name === 'Hosur plant')!.id;
+      await api('emp1', 'post', `/engage/my/spaces/${hsr}/leave`).expect(404);
+      // Declined with a reason; the asker sees it.
+      const d = (await api('emp2', 'post', '/engage/my/groups').send({ name: 'Fantasy league' }).expect(201)).body;
+      await api('hr', 'post', `/engage/moderation/groups/${d.id}`).send({ decision: 'decline', reason: 'Betting is against the code of conduct.' }).expect(200);
+      expect((await api('emp2', 'get', '/engage/my/groups').expect(200)).body.requests).toEqual([expect.objectContaining({ id: d.id, state: 'declined', declineReason: 'Betting is against the code of conduct.' })]);
+      // Joining stops when groups are switched off; leaving still works.
+      await inA((tx) => tx.setting.delete({ where: { id: on.id } }));
+      await api('emp2', 'post', `/engage/my/spaces/${g.id}/join`).expect(403);
+      await api('emp1', 'post', `/engage/my/spaces/${g.id}/leave`).expect(200);
+      // Another company sees none of it.
+      await api('empB', 'post', `/engage/my/spaces/${g.id}/join`).expect(404);
+      await api('adminB', 'post', `/engage/moderation/groups/${d.id}`).send({ decision: 'approve' }).expect(404);
     });
   });
 

@@ -78,8 +78,8 @@ const PANELS: Record<GrowthArea, { title: string; items: string[]; by: Partial<R
   },
   engage: {
     title: 'Engage',
-    items: ['Feed', 'Announcements', 'Surveys', 'Recognition', 'Moderation'],
-    by: { emp: ['Feed', 'Surveys', 'Recognition'], mgr: ['Feed', 'Surveys', 'Recognition'], hr: ['Feed', 'Announcements', 'Surveys', 'Recognition'] },
+    items: ['Feed', 'Announcements', 'Surveys', 'Recognition', 'Ideas', 'Ask leadership', 'Moderation'],
+    by: { emp: ['Feed', 'Surveys', 'Recognition', 'Ideas', 'Ask leadership'], mgr: ['Feed', 'Surveys', 'Recognition', 'Ideas', 'Ask leadership'], hr: ['Feed', 'Announcements', 'Surveys', 'Recognition', 'Ideas', 'Ask leadership'] },
   },
 };
 
@@ -666,6 +666,50 @@ export function PollBlock({ poll, onVote }: { poll: PollData; onVote?: (i: numbe
 
 export type PostType = 'Announcement' | 'Update' | 'Kudos' | 'Celebration' | 'Poll' | 'Event';
 
+/** Answer 3319 (1): an event's place in the feed; mine/closed/seats/replyBy come from the live feed. */
+export interface EventData {
+  when: string;
+  where: string;
+  going: number;
+  maybe?: number;
+  seats?: number | null;
+  replyBy?: Date | null;
+  mine?: RsvpAnswer | null;
+  full?: boolean;
+  closed?: boolean;
+}
+export type RsvpAnswer = 'going' | 'maybe' | 'not_going';
+const RSVP_OPTIONS: { value: RsvpAnswer; label: string }[] = [
+  { value: 'going', label: 'Going' },
+  { value: 'maybe', label: 'Maybe' },
+  { value: 'not_going', label: 'Not going' },
+];
+
+/** Answer 3319 (1): when and where, the counts, and my answer (a pick-one Segment) while replies are open. */
+export function EventBlock({ event, onRsvp }: { event: EventData; onRsvp?: (a: RsvpAnswer) => void }) {
+  const left = event.seats != null ? Math.max(event.seats - event.going, 0) : null;
+  return (
+    <div className="yx-post__event">
+      <p>
+        <Icon icon={CalendarDays} /> {event.when}
+        {event.where ? ` · ${event.where}` : ''} · {event.going} going{event.maybe ? `, ${event.maybe} maybe` : ''}
+        {left != null ? ` · ${left === 0 ? 'no seats left' : `${left} of ${event.seats} seats left`}` : ''}
+      </p>
+      {event.closed ? (
+        <Text size="sm" tone="secondary">
+          Replies have closed.{event.mine ? ` You answered ${RSVP_OPTIONS.find((o) => o.value === event.mine)!.label}.` : ''}
+        </Text>
+      ) : onRsvp ? (
+        <>
+          <Segment label="Your answer" options={RSVP_OPTIONS} value={event.mine ?? null} onChange={onRsvp} />
+          {event.replyBy && <Text size="sm" tone="secondary">Reply by {formatDate(event.replyBy)}.</Text>}
+          {event.full && event.mine !== 'going' && <Text size="sm" tone="secondary">All seats are taken. Answer Maybe to hear if one frees up.</Text>}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export interface FeedPost {
   id: string;
   type: PostType;
@@ -684,7 +728,7 @@ export interface FeedPost {
   value?: string;
   to?: string[];
   points?: number;
-  event?: { when: string; where: string; going: number };
+  event?: EventData;
   ack?: { required: boolean; done?: boolean; due?: Date };
   /** Batch G2 item 100: Pending = waiting for a moderator's approval (shown to its author only). */
   state?: 'Published' | 'Held' | 'Hidden' | 'Pending';
@@ -695,7 +739,7 @@ const TYPE_TONE: Record<PostType, BadgeTone> = { Announcement: 'info', Update: '
 /** One feed item: author, space, type, body, poll / kudos / event block, reactions, comments, report (M09 §3). */
 /** `social` false hides Like and Comment (batch G2: an announcement before the feed's reactions are live). onAck may be async: a failure undoes it. */
 /** Batch G2 item 100: onLike (may be async; a failure undoes it) and onComment open the live actions. */
-export function PostCard({ post, now, onAck, onReport, social = true, onLike, onComment, onVote }: { post: FeedPost; now: Date; onAck?: () => void | Promise<unknown>; onReport?: () => void; social?: boolean; onLike?: () => void | Promise<unknown>; onComment?: () => void; onVote?: (i: number) => void }) {
+export function PostCard({ post, now, onAck, onReport, social = true, onLike, onComment, onVote, onRsvp }: { post: FeedPost; now: Date; onAck?: () => void | Promise<unknown>; onReport?: () => void; social?: boolean; onLike?: () => void | Promise<unknown>; onComment?: () => void; onVote?: (i: number) => void; onRsvp?: (a: RsvpAnswer) => void }) {
   const [reacted, setReacted] = useState(!!post.reacted);
   const [acked, setAcked] = useState(!!post.ack?.done);
   const mins = Math.round((now.getTime() - post.at.getTime()) / 60000);
@@ -742,11 +786,7 @@ export function PostCard({ post, now, onAck, onReport, social = true, onLike, on
       )}
       <div className="yx-post__body">{post.body}</div>
       {post.poll && <PollBlock poll={post.poll} onVote={onVote} />}
-      {post.event && (
-        <p className="yx-post__event">
-          <Icon icon={CalendarDays} /> {post.event.when} · {post.event.where} · {post.event.going} going
-        </p>
-      )}
+      {post.event && <EventBlock event={post.event} onRsvp={onRsvp} />}
       {post.ack?.required && (
         <div className="yx-post__ack">
           {acked ? (

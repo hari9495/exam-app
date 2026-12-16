@@ -4,7 +4,7 @@ import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MobileAnnouncementScreen } from '@yukthix/ui/frame';
 import { usePhone } from '../../../../lib/yx-phone';
-import { FeedScreen, type Celebration, type FeedComment, type LiveFeedPost, type LiveSpace, type LiveUpdate } from '@yukthix/ui/engage';
+import { FeedScreen, type Celebration, type FeedComment, type LiveFeedPost, type LiveGroups, type LiveSpace, type LiveUpdate } from '@yukthix/ui/engage';
 import { engageState, useEngage, useEngageWrite } from '../../../../lib/yx-engage';
 import { useAuth } from '../../../../lib/auth-context';
 import { apiFetch } from '../../../../lib/api-client';
@@ -21,8 +21,11 @@ function EngageFeed() {
   const { accessToken } = useAuth();
   const [space, setSpace] = useState<string | null>(null);
   const posts = useEngage<LiveFeedPost[]>('/my/announcements');
-  const feed = useEngage<{ spaces: LiveSpace[]; posts: LiveUpdate[]; can: { moderate: boolean } }>(`/my/feed${space ? `?spaceId=${id(space)}` : ''}`);
+  const feed = useEngage<{ spaces: LiveSpace[]; posts: LiveUpdate[]; can: { moderate: boolean }; blockedWords: string[] }>(`/my/feed${space ? `?spaceId=${id(space)}` : ''}`);
   const directory = useEngage<LiveSpace[]>('/my/spaces');
+  // Answer 3319 (5): interest groups (on or off, the requests I may see).
+  const groups = useEngage<LiveGroups>('/my/groups');
+  const tab = useSearchParams()?.get('tab');
   const surveys = useEngage<{ id: string; name: string; closesOn: string; questions: number; anonymous: boolean }[]>('/my/surveys');
   const celebrations = useEngage<Celebration[]>('/my/celebrations');
   const mine = useEngage<{ birthday: boolean; anniversary: boolean; newJoiner: boolean }>('/my/celebrations/mine');
@@ -53,6 +56,15 @@ function EngageFeed() {
         onApproval: feed.data?.can.moderate ? (s, approval) => write('PUT', `/moderation/spaces/${id(s)}`, { approval }) : undefined,
         // Batch G2 items 74 and 75: a vote on a poll; the first open survey for me.
         onVote: (p, option) => write('POST', `/my/posts/${id(p)}/vote`, { option }),
+        // Answer 3319 (1): my answer to an event.
+        onRsvp: (p, answer) => write('POST', `/my/posts/${id(p)}/rsvp`, { answer }),
+        // Answer 3319 (5): interest groups.
+        groups: groups.data ?? null,
+        blockedWords: feed.data?.blockedWords ?? [],
+        onRequestGroup: groups.data?.on ? (g) => write('POST', '/my/groups', g) : undefined,
+        onDecideGroup: groups.data?.canDecide ? (g, decision, reason) => write('POST', `/moderation/groups/${id(g)}`, { decision, reason }) : undefined,
+        onJoin: (s, join) => write('POST', `/my/spaces/${id(s)}/${join ? 'join' : 'leave'}`),
+        ...(tab === 'spaces' ? { start: { tab: 'spaces' as const } } : {}),
         openSurvey: surveys.data?.[0] ?? null,
         onTakeSurvey: (s) => router.push(`/yx/engage/surveys/${id(s)}/take`),
         // Batch G2 item 76: today's celebrations and my own choices.

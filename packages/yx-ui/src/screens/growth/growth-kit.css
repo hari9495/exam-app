@@ -142,7 +142,10 @@
 .yx-post__body p { margin: 0 0 var(--yx-space-2); }
 .yx-post__body p:last-child { margin-bottom: 0; }
 .yx-post__kudos { margin: 0; display: flex; align-items: center; gap: var(--yx-space-2); flex-wrap: wrap; }
-.yx-post__event, .yx-post__ack { margin: 0; display: flex; align-items: center; gap: var(--yx-space-2); flex-wrap: wrap; color: var(--yx-color-text-secondary); }
+.yx-post__ack { margin: 0; display: flex; align-items: center; gap: var(--yx-space-2); flex-wrap: wrap; color: var(--yx-color-text-secondary); }
+/* Answer 3319 (1): the event line, then the answer and its notes, stacked. */
+.yx-post__event { display: flex; flex-direction: column; align-items: flex-start; gap: var(--yx-space-2); color: var(--yx-color-text-secondary); }
+.yx-post__event > p { margin: 0; display: flex; align-items: center; gap: var(--yx-space-2); flex-wrap: wrap; }
 .yx-post__ack { padding: var(--yx-space-2) var(--yx-space-3); background: var(--yx-color-info-bg); border-radius: var(--yx-radius-control); color: var(--yx-color-text); }
 .yx-post__foot { display: flex; gap: var(--yx-space-2); flex-wrap: wrap; }
 

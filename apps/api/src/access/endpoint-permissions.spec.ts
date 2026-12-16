@@ -156,7 +156,7 @@ const IMPLICIT: Record<string, string[]> = {
   // Batch G2 item 12: announcements need engage.announce; the feed is one's own (audience checked per announcement).
   AnnouncementsController: [],
   // Items 100, 73, 74, 75: my spaces, an invitation, my own team or a readable post (404 otherwise).
-  MyEngageController: ['announcements', 'acknowledge', 'feed', 'spaces', 'post', 'like', 'comments', 'comment', 'reportPost', 'reportComment', 'kudosOptions', 'giveKudos', 'wall', 'vote', 'mySurveys', 'toTake', 'answer', 'teamSurveys', 'teamResults', 'myPlan', 'savePlan', 'celebrationsToday', 'myCelebrations', 'setMyCelebrations'],
+  MyEngageController: ['announcements', 'acknowledge', 'feed', 'spaces', 'post', 'like', 'comments', 'comment', 'reportPost', 'reportComment', 'kudosOptions', 'giveKudos', 'wall', 'vote', 'rsvp', 'ideas', 'shareIdea', 'voteAsk', 'qaSessions', 'qaSession', 'askQuestion', 'groups', 'requestGroup', 'joinGroup', 'leaveGroup', 'mySurveys', 'toTake', 'answer', 'teamSurveys', 'teamResults', 'myPlan', 'savePlan', 'celebrationsToday', 'myCelebrations', 'setMyCelebrations'],
   SurveysController: [],
   ModerationController: [],
   ExitsController: ['mine', 'myExit', 'resign', 'withdraw', 'dispute', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only); 3308 (6) dispute: one's own HR-recorded resignation

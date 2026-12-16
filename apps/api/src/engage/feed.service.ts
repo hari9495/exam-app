@@ -10,6 +10,11 @@ import { AnnouncementsService } from './announcements.service';
 import { CommentDto, ModerateDto, PostDto } from './dto';
 import { blockedWord } from './engage-rules';
 
+/** The kinds of post that live in spaces (announcements have their own list). Answer 3319 (1) adds events. */
+const FEED_KINDS = ['update', 'kudos', 'poll', 'event'];
+const IST_MS = 330 * 60_000;
+const istDay = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
+
 // Batch G2 item 100 (M09 Q1-Q2, ENG-01 / ENG-02 / ENG-11; answer 2601). Spaces: the company, each location, each
 // department (made when the feed is first read). A person is in the company space and in the spaces of their job today.
 // Posting: location and department spaces are open to their members unless a moderator switched on approval; on the
@@ -28,6 +33,11 @@ export class FeedService {
     private readonly notifications: NotificationsService,
     private readonly announcements: AnnouncementsService,
   ) {}
+
+  /** The signed-in user (asks share the rule). */
+  meOf(user: ScopeUser, acting = false) {
+    return this.me(user, acting);
+  }
 
   private me(user: ScopeUser, acting = false) {
     if (!user.userId) throw new ForbiddenException('Not signed in.');
@@ -62,15 +72,21 @@ export class FeedService {
     if (missing.length) await tx.engSpace.createMany({ data: missing, skipDuplicates: true });
     const all = missing.length ? await tx.engSpace.findMany({ where: { organizationId: org } }) : have;
     // Names follow the location and department (renamed there); archived locations leave the list.
-    const name = (s: (typeof all)[number]) => (s.kind === 'location' ? locations.find((l) => l.id === s.refId)?.name : s.kind === 'department' ? departments.find((d) => d.id === s.refId)?.name : 'Company');
-    const order = ['company', 'location', 'department'];
+    // Answer 3319 (5): an interest group is a space once HR approved it.
+    const name = (s: (typeof all)[number]) => (s.kind === 'location' ? locations.find((l) => l.id === s.refId)?.name : s.kind === 'department' ? departments.find((d) => d.id === s.refId)?.name : s.kind === 'interest' ? (s.state === 'active' ? s.name : undefined) : 'Company');
+    const order = ['company', 'location', 'department', 'interest'];
     return all
       .filter((s) => name(s))
       .map((s) => ({ id: s.id, kind: s.kind, refId: s.refId, name: name(s)!, approval: s.approval }))
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
   }
 
-  private members(tx: Tx, org: string, s: Space, userId?: string) {
+  private async members(tx: Tx, org: string, s: Space, userId?: string) {
+    if (s.kind === 'interest') {
+      // Answer 3319 (5): the people who joined, while they still work here.
+      const joined = new Set((await tx.engSpaceMember.findMany({ where: { organizationId: org, spaceId: s.id, ...(userId ? { userId } : {}) }, select: { userId: true } })).map((m) => m.userId));
+      return joined.size ? (await this.announcements.audience(tx, org, [], [], userId)).filter((p) => joined.has(p.userId)) : [];
+    }
     return this.announcements.audience(tx, org, s.kind === 'location' ? [s.refId!] : [], s.kind === 'department' ? [s.refId!] : [], userId);
   }
 
@@ -98,6 +114,77 @@ export class FeedService {
     });
   }
 
+  /** Answer 3319 (5): whether groups are on, and the group requests I may see (mine; every one for a moderator). */
+  groups(ctx: TenantContext, user: ScopeUser) {
+    const me = this.me(user);
+    return this.companyWide(user, 'engage.moderate').then((moderate) =>
+      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const rows = await tx.engSpace.findMany({ where: { organizationId: c.organizationId, kind: 'interest', state: { in: moderate ? ['requested'] : ['requested', 'declined'] }, ...(moderate ? {} : { requestedBy: me }) }, orderBy: { createdAt: 'desc' }, take: 100 });
+        const who = await this.names(tx, c.organizationId, rows.map((r) => r.requestedBy));
+        return {
+          on: (await settingFor(tx, c, 'engage.interest_groups', ANY_ENTITY)) === 'on',
+          canDecide: moderate,
+          requests: rows.map((r) => ({ id: r.id, name: r.name, about: r.about, by: (r.requestedBy && who.get(r.requestedBy)?.name) || 'Former user', mine: r.requestedBy === me, at: r.createdAt.toISOString(), state: r.state as 'requested' | 'declined', declineReason: r.declineReason })),
+        };
+      }),
+    );
+  }
+
+  private async groupsOn(tx: Tx, c: CompanyContext) {
+    if ((await settingFor(tx, c, 'engage.interest_groups', ANY_ENTITY)) !== 'on') throw new ForbiddenException('Interest groups are switched off in your company.');
+  }
+
+  /** Answer 3319 (5): ask for an interest group; HR approves it. */
+  requestGroup(ctx: TenantContext, user: ScopeUser, dto: { name: string; about?: string }) {
+    const me = this.me(user, true);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      await this.groupsOn(tx, c);
+      const word = blockedWord(`${dto.name} ${dto.about ?? ''}`, (await this.settings(tx, c)).words);
+      if (word) throw new BadRequestException(`The name or description has a word on the company’s blocked list (${word}).`);
+      const clash = await tx.engSpace.findFirst({ where: { organizationId: c.organizationId, kind: 'interest', state: { in: ['active', 'requested'] }, name: { equals: dto.name.trim(), mode: 'insensitive' } } });
+      if (clash) throw new ConflictException({ statusCode: 409, code: 'ENGAGE_GROUP_EXISTS', message: clash.state === 'active' ? 'A group with this name exists already. Join it from Spaces.' : 'Someone has asked for a group with this name already.' });
+      const s = await tx.engSpace.create({ data: { organizationId: c.organizationId, kind: 'interest', name: dto.name.trim(), about: dto.about?.trim() || null, state: 'requested', requestedBy: me } });
+      await audit(tx, c, 'engage.group.requested', 'eng_space', s.id, { name: s.name });
+      return { id: s.id, state: 'requested' };
+    });
+  }
+
+  /** Answer 3319 (5): HR approves (the asker joins) or declines with a reason; the asker is told. */
+  decideGroup(ctx: TenantContext, user: ScopeUser, id: string, dto: { decision: 'approve' | 'decline'; reason?: string }) {
+    const me = this.me(user, true);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const s = await tx.engSpace.findFirst({ where: { organizationId: c.organizationId, id, kind: 'interest', state: 'requested' } });
+      if (!s) throw new NotFoundException('No such group request.');
+      const reason = dto.reason?.trim() || null;
+      if (dto.decision === 'decline' && !reason) throw new BadRequestException('Give a reason, so the person knows why.');
+      await tx.engSpace.update({ where: { id: s.id }, data: { state: dto.decision === 'approve' ? 'active' : 'declined', decidedBy: me, decidedAt: new Date(), declineReason: dto.decision === 'decline' ? reason : null } });
+      if (dto.decision === 'approve' && s.requestedBy) await tx.engSpaceMember.createMany({ data: [{ organizationId: c.organizationId, spaceId: s.id, userId: s.requestedBy }], skipDuplicates: true });
+      await audit(tx, c, `engage.group.${dto.decision === 'approve' ? 'approved' : 'declined'}`, 'eng_space', s.id, { name: s.name });
+      return s;
+    }).then(async (s) => {
+      if (s.requestedBy) {
+        const text = dto.decision === 'approve' ? `Your group “${s.name}” is approved. You're its first member.` : `Your group “${s.name}” was declined: ${dto.reason?.trim()}`;
+        await this.notifications.notifySystem(ctx, [s.requestedBy], 'engage.group.decided', { entityType: 'eng_space', entityId: s.id, contextText: text.slice(0, 280), linkPath: '/yx/engage?tab=spaces' }, null).catch((e: Error) => this.logger.warn(`group ${s.id}: ${e.message}`));
+      }
+      return { state: dto.decision === 'approve' ? 'active' : 'declined' };
+    });
+  }
+
+  /** Answer 3319 (5): join or leave an approved interest group (joining only while groups are on). */
+  membership(ctx: TenantContext, user: ScopeUser, id: string, join: boolean) {
+    const me = this.me(user, true);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const s = await tx.engSpace.findFirst({ where: { organizationId: c.organizationId, id, kind: 'interest', state: 'active' } });
+      if (!s) throw new NotFoundException('No such group.');
+      if (join) {
+        await this.groupsOn(tx, c);
+        if (!(await this.announcements.audience(tx, c.organizationId, [], [], me)).length) throw new ForbiddenException('Groups are for people who work here.');
+        await tx.engSpaceMember.createMany({ data: [{ organizationId: c.organizationId, spaceId: s.id, userId: me }], skipDuplicates: true });
+      } else await tx.engSpaceMember.deleteMany({ where: { spaceId: s.id, userId: me } });
+      return { joined: join, members: await tx.engSpaceMember.count({ where: { spaceId: s.id } }) };
+    });
+  }
+
   /** My feed: updates in my spaces (published, plus my own held or waiting ones), newest first, with likes and comments. */
   async feed(ctx: TenantContext, user: ScopeUser, spaceId?: string) {
     const me = this.me(user);
@@ -108,10 +195,10 @@ export class FeedService {
       const ids = mine.map((s) => s.id).filter((id) => !spaceId || id === spaceId);
       if (spaceId && !ids.length) throw new NotFoundException('No such space.');
       const posts = await tx.engPost.findMany({
-        where: { organizationId: org, kind: { in: ['update', 'kudos', 'poll'] }, spaceId: { in: ids }, OR: [{ state: 'published' }, { authorUserId: me, state: { in: ['pending', 'held'] } }] },
+        where: { organizationId: org, kind: { in: FEED_KINDS }, spaceId: { in: ids }, OR: [{ state: 'published' }, { authorUserId: me, state: { in: ['pending', 'held'] } }] },
         orderBy: { createdAt: 'desc' },
         take: 100,
-        include: { _count: { select: { reactions: true, comments: { where: { state: 'published' } } } }, reactions: { where: { userId: me }, select: { id: true } }, kudos: true, votes: { select: { userId: true, option: true } } },
+        include: { _count: { select: { reactions: true, comments: { where: { state: 'published' } } } }, reactions: { where: { userId: me }, select: { id: true } }, kudos: true, votes: { select: { userId: true, option: true } }, rsvps: { select: { userId: true, answer: true } } },
       });
       const who = await this.names(tx, org, [...posts.map((p) => p.authorUserId), ...posts.flatMap((p) => p.kudos?.receiverIds ?? [])]);
       return {
@@ -121,7 +208,7 @@ export class FeedService {
         spaces: mine.map((s) => ({ id: s.id, name: s.name, kind: s.kind, approval: s.approval })),
         posts: posts.map((p) => ({
           id: p.id,
-          kind: (p.kind === 'poll' ? 'poll' : 'update') as 'update' | 'poll',
+          kind: (p.kind === 'poll' ? 'poll' : p.kind === 'event' ? 'event' : 'update') as 'update' | 'poll' | 'event',
           spaceId: p.spaceId,
           space: mine.find((s) => s.id === p.spaceId)?.name ?? '',
           body: p.body,
@@ -137,6 +224,8 @@ export class FeedService {
           kudos: p.kudos ? { to: p.kudos.receiverIds.map((u) => who.get(u)?.name ?? 'Former user'), value: p.kudos.value, badge: p.kudos.badge } : null,
           // Item 75: the counts show to me only once I voted, or after the poll closed.
           poll: p.pollOptions ? this.pollView(p.pollOptions as string[], p.pollClosesOn!, p.votes, me) : null,
+          // Answer 3319 (1): an event, with the counts and my answer.
+          event: p.eventStartsAt ? this.eventView(p, p.rsvps, me) : null,
         })),
       };
     });
@@ -158,10 +247,24 @@ export class FeedService {
         if (!dto.closesOn) throw new BadRequestException('Choose the day the poll closes.');
         if (dto.closesOn < todayIst() || dto.closesOn > new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10)) throw new BadRequestException('The poll closes from today and within 90 days.');
       } else if (dto.closesOn) throw new BadRequestException('A closing day is only for a poll.');
-      const word = blockedWord([dto.body, ...(dto.options ?? [])].join(' '), s.words);
+      if (dto.event) this.checkEvent(dto.event, Boolean(dto.options));
+      const word = blockedWord([dto.body, ...(dto.options ?? []), dto.event?.venue ?? ''].join(' '), s.words);
       const direct = space.kind === 'company' ? await this.companyWide(user, 'engage.announce') : !space.approval;
       const state = word ? 'held' : direct ? 'published' : 'pending';
-      const p = await tx.engPost.create({ data: { organizationId: org, kind: dto.options ? 'poll' : 'update', spaceId: space.id, authorUserId: me, body: dto.body, state, heldReason: word ? `Blocked word "${word}"` : state === 'pending' ? 'Needs approval' : null, ...(dto.options ? { pollOptions: dto.options.map((o) => o.trim()), pollClosesOn: new Date(`${dto.closesOn}T00:00:00Z`) } : {}) } });
+      const ev = dto.event;
+      const p = await tx.engPost.create({
+        data: {
+          organizationId: org,
+          kind: dto.options ? 'poll' : ev ? 'event' : 'update',
+          spaceId: space.id,
+          authorUserId: me,
+          body: dto.body,
+          state,
+          heldReason: word ? `Blocked word "${word}"` : state === 'pending' ? 'Needs approval' : null,
+          ...(dto.options ? { pollOptions: dto.options.map((o) => o.trim()), pollClosesOn: new Date(`${dto.closesOn}T00:00:00Z`) } : {}),
+          ...(ev ? { eventStartsAt: new Date(ev.startsAt), eventEndsAt: ev.endsAt ? new Date(ev.endsAt) : null, eventVenue: ev.venue || null, eventSeats: ev.seats ?? null, eventReplyBy: ev.replyBy ? new Date(`${ev.replyBy}T00:00:00Z`) : null } : {}),
+        },
+      });
       await audit(tx, c, 'engage.post.created', 'eng_post', p.id, { spaceId: space.id, state });
       return { id: p.id, state };
     });
@@ -169,7 +272,7 @@ export class FeedService {
 
   /** A post I may read: in one of my spaces and published. */
   private async readable(tx: Tx, org: string, me: string, id: string) {
-    const p = await tx.engPost.findFirst({ where: { organizationId: org, id, kind: { in: ['update', 'kudos', 'poll'] }, state: 'published' } });
+    const p = await tx.engPost.findFirst({ where: { organizationId: org, id, kind: { in: FEED_KINDS }, state: 'published' } });
     if (!p) throw new NotFoundException('No such post.');
     const space = (await this.spaces(tx, org)).find((s) => s.id === p.spaceId);
     if (!space || !(await this.members(tx, org, space, me)).length) throw new NotFoundException('No such post.');
@@ -196,6 +299,72 @@ export class FeedService {
       const votes = await tx.engPollVote.findMany({ where: { postId: p.id }, select: { userId: true, option: true } });
       return this.pollView(options, p.pollClosesOn!, votes, me);
     });
+  }
+
+  /** Answer 3319 (1): starts in the future (within a year), ends after it starts (within 7 days), replies close by the day it starts. */
+  private checkEvent(ev: { startsAt: string; endsAt?: string; replyBy?: string }, poll: boolean) {
+    if (poll) throw new BadRequestException('A post is a poll or an event, not both.');
+    const start = new Date(ev.startsAt);
+    if (!/T\d{2}:\d{2}/.test(ev.startsAt) || start.getTime() <= Date.now() || start.getTime() > Date.now() + 365 * 86_400_000) throw new BadRequestException('An event starts at a time from now and within a year.');
+    if (ev.endsAt && (new Date(ev.endsAt).getTime() <= start.getTime() || new Date(ev.endsAt).getTime() > start.getTime() + 7 * 86_400_000)) throw new BadRequestException('An event ends after it starts, within 7 days.');
+    if (ev.replyBy && (ev.replyBy < todayIst() || ev.replyBy > istDay(start))) throw new BadRequestException('Replies close from today and by the day the event starts.');
+  }
+
+  private eventView(p: { eventStartsAt: Date | null; eventEndsAt: Date | null; eventVenue: string | null; eventSeats: number | null; eventReplyBy: Date | null }, rsvps: { userId: string; answer: string }[], me: string) {
+    const count = (a: string) => rsvps.filter((r) => r.answer === a).length;
+    const going = count('going');
+    const replyBy = p.eventReplyBy ? p.eventReplyBy.toISOString().slice(0, 10) : null;
+    return {
+      startsAt: p.eventStartsAt!.toISOString(),
+      endsAt: p.eventEndsAt?.toISOString() ?? null,
+      venue: p.eventVenue,
+      seats: p.eventSeats,
+      replyBy,
+      going,
+      maybe: count('maybe'),
+      notGoing: count('not_going'),
+      mine: (rsvps.find((r) => r.userId === me)?.answer ?? null) as 'going' | 'maybe' | 'not_going' | null,
+      full: p.eventSeats != null && going >= p.eventSeats,
+      closed: p.eventStartsAt!.getTime() <= Date.now() || (replyBy != null && replyBy < todayIst()),
+    };
+  }
+
+  /** Answer 3319 (1): my answer to an event I can read, while replies are open; Going only while a seat is free. */
+  rsvp(ctx: TenantContext, user: ScopeUser, id: string, answer: 'going' | 'maybe' | 'not_going') {
+    const me = this.me(user, true);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const p = await this.readable(tx, c.organizationId, me, id);
+      if (p.kind !== 'event') throw new BadRequestException('This post is not an event.');
+      // One answer at a time per event, so two people can't take the last seat together.
+      await tx.$queryRaw`SELECT id FROM eng_posts WHERE id = ${p.id}::uuid FOR UPDATE`;
+      const rsvps = await tx.engEventRsvp.findMany({ where: { postId: p.id }, select: { userId: true, answer: true } });
+      const view = this.eventView(p, rsvps, me);
+      if (view.closed) throw new ConflictException({ statusCode: 409, code: 'ENGAGE_EVENT_CLOSED', message: 'Replies to this event have closed.' });
+      if (answer === 'going' && view.mine !== 'going' && view.full) throw new ConflictException({ statusCode: 409, code: 'ENGAGE_EVENT_FULL', message: `All ${p.eventSeats} seats are taken. Answer Maybe to hear if one frees up.` });
+      await tx.engEventRsvp.upsert({ where: { postId_userId: { postId: p.id, userId: me } }, create: { organizationId: c.organizationId, postId: p.id, userId: me, answer }, update: { answer, answeredAt: new Date() } });
+      return this.eventView(p, await tx.engEventRsvp.findMany({ where: { postId: p.id }, select: { userId: true, answer: true } }), me);
+    });
+  }
+
+  /** Answer 3319 (1): the day before an event, people who answered Going or Maybe are reminded once (in-app). */
+  async remindEvents(now = new Date()): Promise<number> {
+    const tomorrow = istDay(new Date(now.getTime() + 86_400_000));
+    const from = new Date(`${tomorrow}T00:00:00+05:30`);
+    const posts = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.engPost.findMany({ where: { kind: 'event', state: 'published', eventRemindedAt: null, eventStartsAt: { gte: from, lt: new Date(from.getTime() + 86_400_000) } }, include: { rsvps: { where: { answer: { in: ['going', 'maybe'] } }, select: { userId: true } } }, take: 500 }),
+    );
+    let n = 0;
+    for (const p of posts) {
+      const claimed = await this.tenantPrisma.forTenant({ organizationId: p.organizationId, isSuperAdmin: false }, (tx) => tx.engPost.updateMany({ where: { id: p.id, eventRemindedAt: null }, data: { eventRemindedAt: now } }));
+      if (!claimed.count || !p.rsvps.length) continue;
+      n++;
+      const when = p.eventStartsAt!.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      const text = `Tomorrow: ${p.body.slice(0, 80)}${p.body.length > 80 ? '…' : ''} (${when})`;
+      await this.notifications
+        .notifySystem({ organizationId: p.organizationId, isSuperAdmin: false } as TenantContext, p.rsvps.map((r) => r.userId), 'engage.event.reminder', { entityType: 'eng_post', entityId: p.id, contextText: text, linkPath: `/yx/engage?post=${p.id}` }, null)
+        .catch((e: Error) => this.logger.warn(`event reminder ${p.id}: ${e.message}`));
+    }
+    return n;
   }
 
   /** Like or unlike. */
@@ -258,7 +427,7 @@ export class FeedService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const spaces = await this.spaces(tx, org);
-      const posts = await tx.engPost.findMany({ where: { organizationId: org, kind: { in: ['update', 'kudos', 'poll'] }, state: { in: ['pending', 'held', 'hidden'] } }, orderBy: { createdAt: 'asc' }, take: 200 });
+      const posts = await tx.engPost.findMany({ where: { organizationId: org, kind: { in: FEED_KINDS }, state: { in: ['pending', 'held', 'hidden'] } }, orderBy: { createdAt: 'asc' }, take: 200 });
       const comments = await tx.engComment.findMany({ where: { organizationId: org, state: { in: ['held', 'hidden'] } }, orderBy: { createdAt: 'asc' }, take: 200, include: { post: { select: { spaceId: true } } } });
       const authors = [...posts.map((p) => p.authorUserId), ...comments.map((x) => x.authorUserId)];
       const who = await this.names(tx, org, authors);
@@ -276,7 +445,7 @@ export class FeedService {
   async moderate(ctx: TenantContext, target: 'post' | 'comment', id: string, dto: ModerateDto) {
     const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
-      const item = target === 'post' ? await tx.engPost.findFirst({ where: { organizationId: org, id, kind: { in: ['update', 'kudos', 'poll'] }, state: { in: ['pending', 'held', 'hidden', 'published'] } } }) : await tx.engComment.findFirst({ where: { organizationId: org, id, state: { in: ['held', 'hidden', 'published'] } } });
+      const item = target === 'post' ? await tx.engPost.findFirst({ where: { organizationId: org, id, kind: { in: FEED_KINDS }, state: { in: ['pending', 'held', 'hidden', 'published'] } } }) : await tx.engComment.findFirst({ where: { organizationId: org, id, state: { in: ['held', 'hidden', 'published'] } } });
       if (!item) throw new NotFoundException('Not found.');
       if (dto.action === 'warn' && !dto.note?.trim()) throw new BadRequestException('Write the note to the author.');
       if (dto.action === 'approve' && item.state !== 'pending') throw new ConflictException({ statusCode: 409, code: 'ENGAGE_NOT_WAITING', message: 'Only a post waiting for approval can be approved.' });
@@ -307,7 +476,7 @@ export class FeedService {
   async routeToHr(ctx: TenantContext, target: 'post' | 'comment', id: string) {
     const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
-      const item = target === 'post' ? await tx.engPost.findFirst({ where: { organizationId: org, id, kind: { in: ['update', 'kudos', 'poll'] } } }) : await tx.engComment.findFirst({ where: { organizationId: org, id } });
+      const item = target === 'post' ? await tx.engPost.findFirst({ where: { organizationId: org, id, kind: { in: FEED_KINDS } } }) : await tx.engComment.findFirst({ where: { organizationId: org, id } });
       if (!item || !item.authorUserId) throw new NotFoundException('Not found.');
       if (await tx.engModAction.findFirst({ where: { organizationId: org, target, targetId: id, action: 'route_hr' }, select: { id: true } })) throw new ConflictException({ statusCode: 409, code: 'ENGAGE_ROUTED', message: 'This was sent to HR already.' });
       const prior = await tx.engModAction.count({ where: { organizationId: org, authorUserId: item.authorUserId, action: { in: ['hide', 'delete', 'warn'] } } });

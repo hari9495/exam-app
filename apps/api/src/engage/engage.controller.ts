@@ -7,7 +7,8 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { assertOwnSession } from '../service-desk/desk-access';
 import type { ScopeUser } from '../access/scope';
-import { ActionPlanDto, AnnouncementDto, CelebrationPrefsDto, AnswersDto, AudienceDto, CommentDto, FeedQueryDto, KudosDto, KudosQueryDto, ModerateDto, PeopleQueryDto, PostDto, ResultsQueryDto, SpaceApprovalDto, SurveyDto, VoteDto } from './dto';
+import { AsksService } from './asks.service';
+import { ActionPlanDto, AnnouncementDto, AskDto, AskModerateDto, AskRespondDto, GroupDecisionDto, GroupRequestDto, QaSessionDto, CelebrationPrefsDto, AnswersDto, AudienceDto, CommentDto, FeedQueryDto, KudosDto, KudosQueryDto, ModerateDto, PeopleQueryDto, PostDto, ResultsQueryDto, RsvpDto, SpaceApprovalDto, SurveyDto, VoteDto } from './dto';
 import { SurveysService } from './surveys.service';
 import { CelebrationsService } from './celebrations.service';
 import { KudosService } from './kudos.service';
@@ -22,7 +23,19 @@ import { AnnouncementsService } from './announcements.service';
 @Controller('engage/announcements')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AnnouncementsController {
-  constructor(private readonly svc: AnnouncementsService) {}
+  constructor(
+    private readonly svc: AnnouncementsService,
+    private readonly asks: AsksService,
+  ) {}
+
+  // Answer 3319 (4): engage.announce (company-wide) plans an ask-leadership session.
+  @Post('qa')
+  @RequirePermissions('engage.announce')
+  async planSession(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: QaSessionDto) {
+    assertOwnSession(req);
+    await this.svc.companyWide(req.user as ScopeUser);
+    return this.asks.createSession(ctx, req.user as ScopeUser, dto);
+  }
 
   @Get()
   @RequirePermissions('engage.announce')
@@ -79,6 +92,7 @@ export class MyEngageController {
     private readonly kudosSvc: KudosService,
     private readonly surveys: SurveysService,
     private readonly celebrations: CelebrationsService,
+    private readonly asks: AsksService,
   ) {}
 
   // Batch G2 item 76: today's celebrations, and my own choices.
@@ -103,6 +117,76 @@ export class MyEngageController {
   vote(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VoteDto) {
     assertOwnSession(req);
     return this.feedSvc.vote(ctx, req.user as ScopeUser, id, dto.option);
+  }
+
+  // Answer 3319 (5): interest groups: requests, asking for one, joining and leaving.
+  @Get('groups')
+  groups(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.feedSvc.groups(ctx, req.user as ScopeUser);
+  }
+
+  @Post('groups')
+  requestGroup(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: GroupRequestDto) {
+    assertOwnSession(req);
+    return this.feedSvc.requestGroup(ctx, req.user as ScopeUser, dto);
+  }
+
+  @Post('spaces/:id/join')
+  @HttpCode(200)
+  joinGroup(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    assertOwnSession(req);
+    return this.feedSvc.membership(ctx, req.user as ScopeUser, id, true);
+  }
+
+  @Post('spaces/:id/leave')
+  @HttpCode(200)
+  leaveGroup(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    assertOwnSession(req);
+    return this.feedSvc.membership(ctx, req.user as ScopeUser, id, false);
+  }
+
+  // Answer 3319 (3): the ideas box: read, share, upvote.
+  @Get('ideas')
+  ideas(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.asks.ideas(ctx, req.user as ScopeUser);
+  }
+
+  @Post('ideas')
+  shareIdea(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: AskDto) {
+    assertOwnSession(req);
+    return this.asks.ask(ctx, req.user as ScopeUser, 'idea', dto);
+  }
+
+  @Post('asks/:id/vote')
+  @HttpCode(200)
+  voteAsk(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    assertOwnSession(req);
+    return this.asks.vote(ctx, req.user as ScopeUser, id);
+  }
+
+  // Answer 3319 (4): ask-leadership sessions and their questions.
+  @Get('qa')
+  qaSessions(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.asks.sessions(ctx, req.user as ScopeUser);
+  }
+
+  @Get('qa/:id')
+  qaSession(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.asks.session(ctx, req.user as ScopeUser, id);
+  }
+
+  @Post('qa/:id/questions')
+  askQuestion(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AskDto) {
+    assertOwnSession(req);
+    return this.asks.ask(ctx, req.user as ScopeUser, 'question', dto, id);
+  }
+
+  // Answer 3319 (1): my answer to an event.
+  @Post('posts/:id/rsvp')
+  @HttpCode(200)
+  rsvp(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RsvpDto) {
+    assertOwnSession(req);
+    return this.feedSvc.rsvp(ctx, req.user as ScopeUser, id, dto.answer);
   }
 
   // Batch G2 item 74: my open surveys, taking one; a manager's own team results and action plan.
@@ -221,7 +305,38 @@ export class MyEngageController {
 @Controller('engage/moderation')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ModerationController {
-  constructor(private readonly feedSvc: FeedService) {}
+  constructor(
+    private readonly feedSvc: FeedService,
+    private readonly asks: AsksService,
+  ) {}
+
+  // Answer 3319 (5): HR approves or declines an interest group.
+  @Post('groups/:id')
+  @HttpCode(200)
+  @RequirePermissions('engage.moderate')
+  async decideGroup(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GroupDecisionDto) {
+    assertOwnSession(req);
+    await this.gate(req);
+    return this.feedSvc.decideGroup(ctx, req.user as ScopeUser, id, dto);
+  }
+
+  // Answer 3319 (3) and (4): HR sets an idea's or a question's status with a reply; publishes or hides a held one.
+  @Put('asks/:id')
+  @RequirePermissions('engage.moderate')
+  async respond(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AskRespondDto) {
+    assertOwnSession(req);
+    await this.gate(req);
+    return this.asks.respond(ctx, req.user as ScopeUser, id, dto);
+  }
+
+  @Post('asks/:id/state')
+  @HttpCode(200)
+  @RequirePermissions('engage.moderate')
+  async askState(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AskModerateDto) {
+    assertOwnSession(req);
+    await this.gate(req);
+    return this.asks.moderate(ctx, req.user as ScopeUser, id, dto.action);
+  }
 
   /** The key must be held for the whole company. */
   private async gate(req: Request) {

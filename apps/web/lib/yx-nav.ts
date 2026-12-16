@@ -678,6 +678,9 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(!support && employee, L('engage-feed', 'Feed', '/yx/engage')),
       // Batch G2 item 73: kudos (badges only).
       ...when(!support && employee, L('engage-recognition', 'Recognition', '/yx/engage/recognition')),
+      // Answer 3319 (3) and (4): the ideas box and ask-leadership sessions.
+      ...when(!support && employee, L('engage-ideas', 'Ideas', '/yx/engage/ideas')),
+      ...when(!support && employee, L('engage-ask', 'Ask leadership', '/yx/engage/ask')),
       // Batch G2 item 74: company surveys (the key), or a manager's own team results.
       ...when(!support && has('engage.survey.manage'), L('engage-surveys', 'Surveys', '/yx/engage/surveys')),
       ...when(!support && manager && !has('engage.survey.manage'), L('engage-team-surveys', 'Team surveys', '/yx/engage/team-surveys')),
