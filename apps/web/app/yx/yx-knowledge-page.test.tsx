@@ -113,9 +113,10 @@ describe('Helpdesk › Knowledge base (HLP-04 live)', () => {
     await userEvent.click(within(g).getByRole('radio', { name: '6 months' }));
     await userEvent.click(within(g.closest('.yx-card') as HTMLElement).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls).toContain('PUT /desk/kb/settings {"reviewMonths":6}'));
+    expect(screen.getByText('Search words that mean the same')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Company rules' }));
     await userEvent.click(screen.getByRole('switch', { name: /Show page help/ }));
     await waitFor(() => expect(calls).toContain('PUT /desk/kb/settings {"pageHelp":false}'));
-    expect(screen.getByText('Search words that mean the same')).toBeInTheDocument();
   });
 
   it('1841: an author without desk.desk.create has no Settings tab and does not load the settings', async () => {

@@ -6,6 +6,7 @@ import { Spinner, useToast } from '@yukthix/ui';
 import { PolicyAdminScreen, type PendingPerson, type PolicyAdmin, type PolicyFile, type PolicyOptions, type PolicyRowAdmin } from '@yukthix/ui/desk';
 import { useYxPermissions } from '../../../../../lib/yx-org';
 import { deskState, useDesk, useDeskDownload, useDeskUpload, useDeskWrite } from '../../../../../lib/yx-desk';
+import { useItemTags, useOutsideShare } from '../../../../../lib/yx-learning';
 
 const id = encodeURIComponent;
 
@@ -27,6 +28,10 @@ function PolicyAdminPage() {
   const write = useDeskWrite();
   const upload = useDeskUpload();
   const download = useDeskDownload();
+  // Answer 3310 (8): the open policy's shared tags (policy writers edit them).
+  const tags = useItemTags('policy', policyId, canManage);
+  // Answer 3310 (1): outside links to the published policy (policy writers; only once a version is published).
+  const outsideShare = useOutsideShare('policy', one.data?.current ? policyId : null, canManage);
   const open = (p: string | null) => {
     setDept(null);
     router.replace(p ? `/yx/desk/policy-admin?policy=${id(p)}` : '/yx/desk/policy-admin');
@@ -64,6 +69,8 @@ function PolicyAdminPage() {
         onSendBack: async (p, version, note) => {
           await write(`/policies/${id(p)}/send-back`, 'POST', { version, note });
         },
+        tags,
+        outsideShare,
         onRemind: (p, employeeIds) => write<{ sent: number; skipped: number }>(`/policies/${id(p)}/remind`, 'POST', employeeIds ? { employeeIds } : {}),
         onExport: (p) => download(`/policies/${id(p)}/evidence`, 'acknowledgements.csv'),
         onOpenFile: (p, f) => void download(`/policies/${id(p)}/files/${id(f)}`).catch((e: Error) => toast({ title: e.message })),

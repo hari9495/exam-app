@@ -36,6 +36,8 @@ import { SpeakupController } from '../speakup/speakup.controller';
 import { AnnouncementsController, ModerationController, MyEngageController, SurveysController } from '../engage/engage.controller';
 import { CasesController, EthicsController, MisconductReportsController, MyCasesController } from '../cases/cases.controller';
 import { LearningController } from '../learning/learning.controller';
+import { ContentTagsController } from '../learning/content-tags.controller';
+import { KbShareController, PublicKbSharesController } from '../service-desk/kb-share.controller';
 import { LibraryController } from '../library/library.controller';
 import { ApprovalPoliciesController } from '../workflow/approval-policies.controller';
 import { TimeController } from '../time/time.controller';
@@ -117,7 +119,11 @@ const IMPLICIT: Record<string, string[]> = {
   // G4: the report library (entries follow their area's keys) and company documents (the service decides per folder).
   LibraryController: ['reports', 'favourite', 'documents', 'file', 'schedulesList', 'schedule', 'schedulePreview', 'endSchedule'],
   // Answer 3300 (11): the company's course categories are not secret (the catalogue filter for everyone).
-  LearningController: ['categories', 'me', 'mySkills', 'teamSkills', 'personSkills', 'assessSkill', 'decideSkill', 'addOwnSkill', 'skillEvidence', 'raiseTeamNeed', 'feedbackDue', 'react', 'checks', 'check', 'roles', 'external', 'sessionList', 'upcoming', 'sessionPage', 'nominate', 'checkinCode', 'closeCheckin', 'mark', 'checkIn', 'decline', 'enrol', 'assignPeople', 'rateCourse', 'managerRatings', 'rateAsManager', 'player', 'markDone', 'scormSave', 'itemFile', 'certificatePdf', 'team', 'person'],
+  // Answer 3310 (8): tag names are not secret; a tag's items are only those the caller may open (negative tests in learning e2e).
+  ContentTagsController: ['list', 'of', 'items'],
+  KbShareController: [], // answer 3310 (1): every route needs a writer's key (desk.kb.author or policy.manage)
+  // Answer 3310 (4): my own Saved list; the service saves only what I may read (negative tests in learning e2e).
+  LearningController: ['categories', 'me', 'mySkills', 'teamSkills', 'personSkills', 'assessSkill', 'decideSkill', 'addOwnSkill', 'skillEvidence', 'raiseTeamNeed', 'feedbackDue', 'react', 'checks', 'check', 'roles', 'external', 'sessionList', 'upcoming', 'sessionPage', 'nominate', 'checkinCode', 'closeCheckin', 'mark', 'checkIn', 'decline', 'enrol', 'assignPeople', 'rateCourse', 'managerRatings', 'rateAsManager', 'player', 'markDone', 'scormSave', 'itemFile', 'certificatePdf', 'team', 'person', 'saved', 'save'],
   // PM3: feedback and 1:1s are decided per item (the two people of a 1:1; giver, recipient, manager chain).
   // counts: the record's Performance tab, counts only; the service checks who may ask.
   PerformanceFeedbackController: ['list', 'give', 'withdraw', 'requests', 'request', 'decline', 'meetings', 'createMeeting', 'meeting', 'updateMeeting', 'addAgenda', 'agendaDone', 'privateNote', 'addAction', 'actionDone', 'counts', 'goalOptions', 'myNotes', 'addNote', 'editNote', 'deleteNote', 'agendaTemplates', 'addAgendaTemplate', 'updateAgendaTemplate', 'deleteAgendaTemplate', 'agendaFromTemplate'], // batch F item 32: the author alone (service and RLS)
@@ -180,7 +186,7 @@ const IMPLICIT: Record<string, string[]> = {
 };
 
 describe('every HR endpoint declares a permission (P02 YX-SEC-01)', () => {
-  for (const controller of [WebFormsController, CustomButtonsController, PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
+  for (const controller of [WebFormsController, CustomButtonsController, PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, ContentTagsController, KbShareController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
     it(`${controller.name}`, () => {
       const proto = controller.prototype as unknown as Record<string, unknown>;
       const handlers = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor' && typeof proto[m] === 'function' && Reflect.getMetadata(PATH_METADATA, proto[m] as object) !== undefined);
@@ -247,6 +253,18 @@ describe('extra signers of a letter (answer 3327)', () => {
     const keys = (m: string) => Reflect.getMetadata(PERMISSIONS_KEY, (LettersController.prototype as unknown as Record<string, object>)[m]);
     for (const m of ['recall', 'extend', 'paperCopy']) expect(keys(m)).toEqual(['letter.issue']);
     expect(keys('cosignerRoles')).toEqual(['letter.template.manage']);
+  });
+});
+
+describe('outside links to an article or policy (answer 3310 (1))', () => {
+  const proto = PublicKbSharesController.prototype as unknown as Record<string, object>;
+  it('the outsider side has no sign-in and no key (the link secret plus password or code is the key), only rate limits', () => {
+    expect(Reflect.getMetadata('__guards__', PublicKbSharesController)).toBeUndefined();
+    expect(Reflect.getMetadata(PATH_METADATA, PublicKbSharesController)).toBe('public/kb-shares');
+    for (const m of ['gate', 'code', 'open']) {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto[m])).toBeDefined();
+    }
   });
 });
 

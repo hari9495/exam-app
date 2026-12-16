@@ -28,6 +28,8 @@ import { isGroup, type Rule, type RuleSchema } from '../../lib/rules';
 import { formatDate } from '../../lib/format';
 import { matchesFilter, type FilterValue } from '../../lib/table';
 import { GrowthFrame, ProgressRing } from './growth-kit';
+import { SaveToggle } from './learn-saved-live';
+import { TagsEditor, type LiveTags } from './content-tags-live';
 import { complianceCell, enrol as seatFor } from './growth-logic';
 import { EnrolmentSheet } from './learn-me';
 import type { ExternalInput, SessionOption } from './learn-enrol-live';
@@ -91,6 +93,11 @@ export interface LiveMyLearning {
   onOpen: (enrolmentId: string) => void;
   /** Enrol, or ask when the course needs approval; above the bond threshold the bond is accepted first. */
   onEnrol: (course: Course, opts: { acceptBond: boolean; sessionId?: string }) => Promise<void>;
+  /** Answer 3310 (4): is this course in my Saved list, and save or unsave it. */
+  isSaved?: (courseId: string) => boolean;
+  /** The catalogue search to start with (a saved course opens as ?q=<title>). */
+  initialQuery?: string;
+  onSave?: (courseId: string, saved: boolean) => Promise<unknown>;
   /** Upcoming sessions of a classroom or virtual course. */
   onSessions?: (courseId: string) => Promise<SessionOption[]>;
   /** A manager's team, to nominate from the catalogue (empty: no Nominate). */
@@ -133,7 +140,7 @@ function LiveCourseCard({ c, action }: { c: Course; action?: ReactNode }) {
 
 export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
   const [filters, setFilters] = useState<FilterValue[]>([]);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(live.initialQuery ?? '');
   const [sheet, setSheet] = useState<Course | null>(null);
   const [asking, setAsking] = useState(false);
   const [declining, setDeclining] = useState<LiveEnrolment | null>(null);
@@ -290,6 +297,7 @@ export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
                         Assign
                       </Button>
                     ) : null}
+                    {live.onSave && <SaveToggle saved={Boolean(live.isSaved?.(c.id))} onChange={(s) => live.onSave!(c.id, s)} />}
                     <Button size="sm" onClick={() => setSheet(c)}>
                       {c.approval ? 'Request' : 'Enrol'}
                     </Button>
@@ -721,6 +729,8 @@ export interface LiveBuilder {
   categories?: string[];
   /** Answer 3310 (9): the course report, for readers with training reports (absent: no Report tab). */
   report?: { state: LoadState; onRetry: () => void; data: CourseReport | null; onExport: () => void };
+  /** Answer 3310 (8): the course's shared tags (absent: no Tags tab). */
+  tags?: LiveTags | null;
 }
 
 function detailsOf(c: NonNullable<LiveBuilder['data']>['course']): CourseDetails {
@@ -808,6 +818,7 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                   <TabsTrigger value="certificate">Certificate</TabsTrigger>
                   <TabsTrigger value="skills">Skills</TabsTrigger>
                   <TabsTrigger value="settings">Settings</TabsTrigger>
+                  {live.tags && <TabsTrigger value="tags">Tags</TabsTrigger>}
                   {live.report && <TabsTrigger value="report">Report</TabsTrigger>}
                 </TabsList>
                 {live.report && (
@@ -913,6 +924,13 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                     )}
                   </div>
                 </TabsContent>
+                {live.tags && (
+                  <TabsContent value="tags">
+                    <Card title="Tags">
+                      <TagsEditor key={live.tags.value.join('|')} tags={live.tags} />
+                    </Card>
+                  </TabsContent>
+                )}
               </Tabs>
               <AddItemDialog kind={adding} onClose={() => setAdding(null)} onAdd={live.onAddItem} library={live.library ?? null} />
               <ConfirmDialog

@@ -26,6 +26,9 @@ export interface KbSpace {
   canPublish: boolean;
   canManage: boolean;
   categories: KbCategory[];
+  /** Answer 3310 (2): asked to go public, waiting for a second space manager (and whether I asked). */
+  publicRequested?: boolean;
+  publicRequestedByMe?: boolean;
 }
 
 export interface KbSpaceInput {
@@ -75,6 +78,8 @@ export interface KbVersion {
 }
 
 export interface KbArticle {
+  /** Answer 3310 (7): the editor offers an AI-drafted summary (company setting). */
+  aiSummaryOffered?: boolean;
   id: string;
   number: number;
   spaceId: string;

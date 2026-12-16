@@ -2,7 +2,7 @@
 // here first, from the kit (folders with counts; title, file, expiry, updated), with its story (ppl-51), then made live
 // with `live`. Policies with acknowledgement stay in Policies (answer 2697).
 import { useState } from 'react';
-import { Download, FolderOpen, Lock, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Download, FolderOpen, Lock, Plus, RefreshCw, Tags, Trash2, Upload } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge, type BadgeTone } from '../../components/display';
 import { Icon, Text } from '../../components/foundations';
@@ -19,6 +19,7 @@ import { DatePicker } from '../../components/date';
 import { FileUpload } from '../../components/upload';
 import { formatDate } from '../../lib/format';
 import { PeopleFrame, useSay } from './people-kit';
+import { TagsEditor, type LiveTags } from '../growth/content-tags-live';
 
 export type DocStatus = 'Valid' | 'Expiring soon' | 'Expired' | 'No expiry';
 export interface CompanyDocRow {
@@ -62,6 +63,8 @@ export interface LiveCompanyDocs {
   onUpload: (input: UploadInput) => Promise<unknown>;
   onRemove: (id: string) => Promise<unknown>;
   onDownload: (doc: CompanyDocRow) => Promise<unknown>;
+  /** Answer 3310 (8): a document's shared tags, for document managers (absent: no Tags action). */
+  tagging?: { docId: string | null; onOpen: (docId: string | null) => void; tags: LiveTags | null };
 }
 
 const TONE: Record<DocStatus, BadgeTone> = { Valid: 'success', 'Expiring soon': 'warning', Expired: 'danger', 'No expiry': 'neutral' };
@@ -140,6 +143,11 @@ function LiveCompanyDocuments({ live }: { live: LiveCompanyDocs }) {
                           <Button size="sm" icon={RefreshCw} onClick={() => setUploading(r)}>
                             Replace
                           </Button>
+                          {live.tagging && (
+                            <Button size="sm" icon={Tags} onClick={() => live.tagging!.onOpen(r.id)}>
+                              Tags
+                            </Button>
+                          )}
                           <ConfirmDialog
                             trigger={<Button size="sm" icon={Trash2}>Remove</Button>}
                             title={`Remove ${r.title}?`}
@@ -198,6 +206,11 @@ function LiveCompanyDocuments({ live }: { live: LiveCompanyDocs }) {
       {live.state === 'error' && !d ? <ErrorState title="We couldn't load the documents." description="Try again in a moment." onRetry={live.onRetry} /> : !d ? <Skeleton height={300} /> : body()}
       {folderOpen && <FolderDialog onClose={() => setFolderOpen(false)} onSave={(n, a) => run(() => live.onAddFolder(n, a), `${n} added.`)} />}
       {uploading && d && <UploadSheet folders={d.folders} folderId={d.folderId} replacing={uploading === 'new' ? null : uploading} onClose={() => setUploading(null)} onSave={live.onUpload} />}
+      {live.tagging?.docId && (
+        <Drawer open onOpenChange={(o) => !o && live.tagging!.onOpen(null)} title={`Tags · ${d?.documents.find((x) => x.id === live.tagging!.docId)?.title ?? 'Document'}`}>
+          {live.tagging.tags ? <TagsEditor key={live.tagging.tags.value.join('|')} tags={live.tagging.tags} /> : <Skeleton height={120} />}
+        </Drawer>
+      )}
     </PeopleFrame>
   );
 }

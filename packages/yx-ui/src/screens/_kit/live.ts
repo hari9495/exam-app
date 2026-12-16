@@ -161,6 +161,10 @@ export {
 // LRN-12: a session's rating and the manager's training check (ported onto the sessions above).
 export { TrainingFeedbackScreen } from '../growth/learn-me';
 export type { LiveFeedback } from '../growth/learn-feedback-live';
+// Answer 3310 (4): Learning › Saved and the Save toggle.
+export { SavedScreen, SaveToggle, type LiveSaved, type SavedItem, type SavedKind } from '../growth/learn-saved-live';
+// Answer 3310 (8): shared tags (Learning › Tags and the tags editor).
+export { TagsScreen, TagsEditor, type LiveTags, type LiveTagsPage, type CompanyTag, type TaggedItem, type TagKind } from '../growth/content-tags-live';
 // G3d: skills (LRN-09, 10, 15), training needs and budgets (LRN-11), and the committees' counts (answer 2620).
 export { SkillsProfileScreen, SkillSuggestionsScreen } from '../growth/learn-me';
 export { TeamSkillsMatrixScreen, TrainingNeedsScreen } from '../growth/learn-admin';
@@ -216,3 +220,6 @@ export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPo
 export { JobsErrorsScreen } from '../platform-b/growth-screens';
 export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';
 export type { LiveAiBuild } from '../platform-b/ai-build-live';
+// Answer 3310 (1): outside links to an article or policy, and the outsider's page.
+export { OutsideShareCard, SharedItemScreen } from '../ops/kb-outside-share';
+export type { LiveOutsideShare, OutsideLink, ShareGateView, SharedItem, SharedItemProps } from '../ops/kb-outside-share';

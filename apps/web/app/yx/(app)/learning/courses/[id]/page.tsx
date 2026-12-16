@@ -4,7 +4,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
 import { CourseBuilderScreen, type LiveBuilder } from '@yukthix/ui/frame';
 import { loadState } from '../../../../../../lib/yx-org';
-import { useLearning, useLearningFiles, useLearningWrite } from '../../../../../../lib/yx-learning';
+import { useItemTags, useLearning, useLearningFiles, useLearningWrite } from '../../../../../../lib/yx-learning';
 import type { CourseReport } from '@yukthix/ui/frame';
 import { learnState } from '../../my-learning';
 
@@ -25,6 +25,8 @@ export default function YxCourseBuilderPage() {
   // Answer 3310 (14): help articles and policies a course can point to.
   const library = useLearning<NonNullable<LiveBuilder['library']>>('/admin/library');
   const files = useLearningFiles();
+  // Answer 3310 (8): the course's shared tags (this page is for L&D, who write courses).
+  const tags = useItemTags('course', id, true);
   const run = async (fn: () => Promise<unknown>, done: string, failed: string) => {
     try {
       await fn();
@@ -42,6 +44,7 @@ export default function YxCourseBuilderPage() {
       live={{
         categories: categories.data?.categories,
         library: library.data ?? null,
+        tags,
         ...(reportState === 'no-access'
           ? {}
           : {
