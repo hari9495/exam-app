@@ -120,9 +120,10 @@ describe('Job description (rich, public)', () => {
   });
 
   it('the careers page shows the formatted description, and plain text where there is none', async () => {
-    const { container, unmount } = wrap(<CareersJobScreen tenant="Kaveri Foods" detail={{ ...JOB_DETAIL, aboutHtml: '<h3>What you will do</h3><ul><li><p>Test batches</p></li></ul>' }} today={new Date(2026, 10, 9)} />);
+    const { container, unmount } = wrap(<CareersJobScreen tenant="Kaveri Foods" detail={{ ...JOB_DETAIL, aboutHtml: '<h3>What you will do</h3><ul><li><p>Test batches</p></li></ul><p>Prepare <b>meals</b> daily.</p>' }} today={new Date(2026, 10, 9)} />);
     await waitFor(() => expect(container.querySelector('[aria-label="The job"] h3')).toHaveTextContent('What you will do'));
     expect(container.querySelector('[aria-label="The job"] li')).toHaveTextContent('Test batches');
+    expect(container.querySelector('[aria-label="The job"]')!.innerHTML.match(/<([a-z]+)[^>]*>meals/)?.[0]).toBe('<strong>meals'); // bold kept (the editor writes <b> as <strong>)
     unmount();
     wrap(<CareersJobScreen tenant="Kaveri Foods" detail={JOB_DETAIL} today={new Date(2026, 10, 9)} />);
     expect(screen.getByText(JOB_DETAIL.about)).toBeInTheDocument();
