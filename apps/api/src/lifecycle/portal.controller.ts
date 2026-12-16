@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { MODERATE_UPLOAD_THROTTLE, PUBLIC_API_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
-import { LetterFileQueryDto } from '../documents/letters/dto';
+import { PortalLetterFileQueryDto } from '../documents/letters/dto';
 import { BankSectionDto, BgvConsentDto, DeclineOfferDto, EmergencySectionDto, IdentitySectionDto, NomineesSectionDto, PersonalSectionDto, PortalCodeDto, PortalEmailDto, PortalSignDto, PortalVerifyDto, TaxSectionDto } from './portal-dto';
 import { PreboardingPortalService } from './portal.service';
 import { JoiningService } from './joining.service';
@@ -117,7 +117,7 @@ export class PreboardingPortalController {
   }
 
   @Get('letters/:id/file')
-  async letterFile(@Res({ passthrough: true }) res: Response, @Param('org') org: string, @Param('id', ParseUUIDPipe) id: string, @Query() q: LetterFileQueryDto, @Headers('x-join-portal') token?: string) {
+  async letterFile(@Res({ passthrough: true }) res: Response, @Param('org') org: string, @Param('id', ParseUUIDPipe) id: string, @Query() q: PortalLetterFileQueryDto, @Headers('x-join-portal') token?: string) {
     const f = await this.portal.letterFile(slugOf(org), token, id, q.which ?? 'letter');
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${f.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
     return new StreamableFile(f.file);

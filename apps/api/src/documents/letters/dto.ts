@@ -166,6 +166,13 @@ export class LetterFileQueryDto {
   which?: 'letter' | 'acceptance' | 'paper';
 }
 
+/** The joining and alumni portals: the letter and its accepted copy only (a paper-signed copy stays with HR). */
+export class PortalLetterFileQueryDto {
+  @IsOptional()
+  @IsIn(['letter', 'acceptance'])
+  which?: 'letter' | 'acceptance';
+}
+
 export class SignLetterDto {
   @Matches(/^[0-9]{6}$/, { message: 'Enter the 6-digit code.' })
   code!: string;
