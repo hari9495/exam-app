@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { FeedScreen } from './engage-feed';
 import { CELEBRATIONS, POSTS, SPACES } from './engage-data';
 import { d } from './perf-data';
-import { POLL_UPDATE, liveFeed, liveFeedWithPosts } from './engage-live-samples';
+import { EVENT_UPDATE, GROUP_REQUESTS, GROUP_SPACES, POLL_UPDATE, liveFeed, liveFeedWithPosts } from './engage-live-samples';
 
 const meta: Meta = { title: 'Screens/Engage/ENG-01 · Feed and spaces', parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -26,5 +26,9 @@ export const MyFeed: S = { name: 'Feed · my spaces, updates and announcements',
 export const MyDirectory: S = { name: 'Spaces directory · company spaces', render: () => <FeedScreen live={liveFeedWithPosts({ start: { tab: 'spaces' } })} /> };
 export const ModeratorDirectory: S = { name: 'Spaces directory · moderator turns approval on or off', render: () => <FeedScreen live={liveFeedWithPosts({ start: { tab: 'spaces' }, onApproval: async () => undefined })} /> };
 export const MyFeedPoll: S = { name: 'Feed · a poll to vote on', render: () => <FeedScreen live={liveFeedWithPosts({ updates: [POLL_UPDATE], onVote: async () => undefined })} /> };
+export const MyFeedEvent: S = { name: 'Feed · an event to answer (answer 3319)', render: () => <FeedScreen live={liveFeedWithPosts({ updates: [EVENT_UPDATE, { ...EVENT_UPDATE, id: 'e2', event: { ...EVENT_UPDATE.event, seats: 11, going: 11, full: true } }, { ...EVENT_UPDATE, id: 'e3', event: { ...EVENT_UPDATE.event, mine: 'going', closed: true } }], onRsvp: async () => undefined })} /> };
+export const InterestGroups: S = { name: 'Spaces · interest groups: join, leave, ask for one (answer 3319)', render: () => <FeedScreen live={liveFeedWithPosts({ directory: GROUP_SPACES, groups: { on: true, canDecide: false, requests: [GROUP_REQUESTS[1]] }, onRequestGroup: async () => undefined, onJoin: async () => undefined, start: { tab: 'spaces' } })} /> };
+export const AskForGroup: S = { name: 'Spaces · ask for a group', render: () => <FeedScreen live={liveFeedWithPosts({ directory: GROUP_SPACES, groups: { on: true, canDecide: false, requests: [] }, onRequestGroup: async () => undefined, start: { tab: 'spaces', asking: true } })} /> };
+export const GroupRequestsHr: S = { name: 'Spaces · HR approves or declines groups', render: () => <FeedScreen live={liveFeedWithPosts({ persona: 'hr', directory: GROUP_SPACES, groups: { on: true, canDecide: true, requests: [GROUP_REQUESTS[0]] }, onDecideGroup: async () => undefined, onJoin: async () => undefined, start: { tab: 'spaces' } })} /> };
 export const MyFeedSurvey: S = { name: 'Feed · an open survey for me', render: () => <FeedScreen live={liveFeedWithPosts({ openSurvey: { id: 's1', name: 'Monthly pulse, October 2026', closesOn: '2026-10-12', questions: 4, anonymous: true }, onTakeSurvey: () => undefined })} /> };
 export const MyFeedCelebrations: S = { name: 'Feed · today\u2019s celebrations and my choices', render: () => <FeedScreen live={liveFeedWithPosts({ celebrations: [{ id: 'b1', name: 'Meera Iyer', kind: 'Birthday', detail: 'Birthday today' }, { id: 'a1', name: 'Arun K.', kind: 'Work anniversary', detail: '5 years with us' }, { id: 'j1', name: 'Selvi R.', kind: 'New joiner', detail: 'Joined this week' }], myCelebrations: { birthday: true, anniversary: false, newJoiner: true }, onMyCelebrations: async () => undefined })} /> };

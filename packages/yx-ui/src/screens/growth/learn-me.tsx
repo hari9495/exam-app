@@ -24,7 +24,7 @@ import { GrowthFrame, ProgressRing, RatingScale, SkillLevel, type Device } from 
 import { budgetCheck, enrol } from './growth-logic';
 import type { LoadState } from './perf-goals';
 import { LiveCoursePlayerScreen, LiveMyLearningScreen, type LiveMyLearning, type LivePlayer } from './learn-live';
-import { LiveTrainingFeedbackScreen, type LiveFeedback } from './learn-feedback-live';
+import { LiveRatingScreen, LiveTrainingFeedbackScreen, type LiveFeedback } from './learn-feedback-live';
 import { LiveSkillSuggestionsScreen, LiveSkillsProfileScreen, type LiveSkillSuggestions, type LiveSkillsProfile } from './learn-skills-live';
 import { LiveEnrolmentSheetView, type LiveEnrolmentSheet } from './learn-enrol-live';
 import './growth.css';
@@ -664,7 +664,8 @@ function SkillsProfileDesign({ persona, device = 'desktop', person, role, nextRo
 
 /** LRN-12 (T4): reaction survey after a session (Emp) and the manager's 60-day "applying the skill?" check (Q8). */
 export function TrainingFeedbackScreen(props: TrainingFeedbackProps | { live: LiveFeedback }) {
-  return 'live' in props ? <LiveTrainingFeedbackScreen live={props.live} /> : <SampleTrainingFeedback {...props} />;
+  if ('live' in props) return props.live.mode === 'course-rating' || props.live.mode === 'manager-rating' ? <LiveRatingScreen live={props.live} /> : <LiveTrainingFeedbackScreen live={props.live} />;
+  return <SampleTrainingFeedback {...props} />;
 }
 
 interface TrainingFeedbackProps {

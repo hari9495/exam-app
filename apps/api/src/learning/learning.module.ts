@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { CryptoModule } from '@exam-platform/shared';
+import { CryptoModule, StorageModule } from '@exam-platform/shared';
 import { AuthModule } from '../auth/auth.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -17,7 +17,7 @@ import { ScormContentController } from './scorm-content.controller';
 // rules, LRN-08 compliance, the manager's team view and the PPL-03 Learning tab). The daily check (rules, renewals,
 // reminders and escalation) runs on the scheduled sweeps. SCORM package files are served on their own origin (2781).
 @Module({
-  imports: [AuthModule, CryptoModule, DocumentsModule, NotificationsModule, WorkflowModule],
+  imports: [AuthModule, CryptoModule, DocumentsModule, NotificationsModule, WorkflowModule, StorageModule],
   controllers: [LearningController, ScormContentController],
   providers: [LearningService, LearningAssignService, LearningReportsService, LearningSessionsService, LearningFeedbackService, LearningSkillsService],
   exports: [LearningAssignService, LearningReportsService],

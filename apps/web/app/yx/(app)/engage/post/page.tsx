@@ -21,7 +21,7 @@ function YxEngagePostInner() {
         blockedWords: feed.data.blockedWords,
         canAnnounce: feed.data.can.announce,
         defaultSpace: space,
-        onPost: (spaceId, body, poll) => write<{ state: 'published' | 'pending' | 'held' }>('POST', '/my/posts', { spaceId, body, ...(poll ?? {}) }),
+        onPost: (spaceId, body, poll, event) => write<{ state: 'published' | 'pending' | 'held' }>('POST', '/my/posts', { spaceId, body, ...(poll ?? {}), ...(event ? { event } : {}) }),
         today: new Date(),
         onClose: () => router.push('/yx/engage'),
       }}

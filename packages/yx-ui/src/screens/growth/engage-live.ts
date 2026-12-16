@@ -13,3 +13,8 @@ export { SurveysListScreen, SurveyBuilderScreen, TakeSurveyScreen, SurveyResults
 export type { LiveActionPlan, LivePlanItem, LiveQuestion, LiveResultsData, LiveSurveyBuilder, LiveSurveyResults, LiveSurveyRow, LiveSurveysList, LiveTakeSurvey, SurveyInput, SurveyType } from './engage-surveys-live';
 // Item 76: celebrations (the ENG-01 strip) and my own choices.
 export { CelebrationStrip, CelebrationChoices, type Celebration } from './growth-kit';
+// Answer 3319: events in the feed (1); ENG-13 Ideas box (3); ENG-14 Ask leadership (4).
+export type { LiveEvent, LiveEventInput, LiveGroupRequest, LiveGroups } from './engage-feed-live';
+export type { RsvpAnswer } from './growth-kit';
+export { IdeasScreen, QaSessionsScreen, QaSessionScreen } from './engage-asks-live';
+export type { AskInput, LiveAsk, LiveIdeas, LiveQaSession, LiveQaSessionBoard, LiveQaSessions, QaSessionInput } from './engage-asks-live';

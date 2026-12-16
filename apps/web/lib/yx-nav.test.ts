@@ -161,7 +161,7 @@ describe('buildNav: G4 report library and company documents', () => {
 describe('buildNav: Learning', () => {
   it('employees learn; managers add My team; training reports and L&D add Compliance and Course builder', () => {
     expect(labels(nav([], { employee: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills']);
-    expect(labels(nav([], { employee: true, manager: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills', 'My team', 'Team skills', 'Training checks']);
+    expect(labels(nav([], { employee: true, manager: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills', 'My team', 'Team skills', 'Training checks', 'Course ratings']);
     expect(labels(nav(['learning.report.view', 'learning.manage']), 'learning')).toEqual(['Sessions', 'Compliance', 'Course builder', 'Needs & budgets']);
     expect(labels(nav([], { employee: true, trainer: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills', 'Sessions']);
     expect(areas(nav(['learning.manage'], { support: true }))).not.toContain('learning');
@@ -718,15 +718,15 @@ describe('buildNav: Settings S-6', () => {
 describe('buildNav: Engage (batch G2)', () => {
   const engage = (over: Partial<NavInput>, keys: string[] = []) => labels(nav(keys, { employee: true, ...over }), 'engage');
   it('the feed for everyone with a job; Announcements only with engage.announce; nothing on a support session', () => {
-    expect(engage({})).toEqual(['Feed', 'Recognition']);
-    expect(engage({}, ['engage.announce'])).toEqual(['Feed', 'Recognition', 'Announcements']);
+    expect(engage({})).toEqual(['Feed', 'Recognition', 'Ideas', 'Ask leadership']);
+    expect(engage({}, ['engage.announce'])).toEqual(['Feed', 'Recognition', 'Ideas', 'Ask leadership', 'Announcements']);
     // Batch G2 item 74: surveys for the key; a manager's own team results otherwise.
-    expect(engage({}, ['engage.survey.manage'])).toEqual(['Feed', 'Recognition', 'Surveys']);
-    expect(engage({ manager: true })).toEqual(['Feed', 'Recognition', 'Team surveys']);
-    expect(engage({ manager: true }, ['engage.survey.manage'])).toEqual(['Feed', 'Recognition', 'Surveys']);
+    expect(engage({}, ['engage.survey.manage'])).toEqual(['Feed', 'Recognition', 'Ideas', 'Ask leadership', 'Surveys']);
+    expect(engage({ manager: true })).toEqual(['Feed', 'Recognition', 'Ideas', 'Ask leadership', 'Team surveys']);
+    expect(engage({ manager: true }, ['engage.survey.manage'])).toEqual(['Feed', 'Recognition', 'Ideas', 'Ask leadership', 'Surveys']);
     expect(engage({ employee: false }, ['engage.announce'])).toEqual(['Announcements']);
     expect(engage({ support: true }, ['engage.announce'])).toEqual([]);
-    expect(engage({}, ['engage.moderate'])).toEqual(['Feed', 'Recognition', 'Moderation']);
+    expect(engage({}, ['engage.moderate'])).toEqual(['Feed', 'Recognition', 'Ideas', 'Ask leadership', 'Moderation']);
     expect(engage({ support: true }, ['engage.moderate'])).toEqual([]);
   });
   it('pages name themselves', () => {

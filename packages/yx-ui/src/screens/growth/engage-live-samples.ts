@@ -1,5 +1,5 @@
 import type { LiveAnnouncements } from './engage-announce-live';
-import type { LiveFeed, LiveModeration, LivePostComposer, LiveSpace } from './engage-feed-live';
+import type { LiveFeed, LiveGroupRequest, LiveModeration, LivePostComposer, LiveSpace } from './engage-feed-live';
 import type { LiveGiveKudos, LiveRecognitionWall } from './engage-recognition-live';
 import type { LiveActionPlan, LiveQuestion, LiveSurveyBuilder, LiveSurveyResults, LiveSurveysList, LiveTakeSurvey } from './engage-surveys-live';
 
@@ -61,6 +61,17 @@ export const ENG_SPACES: LiveSpace[] = [
   { id: 's-hsr', name: 'Hosur plant', kind: 'location', approval: false, members: 96, joined: true },
   { id: 's-ops', name: 'Operations', kind: 'department', approval: true, members: 72, joined: true },
   { id: 's-blr', name: 'Bengaluru head office', kind: 'location', approval: false, members: 94, joined: false },
+];
+
+/** Answer 3319 (5): two interest groups (one joined) and the group requests. */
+export const GROUP_SPACES: LiveSpace[] = [
+  ...ENG_SPACES,
+  { id: 's-cricket', name: 'Weekend cricket', kind: 'interest', approval: false, members: 18, joined: true },
+  { id: 's-books', name: 'Book club', kind: 'interest', approval: false, members: 9, joined: false },
+];
+export const GROUP_REQUESTS: LiveGroupRequest[] = [
+  { id: 'g1', name: 'Photography walks', about: 'Sunday morning walks around Hosur.', by: 'Arun K.', mine: false, at: '2026-10-02T05:00:00Z', state: 'requested', declineReason: null },
+  { id: 'g2', name: 'Fantasy league', about: null, by: 'Me', mine: true, at: '2026-09-20T05:00:00Z', state: 'declined', declineReason: 'Betting is against the code of conduct.' },
 ];
 
 export const liveFeedWithPosts = (over: Partial<LiveFeed> = {}): LiveFeed =>
@@ -199,4 +210,6 @@ export const liveActionPlan = (over: Partial<LiveActionPlan> = {}): LiveActionPl
   ...over,
 });
 
+/** Answer 3319 (1): an event with 12 seats, 11 going. */
+export const EVENT_UPDATE = { id: 'e1', kind: 'event' as const, spaceId: 's-hsr', space: 'Hosur plant', body: 'Diwali lunch on the canteen lawn. Bring your family photos for the wall!', author: 'Selvi R.', authorLeft: false, mine: false, at: '2026-10-01T03:00:00Z', state: 'published' as const, likes: 4, liked: false, comments: 1, event: { startsAt: '2026-10-20T07:30:00Z', endsAt: '2026-10-20T09:00:00Z', venue: 'Hosur plant canteen lawn', seats: 12, replyBy: '2026-10-18', going: 11, maybe: 3, notGoing: 2, mine: null, full: false, closed: false } };
 export const POLL_UPDATE = { id: 'p1', kind: 'update' as const, spaceId: 's-hsr', space: 'Hosur plant', body: 'Canteen breakfast on Friday?', author: 'Selvi R.', authorLeft: false, mine: false, at: '2026-10-01T03:00:00Z', state: 'published' as const, likes: 0, liked: false, comments: 0, poll: { options: ['Idli and vada', 'Pongal', 'Poori'], closesOn: '2026-10-03', closed: false, myVote: null, votes: null } };

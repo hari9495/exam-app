@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@yukthix/ui';
 import { CoursePlayerScreen, type LivePlayer } from '@yukthix/ui/frame';
@@ -16,6 +16,7 @@ import { learnState } from '../../my-learning';
 export default function YxCoursePlayerPage() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
+  const router = useRouter();
   const enc = encodeURIComponent(id);
   const player = useLearning<NonNullable<LivePlayer['data']>>(`/enrolments/${enc}`);
   const write = useLearningWrite();
@@ -33,8 +34,12 @@ export default function YxCoursePlayerPage() {
         state: learnState(loadState(player)),
         onRetry: () => void player.refetch(),
         data: player.data ?? null,
+        // Answer 3310 (15): rate the finished course once.
+        onRate: () => router.push(`/yx/learning/enrolments/${enc}/rate`),
         onOpenItem: (item) => {
           if (item.kind === 'Link' && item.url) window.open(item.url, '_blank', 'noopener,noreferrer');
+          // Answer 3310 (14): a help article or policy opens in the app, where the person already reads it.
+          else if ((item.kind === 'Article' || item.kind === 'Policy') && item.url) router.push(item.url);
           else void files.open(`/items/${encodeURIComponent(item.id)}/file`).catch((e) => failed(e, 'The file did not open. Try again.'));
         },
         onDone: async (item) => {

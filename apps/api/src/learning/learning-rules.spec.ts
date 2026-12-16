@@ -1,4 +1,4 @@
-import { addMonths, covers, durationText, progressPct, reminderDue, ruleEnrols, shownStatus, validOn } from './learning-rules';
+import { addMonths, courseReport, covers, durationText, progressPct, reminderDue, ruleEnrols, shownStatus, validOn } from './learning-rules';
 
 describe('learning rules', () => {
   const job = { legalEntityId: 'ka', locationId: 'hsr', departmentId: 'ops', designation: 'Line Supervisor' };
@@ -52,5 +52,29 @@ describe('learning rules', () => {
     expect(validOn('2025-10-01', null, '2026-10-21')).toBe(true);
     expect(durationText(45)).toBe('45 min');
     expect(durationText(150)).toBe('2 h 30 min');
+  });
+});
+
+describe("answer 3310 (9): one course's report", () => {
+  const items = [{ id: 'a', title: 'Read', required: true }, { id: 'b', title: 'Watch', required: true }, { id: 'c', title: 'Extra', required: false }];
+  it('counts statuses, average progress, per-item completions and the funnel', () => {
+    const r = courseReport(
+      [
+        { status: 'completed', dueOn: '2026-12-01', done: ['a', 'b'] },
+        { status: 'in_progress', dueOn: '2026-12-31', done: ['a', 'c'] },
+        { status: 'enrolled', dueOn: '2026-12-01', done: [] },
+        { status: 'requested', dueOn: null, done: [] },
+      ],
+      items,
+      '2026-12-16',
+    );
+    expect(r.statuses).toEqual({ Completed: 1, 'In progress': 1, Overdue: 1, Requested: 1 });
+    expect(r.averageProgress).toBe(50);
+    expect(r.items.map((i) => i.done)).toEqual([2, 1, 1]);
+    expect(r.funnel).toEqual({ enrolled: 3, started: 2, completed: 1 });
+  });
+  it('negative: no one enrolled, or only cancelled and requested, gives zeros, never a divide by zero', () => {
+    expect(courseReport([], items, '2026-12-16')).toMatchObject({ statuses: {}, averageProgress: 0, funnel: { enrolled: 0, started: 0, completed: 0 } });
+    expect(courseReport([{ status: 'cancelled', dueOn: null, done: ['a'] }, { status: 'requested', dueOn: null, done: [] }], items, '2026-12-16')).toMatchObject({ averageProgress: 0, funnel: { enrolled: 0, started: 0, completed: 0 } });
   });
 });

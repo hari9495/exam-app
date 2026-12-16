@@ -8,7 +8,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
 import { AnnouncementDto, AudienceDto } from './dto';
 import { ownGroupIds } from '../user-groups/group-rules';
-import { carriesAmount, reminderDue } from './engage-rules';
+import { carriesAmount, pinEnd, pinnedNow, reminderDue } from './engage-rules';
+import { addDays } from '../lifecycle/journey-rules';
 import { cleanHtml, htmlToText } from '../common/rich-text';
 
 // Batch G2 item 12 (M09, ENG-03; answers 2601-2602): announcements. engage.announce (company-wide) writes, publishes and
@@ -101,6 +102,12 @@ export class AnnouncementsService {
     if (!htmlToText(body).trim()) throw new BadRequestException('Write the message.');
     if (!dto.ackRequired && dto.ackDueOn) throw new BadRequestException('A date to acknowledge by needs “Ask people to acknowledge”.');
     if (dto.ackRequired && dto.ackDueOn && dto.ackDueOn.slice(0, 10) < todayIst()) throw new BadRequestException('Choose a date from today on.');
+    // Answer 3324 (4): pinned until a day on or after it is published, within a year.
+    const lastPinDay = dto.pinnedUntil?.slice(0, 10);
+    if (lastPinDay && !dto.pinned) throw new BadRequestException('A date to stop pinning needs “Pin to the top of the feed”.');
+    const publishDay = new Date(at.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    if (lastPinDay && lastPinDay < publishDay) throw new BadRequestException('Choose a day on or after the day it is published.');
+    if (lastPinDay && lastPinDay > addDays(publishDay, 365)) throw new BadRequestException('Keep it pinned for a year at most.');
     const id = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       await this.checkLists(tx, c.organizationId, dto);
       if (!(await this.audience(tx, c.organizationId, dto.locationIds, dto.departmentIds, undefined, dto.groupIds ?? [])).length) throw new BadRequestException('Nobody is in that audience today. Choose other locations, departments or groups.');
@@ -118,10 +125,11 @@ export class AnnouncementsService {
           ackRequired: dto.ackRequired,
           ackDueOn: dto.ackRequired && dto.ackDueOn ? new Date(`${dto.ackDueOn.slice(0, 10)}T00:00:00Z`) : null,
           pinned: dto.pinned,
+          pinnedUntil: lastPinDay ? new Date(`${lastPinDay}T00:00:00Z`) : null,
           publishAt: at,
         },
       });
-      await audit(tx, c, 'engage.announcement.created', 'eng_post', p.id, { email: dto.email, ackRequired: dto.ackRequired, pinned: dto.pinned, scheduled: at > now, locations: dto.locationIds.length, departments: dto.departmentIds.length, groups: (dto.groupIds ?? []).length });
+      await audit(tx, c, 'engage.announcement.created', 'eng_post', p.id, { email: dto.email, ackRequired: dto.ackRequired, pinned: dto.pinned, pinnedUntil: lastPinDay ?? null, scheduled: at > now, locations: dto.locationIds.length, departments: dto.departmentIds.length, groups: (dto.groupIds ?? []).length });
       return p.id;
     });
     if (at <= now) await this.publishDue(ctx.organizationId as string).catch((e: Error) => this.logger.warn(`announcement notice: ${e.message}`));
@@ -136,7 +144,7 @@ export class AnnouncementsService {
       const out = [];
       for (const p of posts) {
         const people = (await this.audience(tx, org, p.locationIds, p.departmentIds, undefined, p.groupIds)).length;
-        out.push({ id: p.id, title: p.title!, publishAt: p.publishAt.toISOString(), scheduled: p.publishAt > new Date(), people, read: p.reads.length, acknowledged: p.reads.filter((r) => r.ackedAt).length, ackRequired: p.ackRequired, ackDueOn: p.ackDueOn ? p.ackDueOn.toISOString().slice(0, 10) : null, pinned: p.pinned });
+        out.push({ id: p.id, title: p.title!, publishAt: p.publishAt.toISOString(), scheduled: p.publishAt > new Date(), people, read: p.reads.length, acknowledged: p.reads.filter((r) => r.ackedAt).length, ackRequired: p.ackRequired, ackDueOn: p.ackDueOn ? p.ackDueOn.toISOString().slice(0, 10) : null, pinned: pinnedNow(p), pinnedUntil: pinEnd(p) });
       }
       return out;
     });
@@ -159,7 +167,8 @@ export class AnnouncementsService {
         ackRequired: p.ackRequired,
         ackDueOn: p.ackDueOn ? p.ackDueOn.toISOString().slice(0, 10) : null,
         email: p.email,
-        pinned: p.pinned,
+        pinned: pinnedNow(p),
+        pinnedUntil: pinEnd(p),
         canRemind: p.ackRequired && p.publishAt <= new Date() && (!p.remindedOn || p.remindedOn.toISOString().slice(0, 10) < today),
         rows: people.map((x) => ({ id: x.userId, name: x.name, department: x.department, location: x.location, read: by.get(x.userId)?.readAt.toISOString() ?? null, acked: by.get(x.userId)?.ackedAt?.toISOString() ?? null })),
       };
@@ -201,10 +210,10 @@ export class AnnouncementsService {
         await tx.engPostRead.createMany({ data: shown.filter((p) => !p.reads.length).map((p) => ({ organizationId: org, postId: p.id, userId: me })), skipDuplicates: true });
       const authors = await tx.user.findMany({ where: { organizationId: org, id: { in: shown.map((p) => p.authorUserId).filter((x): x is string => Boolean(x)) } }, select: { id: true, name: true, email: true, status: true } });
       return shown
-        .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+        .sort((a, b) => Number(pinnedNow(b)) - Number(pinnedNow(a)))
         .map((p) => {
           const a = authors.find((x) => x.id === p.authorUserId);
-          return { id: p.id, kind: 'announcement' as const, title: p.title!, body: p.body, author: a?.name ?? a?.email ?? 'The company', authorLeft: a?.status === 'inactive', at: p.publishAt.toISOString(), pinned: p.pinned, ack: p.ackRequired ? { due: p.ackDueOn ? p.ackDueOn.toISOString().slice(0, 10) : null, done: Boolean(p.reads[0]?.ackedAt) } : null };
+          return { id: p.id, kind: 'announcement' as const, title: p.title!, body: p.body, author: a?.name ?? a?.email ?? 'The company', authorLeft: a?.status === 'inactive', at: p.publishAt.toISOString(), pinned: pinnedNow(p), ack: p.ackRequired ? { due: p.ackDueOn ? p.ackDueOn.toISOString().slice(0, 10) : null, done: Boolean(p.reads[0]?.ackedAt) } : null };
         });
     });
   }

@@ -163,6 +163,16 @@ export class CalendarFeedService {
         out.push({ id: `session-${sl.id}`, summary: `Training: ${courses.get(s.courseId) ?? 'session'}`, timed: { start: sl.startsAt, end: sl.endsAt, location: s.venue } });
       }
     }
+
+    // Answer 3319 (1): company events I answered Going or Maybe (an event with no end shows as one hour).
+    const events = await tx.engPost.findMany({
+      where: { organizationId: org, kind: 'event', state: 'published', eventStartsAt: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) }, rsvps: { some: { userId, answer: { in: ['going', 'maybe'] } } } },
+      select: { id: true, body: true, eventStartsAt: true, eventEndsAt: true, eventVenue: true },
+    });
+    for (const e of events) {
+      const title = e.body.split('\n')[0].slice(0, 80);
+      out.push({ id: `event-${e.id}`, summary: `Event: ${title}`, timed: { start: e.eventStartsAt!, end: e.eventEndsAt ?? new Date(e.eventStartsAt!.getTime() + 3_600_000), location: e.eventVenue ?? undefined } });
+    }
     return out;
   }
 }
