@@ -57,6 +57,7 @@ export class LetterCosignService {
   }
 
   private async asPublic<T>(org: string, fn: (tx: Tx, c: CompanyContext) => Promise<T>): Promise<T> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(org)) throw new NotFoundException(GONE);
     const c = { organizationId: org, isSuperAdmin: false, userId: null } as CompanyContext;
     return this.tenantPrisma.forTenant(c, (tx) => fn(tx, c)).catch((e: unknown) => {
       if (e instanceof HttpException) throw e;

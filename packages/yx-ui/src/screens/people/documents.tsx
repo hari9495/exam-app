@@ -588,7 +588,9 @@ function IssueLetterSheet({ issue, open, onOpenChange, correcting, reviewing }: 
     setBusy(true);
     setFailed(null);
     try {
-      await (draft ? reviewing!.onIssue(draft) : issue!.onIssue(who, chosen!, correcting ?? undefined, roles.length ? roles.map((_, i) => ({ name: signerAt(i).name.trim(), email: signerAt(i).email.trim(), mobile: signerAt(i).mobile?.trim() || null })) : undefined));
+      await (draft ? reviewing!.onIssue(draft) : (roles.length
+        ? issue!.onIssue(who, chosen!, correcting ?? undefined, roles.map((_, i) => ({ name: signerAt(i).name.trim(), email: signerAt(i).email.trim(), mobile: signerAt(i).mobile?.trim() || null })))
+        : issue!.onIssue(who, chosen!, correcting ?? undefined)));
       onOpenChange(false);
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'That did not work. Try again.');
@@ -804,7 +806,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
                 {live.onExtend && (waitingForAcceptance(r) || waitingForCosigner(r)) && <MenuItem onSelect={() => setExtending(r)}>Extend accept-by date</MenuItem>}
                 {live.onPaperCopy && r.status === 'issued' && !r.paperAt && !r.acceptedAt && <MenuItem icon={Upload} onSelect={() => setPapering(r)}>Add paper-signed copy</MenuItem>}
                 {live.onDownloadPaper && r.paperAt && (
-                  <MenuItem icon={Download} onSelect={() => void live.onDownloadPaper!(r).catch((e: unknown) => toast({ tone: 'danger', title: e instanceof Error ? e.message : 'That did not open. Try again.' }))}>
+                  <MenuItem icon={Download} onSelect={() => void live.onDownloadPaper!(r).catch((e: unknown) => toast({ tone: 'error', title: e instanceof Error ? e.message : 'That did not open. Try again.' }))}>
                     Download paper-signed copy
                   </MenuItem>
                 )}
