@@ -9,9 +9,10 @@ import { CurrentTenant } from '../../auth/current-tenant.decorator';
 import { RequireStepUp } from '../../auth/step-up.decorator';
 import { PermissionsGuard } from '../../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../../rbac/permissions.decorator';
-import { MODERATE_UPLOAD_THROTTLE, STRICT_AUTH_THROTTLE } from '../../rate-limit-tiers';
+import { MODERATE_UPLOAD_THROTTLE, PUBLIC_API_THROTTLE, STRICT_AUTH_THROTTLE } from '../../rate-limit-tiers';
+import { LetterCosignService } from './cosign.service';
 import type { ScopeUser } from '../../access/scope';
-import { BulkLetterCheckDto, BulkLetterDto, ComposeTemplateDto, DiscardLetterDto, ExtendLetterDto, IssueLetterDto, LetterFileQueryDto, LetterPreviewDto, MyCertificateDto, SignLetterDto, SignatoryDto, StarterLetterDto, TemplatePreviewQueryDto, TemplateUploadDto } from './dto';
+import { BulkLetterCheckDto, BulkLetterDto, ComposeTemplateDto, CosignSignDto, CosignerRolesDto, DiscardLetterDto, ExtendLetterDto, IssueLetterDto, LetterFileQueryDto, LetterPreviewDto, MyCertificateDto, SignLetterDto, SignatoryDto, StarterLetterDto, TemplatePreviewQueryDto, TemplateUploadDto } from './dto';
 import { LettersService } from './letters.service';
 
 // Letters (lifecycle 6b, LIFE-2.04 … 2.07; P05 §4.3 / §4.4). Keys (P02 YX-SEC-01), checked again per person and class:
@@ -93,6 +94,14 @@ export class LettersController {
   @RequirePermissions('letter.template.manage')
   async templateDocx(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
     return out(res, await this.letters.templateDocx(ctx, this.user(req), id));
+  }
+
+  /** Answer 3327: the template's extra signers' roles, in signing order (company setting). */
+  @Post('templates/:id/cosigners')
+  @HttpCode(200)
+  @RequirePermissions('letter.template.manage')
+  cosignerRoles(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CosignerRolesDto) {
+    return this.letters.setCosignerRoles(ctx, this.user(req), id, dto.roles);
   }
 
   @Post('templates/:id/activate')
@@ -262,5 +271,50 @@ export class LettersController {
   @Throttle(STRICT_AUTH_THROTTLE)
   sign(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SignLetterDto) {
     return this.letters.sign(ctx, this.user(req), id, dto, meta(req));
+  }
+}
+
+/**
+ * Answer 3327: an extra signer's link, opened by them without signing in. Public by design, like the careers, web-form
+ * and shared-document pages: the company comes from the link, the token (only its hash is kept) is checked inside the
+ * company's forced-RLS tenant, and the signer sees that one letter only. Rate-limited; the code has the usual OTP limits.
+ */
+@Controller('public/letters/sign')
+export class PublicLetterSignController {
+  constructor(private readonly cosign: LetterCosignService) {}
+
+  @Get(':org/:token')
+  @Throttle(PUBLIC_API_THROTTLE)
+  view(@Param('org') org: string, @Param('token') token: string) {
+    return this.cosign.view(org, token.slice(0, 100));
+  }
+
+  @Get(':org/:token/file')
+  @Throttle(PUBLIC_API_THROTTLE)
+  async file(@Res({ passthrough: true }) res: Response, @Param('org') org: string, @Param('token') token: string) {
+    const f = await this.cosign.file(org, token.slice(0, 100));
+    res.set({ 'X-Robots-Tag': 'noindex' });
+    return out(res, f);
+  }
+
+  @Post(':org/:token/code')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  code(@Req() req: Request, @Param('org') org: string, @Param('token') token: string) {
+    return this.cosign.code(org, token.slice(0, 100), req.ip ?? null);
+  }
+
+  @Post(':org/:token/sign')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  sign(@Req() req: Request, @Param('org') org: string, @Param('token') token: string, @Body() dto: CosignSignDto) {
+    return this.cosign.sign(org, token.slice(0, 100), dto, { ip: req.ip ?? null, device: String(req.headers['user-agent'] ?? '').slice(0, 200) || null });
+  }
+
+  @Post(':org/:token/decline')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  decline(@Param('org') org: string, @Param('token') token: string, @Body() dto: DiscardLetterDto) {
+    return this.cosign.decline(org, token.slice(0, 100), dto.reason);
   }
 }

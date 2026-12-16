@@ -2,9 +2,10 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { IssuedLettersRegister, type LiveLetters } from './documents';
+import { IssuedLettersRegister, LetterTemplatesList, type LiveLetterTemplates, type LiveLetters } from './documents';
 import { AcceptDialog } from './live/joining';
-import type { Letter } from './live/types';
+import { LetterCosignScreen, type CosignView } from './letter-cosign';
+import type { Letter, LetterTemplate } from './live/types';
 
 // PPL-28 after the Zoho Sign hands-on (answers 3318, 3325, 3327), live with the API's shapes.
 
@@ -143,5 +144,119 @@ describe('3325 (3) a paper-signed copy', () => {
     register([L({ acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' } })], { onPaperCopy: async () => {} });
     await menu(/Arjun Kulkarni/);
     expect(screen.queryByRole('menuitem', { name: 'Add paper-signed copy' })).toBeNull();
+  });
+});
+
+describe('3327 extra signers', () => {
+  const TPL: LetterTemplate = { id: 't1', letterType: 'appointment', name: 'Appointment letter', legalEntityId: null, language: 'en', source: 'starter', fields: [], requiresApproval: false, personSigns: true, companyDsc: false, onePerPerson: false, cosignerRoles: ['Reporting manager', 'Witness'], version: 1, status: 'active', previewViewed: true, createdAt: '2026-09-01T00:00:00Z' };
+  const issueSheet = (onIssue = vi.fn(async () => {})) => {
+    register([], { issue: { templates: [TPL], people: [{ value: 'p1', label: 'Arjun Kulkarni · KF-0142', legalEntityId: null }], approverFor: () => null, onPreview: async () => 'blob:preview', onIssue, onBulk: () => {}, person: 'p1' } });
+    return onIssue;
+  };
+  const pick = async () => {
+    await ue.click(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Letter type' }));
+    await ue.click(await screen.findByRole('option', { name: 'Appointment letter' }));
+  };
+
+  it('the issue sheet asks for each extra signer in the template order and sends them with the letter', async () => {
+    const onIssue = issueSheet();
+    await pick();
+    const d = screen.getByRole('dialog');
+    expect(within(d).getByText('Extra signers')).toBeTruthy();
+    await ue.type(within(d).getByRole('textbox', { name: /Reporting manager: name/ }), 'Divya Menon');
+    await ue.type(within(d).getByRole('textbox', { name: /Reporting manager: email/ }), 'divya@kaveri.in');
+    await ue.type(within(d).getByRole('textbox', { name: /Witness: name/ }), 'Ravi Rao');
+    await ue.type(within(d).getByRole('textbox', { name: /Witness: email/ }), 'ravi@kaveri.in');
+    await within(d).findByRole('region', { name: 'Letter preview' });
+    await ue.click(within(d).getByRole('button', { name: 'Issue letter' }));
+    expect(onIssue).toHaveBeenCalledWith('p1', TPL, undefined, [{ name: 'Divya Menon', email: 'divya@kaveri.in', mobile: null }, { name: 'Ravi Rao', email: 'ravi@kaveri.in', mobile: null }]);
+  });
+
+  it('negative: a missing name or a bad email is said in words, and nothing is issued', async () => {
+    const onIssue = issueSheet();
+    await pick();
+    const d = screen.getByRole('dialog');
+    await ue.type(within(d).getByRole('textbox', { name: /Reporting manager: email/ }), 'not-an-email');
+    await within(d).findByRole('region', { name: 'Letter preview' });
+    await ue.click(within(d).getByRole('button', { name: 'Issue letter' }));
+    expect(within(d).getByText("Enter the Reporting manager's name.")).toBeTruthy();
+    expect(within(d).getByText("Enter the Reporting manager's email.")).toBeTruthy();
+    expect(onIssue).not.toHaveBeenCalled();
+  });
+
+  it('the register says where the extra signers stand', () => {
+    const cs = (status: 'open' | 'signed' | 'declined' | 'waiting', step: number, role: string, declineReason: string | null = null) => ({ step, role, name: role, email: 'x@y.in', status, signedAt: null, declineReason });
+    register([
+      L({ acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' }, cosigners: [cs('signed', 1, 'Reporting manager'), cs('open', 2, 'Witness')] }),
+      L({ id: 'l2', person: 'Meera Pillai', acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' }, cosigners: [cs('declined', 1, 'Reporting manager', 'Wrong grade'), { ...cs('waiting', 2, 'Witness'), status: 'cancelled' as const }] }),
+      L({ id: 'l3', person: 'Sneha Iyer', acceptedAt: '2026-12-05T10:00:00Z', completedAt: '2026-12-09T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' }, cosigners: [cs('signed', 1, 'Reporting manager')] }),
+    ]);
+    expect(within(row(/Arjun Kulkarni/)).getByText('Accepted; waiting for the Witness (2 of 2)')).toBeTruthy();
+    expect(within(row(/Meera Pillai/)).getByText('Declined by the Reporting manager: Wrong grade')).toBeTruthy();
+    expect(within(row(/Sneha Iyer/)).getByText('Signed by everyone 9 Dec 2026')).toBeTruthy();
+  });
+
+  it('templates: the roles are set per template when the company switched extra signers on', async () => {
+    const onCosigners = vi.fn(async () => {});
+    const live: LiveLetterTemplates = { state: 'ready', onRetry: () => {}, data: { templates: [{ ...TPL, cosignerRoles: [] }], starters: [], fields: [], switches: { cosigners: true } }, entities: [], people: [], onUpload: vi.fn(), onCompose: vi.fn(), onStarter: vi.fn(), onParagraphs: vi.fn(), onWord: vi.fn(), wordFile: vi.fn(), onTestRender: vi.fn(), onStatus: vi.fn(), onCosigners, listHref: '/l' };
+    render(<ToastProvider><LetterTemplatesList rows={[]} live={live} /></ToastProvider>);
+    await ue.click(within(screen.getByRole('row', { name: /Appointment letter/ })).getByRole('button', { name: /More actions/ }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'Extra signers' }));
+    const d = await screen.findByRole('dialog', { name: 'Extra signers of Appointment letter' });
+    // Negative: the second without the first is refused in words.
+    await ue.type(within(d).getByRole('textbox', { name: /Second signer's role/ }), 'Witness');
+    await ue.click(within(d).getByRole('button', { name: 'Save signers' }));
+    expect(within(d).getByText('Fill the first signer first.')).toBeTruthy();
+    expect(onCosigners).not.toHaveBeenCalled();
+    await ue.type(within(d).getByRole('textbox', { name: /First signer's role/ }), 'Reporting manager');
+    await ue.click(within(d).getByRole('button', { name: 'Save signers' }));
+    expect(onCosigners).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), ['Reporting manager', 'Witness']);
+  });
+
+  it('negative: with extra signers switched off the templates offer none', async () => {
+    const live: LiveLetterTemplates = { state: 'ready', onRetry: () => {}, data: { templates: [TPL], starters: [], fields: [] }, entities: [], people: [], onUpload: vi.fn(), onCompose: vi.fn(), onStarter: vi.fn(), onParagraphs: vi.fn(), onWord: vi.fn(), wordFile: vi.fn(), onTestRender: vi.fn(), onStatus: vi.fn(), onCosigners: vi.fn(), listHref: '/l' };
+    render(<ToastProvider><LetterTemplatesList rows={[]} live={live} /></ToastProvider>);
+    await ue.click(within(screen.getByRole('row', { name: /Appointment letter/ })).getByRole('button', { name: /More actions/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Extra signers' })).toBeNull();
+  });
+});
+
+describe('3327 the extra signer\'s page', () => {
+  const VIEW: CosignView = { company: 'Kaveri Foods', letter: { title: 'Appointment letter: Arjun Kulkarni', referenceNo: 'KFPL/APT/2026/000031', issuedAt: null }, signer: { name: 'Divya Menon', role: 'Reporting manager', step: 1, steps: 2 }, status: 'open', signedAt: null };
+  it('signs with "I accept" and the emailed code', async () => {
+    const onSign = vi.fn(async () => {});
+    render(<LetterCosignScreen state="ready" view={VIEW} fileUrl={null} onCode={async () => ({ sent: true, channel: 'email', to: 'd•••@kaveri.in' })} onSign={onSign} onDecline={vi.fn()} />);
+    expect(screen.getByText(/asks you, Divya Menon, to sign as Reporting manager \(signature 1 of 2/)).toBeTruthy();
+    await ue.click(screen.getByRole('button', { name: 'Read and sign' }));
+    const d = await screen.findByRole('dialog');
+    await ue.click(within(d).getByRole('checkbox', { name: /I have read the letter/ }));
+    await ue.click(within(d).getByRole('button', { name: 'Send me a code' }));
+    await ue.type(await within(d).findByRole('textbox', { name: /Code from your email/ }), '123456');
+    await ue.click(within(d).getByRole('button', { name: 'Accept' }));
+    expect(onSign).toHaveBeenCalledWith('123456');
+    expect(await screen.findByText('Signed. Thank you.')).toBeTruthy();
+  });
+
+  it('declines with a reason; an empty reason is refused in words first', async () => {
+    const onDecline = vi.fn(async () => {});
+    render(<LetterCosignScreen state="ready" view={VIEW} fileUrl={null} onCode={vi.fn()} onSign={vi.fn()} onDecline={onDecline} />);
+    await ue.click(screen.getByRole('button', { name: 'Decline' }));
+    const d = await screen.findByRole('dialog', { name: 'Decline to sign?' });
+    await ue.click(within(d).getByRole('button', { name: 'Decline' }));
+    expect(within(d).getByText('Say why you decline (3 characters or more).')).toBeTruthy();
+    expect(onDecline).not.toHaveBeenCalled();
+    await ue.type(within(d).getByRole('textbox', { name: /Reason/ }), 'Not my team');
+    await ue.click(within(d).getByRole('button', { name: 'Decline' }));
+    expect(onDecline).toHaveBeenCalledWith('Not my team');
+    expect(await screen.findByText('You declined this letter.')).toBeTruthy();
+  });
+
+  it('negative: a link not in use, or a letter that stopped, offers nothing to sign', () => {
+    const { unmount } = render(<LetterCosignScreen state="not-found" view={null} fileUrl={null} onCode={vi.fn()} onSign={vi.fn()} onDecline={vi.fn()} />);
+    expect(screen.getByText('This signing link is not in use.')).toBeTruthy();
+    unmount();
+    render(<LetterCosignScreen state="ready" view={{ ...VIEW, status: 'stopped' }} fileUrl={null} onCode={vi.fn()} onSign={vi.fn()} onDecline={vi.fn()} />);
+    expect(screen.getByText('This letter is not waiting for your signature.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Read and sign' })).toBeNull();
   });
 });

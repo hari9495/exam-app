@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { BLOCK_KINDS, FONT_SIZES, HIGHLIGHTS, SAFE_LINK, TEXT_COLOURS, type Block } from './docx';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -107,7 +107,46 @@ export class LetterPreviewDto {
   templateId?: string;
 }
 
+/** Answer 3327: an extra signer named at issue, in the template's order (the role label comes from the template). */
+export class CosignerDto {
+  @IsString()
+  @Length(2, 150)
+  name!: string;
+
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+
+  @IsOptional()
+  @Matches(/^\+?[0-9 ]{8,16}$/, { message: 'Enter the mobile number with its country code, digits only.' })
+  mobile?: string | null;
+}
+
+/** Answer 3327: the template's extra signers' roles, in signing order (none to switch them off). */
+export class CosignerRolesDto {
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  @Length(2, 60, { each: true })
+  roles!: string[];
+}
+
+export class CosignSignDto {
+  @Matches(/^[0-9]{6}$/, { message: 'Enter the 6-digit code.' })
+  code!: string;
+
+  @IsBoolean()
+  accept!: boolean;
+}
+
 export class IssueLetterDto extends LetterPreviewDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @ValidateNested({ each: true })
+  @Type(() => CosignerDto)
+  cosigners?: CosignerDto[];
+
   @IsOptional()
   @IsIn(['preboarding', 'employment', 'exit_case'])
   subjectType?: string;

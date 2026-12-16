@@ -345,6 +345,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Changing a sent letter', key: 'letters.recall.enabled', synonyms: ['recall', 'withdraw a letter', 'cancel a letter'] },
       { section: 'Changing a sent letter', key: 'letters.extend.enabled', synonyms: ['extend', 'accept by', 'more time'] },
       { section: 'Changing a sent letter', key: 'letters.paper_copy.enabled', synonyms: ['paper', 'wet signature', 'scanned copy', 'signed copy'] },
+      { section: 'Extra signers', key: 'letters.cosigners.enabled', synonyms: ['co-signer', 'witness', 'second signature', 'manager signs'] },
     ],
   },
   '5.7': {

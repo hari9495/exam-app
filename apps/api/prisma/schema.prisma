@@ -8328,6 +8328,8 @@ model LetterTemplate {
   companyDsc       Boolean   @default(false) @map("company_dsc")
   /// A person holds one issued letter of this type: another is refused unless it is a correction (company policy).
   onePerPerson     Boolean   @default(false) @map("one_per_person")
+  /// Answer 3327: up to 2 extra signers' role labels, in signing order, after the person accepts.
+  cosignerRoles    String[]  @default([]) @map("cosigner_roles") @db.VarChar(60)
   /// The YukthiX starter revision it was made from (starters only): an older one is offered the new revision.
   starterRevision  Int?      @map("starter_revision") @db.SmallInt
   version          Int       @default(1)
@@ -8403,6 +8405,9 @@ model LetterIssue {
   paperFileId      String?   @map("paper_file_id") @db.Uuid
   paperBy          String?   @map("paper_by") @db.Uuid
   paperAt          DateTime? @map("paper_at") @db.Timestamptz(3)
+  /// Answer 3327: the acceptance copy with every extra signer's certificate, and when the last one signed (final).
+  finalFileId      String?   @map("final_file_id") @db.Uuid
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
   requestedBy      String?   @map("requested_by") @db.Uuid
   issuedBy         String?   @map("issued_by") @db.Uuid
   issuedAt         DateTime? @map("issued_at") @db.Timestamptz(3)
@@ -8426,6 +8431,30 @@ model SignatureRequest {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("signature_requests")
+}
+
+/// Answer 3327: an extra signer of one letter (a step after the person accepts). Kept only with the letter.
+model LetterCosigner {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  letterIssueId  String    @map("letter_issue_id") @db.Uuid
+  step           Int       @db.SmallInt
+  roleLabel      String    @map("role_label") @db.VarChar(60)
+  name           String    @db.VarChar(150)
+  email          String    @db.VarChar(254)
+  mobile         String?   @db.VarChar(20)
+  status         String    @default("waiting") @db.VarChar(10)
+  tokenHash      String?   @unique(map: "letter_cosigners_token_key") @map("token_hash") @db.Char(64)
+  openedAt       DateTime? @map("opened_at") @db.Timestamptz(3)
+  remindedAt     DateTime? @map("reminded_at") @db.Timestamptz(3)
+  evidence       Json?
+  fileId         String?   @map("file_id") @db.Uuid
+  declineReason  String?   @map("decline_reason") @db.VarChar(500)
+  signedAt       DateTime? @map("signed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, letterIssueId, step], map: "letter_cosigners_step_key")
+  @@map("letter_cosigners")
 }
 
 model Signatory {

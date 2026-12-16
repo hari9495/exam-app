@@ -289,6 +289,10 @@ export interface Letter {
   hold?: { reason: string; by: string | null; at: string | null } | null;
   /** Answer 3325 (3): when a scanned paper-signed copy was kept (opened once its virus check passed). */
   paperAt?: string | null;
+  /** Answer 3327: the extra signers after the person accepts (HR's register only), in signing order. */
+  cosigners?: LetterCosigner[] | null;
+  /** Answer 3327: when the last extra signer signed (the letter is then final). */
+  completedAt?: string | null;
   /** Answer 3325 (1): a recalled letter (HR's register only): who recalled it, when and why. */
   recall?: { reason: string; by: string | null; at: string | null } | null;
   /** Why it could not be made, in plain words (only while it waits to be made). */
@@ -353,6 +357,24 @@ export interface JoinerForms {
   version: number;
 }
 
+/** Answer 3327: one extra signer of a letter (waiting: their turn has not come; open: their link is out). */
+export interface LetterCosigner {
+  step: number;
+  role: string;
+  name: string;
+  email: string;
+  status: 'waiting' | 'open' | 'signed' | 'declined' | 'cancelled';
+  signedAt: string | null;
+  declineReason: string | null;
+}
+
+/** Answer 3327: an extra signer named at issue, in the template's order. */
+export interface CosignerInput {
+  name: string;
+  email: string;
+  mobile?: string | null;
+}
+
 export interface LetterTemplate {
   id: string;
   letterType: string;
@@ -366,6 +388,8 @@ export interface LetterTemplate {
   companyDsc: boolean;
   /** Company policy: a person holds one issued letter of this type; another is refused unless it is a correction. */
   onePerPerson: boolean;
+  /** Answer 3327: up to 2 extra signers' roles, in signing order, after the person accepts. */
+  cosignerRoles?: string[];
   version: number;
   status: 'draft' | 'active' | 'retired';
   previewViewed: boolean;
@@ -392,7 +416,7 @@ export interface LetterTemplates {
   /** optional: blank when not recorded (wrapped in {{#field}} … {{/field}}); flag: a yes / no section. */
   fields: { key: string; label: string; cls: 'internal' | 'personal' | 'pay'; flag: boolean; optional: boolean }[];
   /** Answer 3325: the letter changes the company switched on (Settings › Signatories & e-sign). */
-  switches?: { recall?: boolean; extend?: boolean; paperCopy?: boolean };
+  switches?: { recall?: boolean; extend?: boolean; paperCopy?: boolean; cosigners?: boolean };
 }
 
 export interface Signatory {

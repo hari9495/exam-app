@@ -4,7 +4,7 @@ import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Spinner, useToast } from '@yukthix/ui';
 import { IssuedLettersRegister } from '@yukthix/ui/frame';
-import type { Letter, LetterTemplate, LetterTemplates, Signatory } from '@yukthix/ui/lifecycle';
+import type { CosignerInput, Letter, LetterTemplate, LetterTemplates, Signatory } from '@yukthix/ui/lifecycle';
 import { useAuth } from '../../../../../lib/auth-context';
 import { apiFetchBlob } from '../../../../../lib/api-client';
 import { decodeJwtPayload } from '../../../../../lib/jwt';
@@ -128,8 +128,9 @@ function Letters() {
                   const { blob } = await apiFetchBlob('/letters/preview', { method: 'POST', body: JSON.stringify({ letterType: t.letterType, personId, templateId: t.id }) }, accessToken ?? undefined);
                   return URL.createObjectURL(blob); // the issue sheet lets it go when it stops showing it
                 },
-                onIssue: async (personId: string, t: LetterTemplate, supersedes?: Letter) => {
-                  await write('POST', '/letters/issue', { letterType: t.letterType, personId, templateId: t.id, ...(supersedes ? { supersedesId: supersedes.id } : {}) });
+                onIssue: async (personId: string, t: LetterTemplate, supersedes?: Letter, cosigners?: CosignerInput[]) => {
+                  // Answer 3327: the template's extra signers, named in the sheet.
+                  await write('POST', '/letters/issue', { letterType: t.letterType, personId, templateId: t.id, ...(supersedes ? { supersedesId: supersedes.id } : {}), ...(cosigners?.length ? { cosigners } : {}) });
                   toast({ tone: 'success', title: `${supersedes ? 'Correction of ' : ''}${t.name} for ${nameOf(personId)} ${t.requiresApproval ? 'sent for approval' : 'issued'}` });
                 },
                 onBulk: () => router.push('/yx/people/letters/bulk'),

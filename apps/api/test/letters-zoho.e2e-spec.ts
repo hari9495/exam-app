@@ -347,4 +347,117 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     expect((await api('hr', 'get', `/letters/${l.id}/file?which=paper`).expect(409)).body.message).toMatch(/failed the virus check/);
     await api('hr', 'get', `/letters/${ids.plain}/file?which=paper`).expect(404);
   });
+
+  // ------------------------------------------------------------------------------------------ 3327 extra signers
+
+  const linkFor = (to: string) => {
+    const m = [...email.send.mock.calls].reverse().find(([x]) => x.to === to && /\/yx\/sign\//.test(x.html ?? ''));
+    const hit = m?.[0].html!.match(/\/yx\/sign\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{40,60})/);
+    if (!hit) throw new Error(`no signing link for ${to}`);
+    return { org: hit[1], token: hit[2] };
+  };
+  const pub = (method: 'get' | 'post', l: { org: string; token: string }, tail = '') => request(server())[method](`/api/v1/public/letters/sign/${l.org}/${l.token}${tail}`);
+  const MGR = `mgr-${run}@lz.test`;
+  const WIT = `wit-${run}@lz.test`;
+  const signers = [{ name: 'Divya Menon', email: MGR }, { name: 'Kiran Shah', email: WIT, mobile: '+91 98450 12345' }];
+
+  it('3327 template roles: off by default; on, up to 2 roles in order on a template the person accepts', async () => {
+    ids.tplS = await template('With signers');
+    const roles = (who: Who, r: string[]) => api(who, 'post', `/letters/templates/${ids.tplS}/cosigners`).send({ roles: r });
+    expect((await roles('admin', ['Reporting manager']).expect(403)).body.message).toMatch(/switched off/);
+    await setting('letters.cosigners.enabled', 'on');
+    await roles('admin', ['A', 'B', 'C']).expect(400);
+    await roles('admin', ['Witness', 'witness']).expect(400);
+    await roles('emp', ['Witness']).expect(403);
+    await roles('adminB', ['Witness']).expect(404);
+    expect((await roles('admin', ['Reporting manager', 'Witness']).expect(200)).body.cosignerRoles).toEqual(['Reporting manager', 'Witness']);
+    expect(await audits('letter.template.cosigners', ids.tplS)).toBe(1);
+    // Issuing needs every signer, named in order.
+    const send = (cosigners?: unknown) => api('hr', 'post', '/letters/issue').send({ letterType: 'custom_note', personId: ids.person2, templateId: ids.tplS, ...(cosigners ? { cosigners } : {}) });
+    expect((await send().expect(400)).body.message).toMatch(/Name the Reporting manager and the Witness/);
+    await send([signers[0]]).expect(400);
+    await send([signers[0], { name: 'X', email: 'not-an-email' }]).expect(400);
+  });
+
+  it('3327 each signer gets a link only after the one before; each signature adds a page; final when all have signed', async () => {
+    const l = await issue(ids.person2, ids.tplS, { cosigners: signers });
+    ids.cosigned = l.id;
+    const row = () => api('hr', 'get', '/letters/issued').expect(200).then((r) => r.body.find((x: { id: string }) => x.id === l.id));
+    expect((await row()).cosigners.map((s: { status: string }) => s.status)).toEqual(['waiting', 'waiting']);
+    expect(email.send.mock.calls.some(([m]) => m.to === MGR)).toBe(false);
+    // Negative: before the person accepts, no step can be used.
+    await sys((tx) => tx.letterCosigner.findMany({ where: { letterIssueId: l.id } })).then((s) => s.forEach((x) => expect(x.tokenHash).toBeNull()));
+    await accept('emp2', l.id, `emp2@lz-${run}.test`);
+    const one = linkFor(MGR);
+    expect(email.send.mock.calls.some(([m]) => m.to === WIT)).toBe(false);
+    const view = (await pub('get', one).expect(200)).body;
+    expect(view).toMatchObject({ company: expect.any(String), letter: { referenceNo: l.referenceNo }, signer: { name: 'Divya Menon', role: 'Reporting manager', step: 1, steps: 2 }, status: 'open' });
+    // They see only that letter: the view has no person record, no other letter.
+    expect(Object.keys(view).sort()).toEqual(['company', 'letter', 'signedAt', 'signer', 'status']);
+    const copy = (await pub('get', one, '/file').buffer(true).expect(200)).body as Buffer;
+    // Negative: a wrong token, another company's id, a wrong code.
+    await pub('get', { org: one.org, token: 'x'.repeat(43) }).expect(404);
+    await pub('get', { org: org.B.id, token: one.token }).expect(404);
+    await pub('get', { org: 'not-a-uuid', token: one.token }).expect(404);
+    await noCooldown();
+    await pub('post', one, '/code').expect(200);
+    const code = await codeFor(MGR);
+    await pub('post', one, '/sign').send({ code: code === '000000' ? '111111' : '000000', accept: true }).expect(401);
+    await pub('post', one, '/sign').send({ code, accept: false }).expect(400);
+    expect((await pub('post', one, '/sign').send({ code, accept: true }).expect(200)).body).toMatchObject({ signed: true, final: false });
+    expect(await audits('letter.cosigned', l.id)).toBe(1);
+    // Signed is final: no second signature, no decline.
+    await pub('post', one, '/sign').send({ code, accept: true }).expect(409);
+    await pub('post', one, '/decline').send({ reason: 'Changed my mind' }).expect(409);
+    expect((await pub('get', one).expect(200)).body.status).toBe('signed');
+    // Step 2 opens only now.
+    const two = linkFor(WIT);
+    await noCooldown();
+    await pub('post', two, '/code').expect(200);
+    expect((await pub('post', two, '/sign').send({ code: await codeFor(WIT), accept: true }).expect(200)).body).toMatchObject({ final: true });
+    const done = await letter(l.id);
+    expect(done.completedAt).not.toBeNull();
+    expect(done.finalFileId).not.toBeNull();
+    expect(await audits('letter.completed', l.id)).toBe(1);
+    expect((await row()).cosigners.map((s: { status: string }) => s.status)).toEqual(['signed', 'signed']);
+    // The accepted copy is now the one with both certificate pages; the issued letter is untouched.
+    const { PDFDocument } = await import('pdf-lib');
+    const final = (await api('hr', 'get', `/letters/${l.id}/file?which=acceptance`).buffer(true).expect(200)).body as Buffer;
+    expect((await PDFDocument.load(final)).getPageCount()).toBe((await PDFDocument.load(copy)).getPageCount() + 2);
+    expect(done.sha256).toBe((await letter(l.id)).sha256);
+    await expect(inOrg('A', (tx) => tx.letterCosigner.updateMany({ where: { letterIssueId: l.id, step: 1 }, data: { name: 'Someone else' } }))).rejects.toThrow(/never changes/);
+    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: l.id }, data: { completedAt: new Date() } }))).rejects.toThrow(/final/);
+  });
+
+  it('3327 negative: another employee cannot sign; a decline stops the letter, cancels the next step and tells HR', async () => {
+    const l = await issue(ids.person2, ids.tplS, { cosigners: signers });
+    // Another employee (Meena) has no way in: the letter is not hers, and the signer link is not hers either.
+    await api('emp', 'post', `/letters/${l.id}/sign/code`).expect(404);
+    await api('emp', 'post', `/letters/${l.id}/sign`).send({ code: '123456', accept: true }).expect(409);
+    await accept('emp2', l.id, `emp2@lz-${run}.test`);
+    const one = linkFor(MGR);
+    await pub('post', one, '/decline').send({ reason: 'no' }).expect(400);
+    await pub('post', one, '/decline').send({ reason: 'This is not my team member' }).expect(200);
+    expect(await audits('letter.cosign_declined', l.id)).toBe(1);
+    const steps = await sys((tx) => tx.letterCosigner.findMany({ where: { letterIssueId: l.id }, orderBy: { step: 'asc' } }));
+    expect(steps.map((s) => s.status)).toEqual(['declined', 'cancelled']);
+    expect(steps[0].declineReason).toBe('This is not my team member');
+    const told = await inOrg('A', (tx) => tx.userNotification.findFirst({ where: { organizationId: org.A.id, recipientUserId: users.hr, type: 'letter.cosign_declined', entityId: l.id } }));
+    expect(told?.contextText).toMatch(/not my team member/);
+    // The link no longer works; the letter is not final.
+    await pub('get', one).expect(404);
+    expect((await letter(l.id)).completedAt).toBeNull();
+    // Coordinator rule: recall only before the person signs.
+    await api('hr', 'post', `/letters/${l.id}/recall`).send({ reason: 'Too late' }).expect(409);
+  });
+
+  it('3327 negative: a letter recalled before acceptance never opens a signer step; extra signers off means none', async () => {
+    const l = await issue(ids.person2, ids.tplS, { cosigners: signers });
+    await api('hr', 'post', `/letters/${l.id}/recall`).send({ reason: 'Wrong grade' }).expect(200);
+    expect((await sys((tx) => tx.letterCosigner.findMany({ where: { letterIssueId: l.id } }))).map((s) => s.status)).toEqual(['cancelled', 'cancelled']);
+    await setting('letters.cosigners.enabled', 'off');
+    expect((await api('hr', 'post', '/letters/issue').send({ letterType: 'custom_note', personId: ids.person2, templateId: ids.tplS, cosigners: signers }).expect(400)).body.message).toMatch(/no extra signers/);
+    const plain = await issue(ids.person2, ids.tplS);
+    expect(await sys((tx) => tx.letterCosigner.count({ where: { letterIssueId: plain.id } }))).toBe(0);
+  });
 });

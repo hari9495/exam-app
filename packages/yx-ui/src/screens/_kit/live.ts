@@ -67,6 +67,7 @@ export { PAY_ACCESS_DAYS, PayAccessDialog, PayAccessNote, PayAccessRequests, typ
 export { DocumentVerificationQueue, type LiveDocQueue } from '../people/documents';
 export { BulkLetterWizard, IssuedLettersRegister, type LiveBulkLetters, type LiveLetters } from '../people/documents';
 export { LetterTemplatesList, type LiveLetterTemplates, type TemplateSpec } from '../people/documents';
+export { LetterCosignScreen, type CosignView, type LetterCosignProps } from '../people/letter-cosign';
 // PPL-30 Me › Documents and letters: uploads, letters and pay documents in one list, with expiring share links.
 export { MyDocuments, MyDocumentsPhone, type LiveMyDocuments, type MyDocSource, type MyLetter, type MyPayDocument } from '../people/documents';
 // PPL-31 Me › Request a certificate: the kinds the company switched on, made at once or sent to HR.

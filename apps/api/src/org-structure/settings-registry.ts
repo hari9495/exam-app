@@ -191,6 +191,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'letters.recall.enabled': { label: 'Letters: HR may recall an issued letter before it is accepted', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   'letters.extend.enabled': { label: 'Letters: HR may extend the accept-by date of a letter waiting for acceptance', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   'letters.paper_copy.enabled': { label: 'Letters: HR may keep a scanned paper-signed copy of an issued letter', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3327: up to 2 extra signers set per template, after the person accepts (each with an email link and code).
+  'letters.cosigners.enabled': { label: 'Letters: templates may name up to 2 extra signers after the person accepts', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   'letters.accept.remind_every_days': { label: 'Letters: remind the person every (days) until they accept', scopes: ['tenant'], dated: false, values: ['1', '2', '3', '5', '7'], default: '3' },
   // Copilot part 1 (answers 3091, 3094, 3096, 3104): off until a System Admin switches it on; the turns per person;
   // how long conversations stay; and "India only" (no copilot until an India-hosted provider is on YukthiX's list).
