@@ -82,6 +82,15 @@ function Letters() {
                     },
                   }
                 : {}),
+              ...(templates.data?.switches?.extend
+                ? {
+                    // Answer 3325 (2): a later accept-by date for a letter still waiting for acceptance.
+                    onExtend: async (l: Letter, acceptBy: string) => {
+                      await write('POST', `/letters/${encodeURIComponent(l.id)}/accept-by`, { acceptBy });
+                      toast({ tone: 'success', title: `${l.referenceNo ?? 'The letter'} now to be accepted by ${new Date(`${acceptBy}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` });
+                    },
+                  }
+                : {}),
               onRetryRender: async (l: Letter) => {
                 try {
                   const after = await write<Letter>('POST', `/letters/${encodeURIComponent(l.id)}/render`);

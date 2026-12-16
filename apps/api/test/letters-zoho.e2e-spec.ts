@@ -269,4 +269,36 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.plain }, data: { status: 'recalled', recallReason: 'x' } }))).rejects.toThrow(/recalled before it is accepted/);
     expect((await letter(ids.plain)).status).toBe('issued');
   });
+
+  // ------------------------------------------------------------------------------------------ 3325 (2) extend
+
+  it('3325 (2) extend: off by default; on, HR moves the accept-by date later; the overdue mark clears and reminders go on', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const extend = (who: Who, id: string, acceptBy: string) => api(who, 'post', `/letters/${id}/accept-by`).send({ acceptBy });
+    await setting('letters.accept.reminders', 'on');
+    const l = await issue(ids.person, ids.tpl);
+    expect((await extend('hr', l.id, day(20)).expect(403)).body.message).toMatch(/switched off/);
+    await setting('letters.extend.enabled', 'on');
+    // It went overdue; HR was told.
+    await sys((tx) => tx.letterIssue.update({ where: { id: l.id }, data: { acceptBy: new Date(`${day(-1)}T00:00:00Z`) } }));
+    await letters.acceptSweep();
+    expect((await letter(l.id)).overdueToldAt).not.toBeNull();
+    // Negative: today or earlier, not a date, more than a year, no key, another company.
+    await extend('hr', l.id, day(0)).expect(400);
+    await extend('hr', l.id, '2026-02-30').expect(400);
+    await extend('hr', l.id, 'soon').expect(400);
+    await extend('hr', l.id, day(400)).expect(400);
+    await extend('emp', l.id, day(10)).expect(403);
+    await extend('adminB', l.id, day(10)).expect(403);
+    const r = (await extend('hr', l.id, day(10)).expect(200)).body;
+    expect(r).toMatchObject({ acceptBy: day(10), overdue: false });
+    expect((await letter(l.id)).overdueToldAt).toBeNull();
+    expect(await audits('letter.accept_by_extended', l.id)).toBe(1);
+    // Negative: not later than the date it has now.
+    expect((await extend('hr', l.id, day(9)).expect(400)).body.message).toMatch(new RegExp(`after ${day(10)}`));
+    // Negative: accepted or recalled letters keep their date (409).
+    await extend('hr', ids.plain, day(30)).expect(409);
+    await extend('hr', ids.ravi, day(30)).expect(409);
+    ids.extended = l.id;
+  });
 });

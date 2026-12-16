@@ -177,7 +177,7 @@ export class LettersService implements OnModuleInit {
         }),
         fields: Object.entries(FIELDS).map(([key, f]) => ({ key, label: f.label, cls: f.cls, flag: Boolean(f.flag), optional: Boolean(f.optional) })),
         // Answer 3325: the letter changes the company switched on (the register offers only these).
-        switches: { recall: (await settingFor(tx, c, 'letters.recall.enabled', { legalEntityId: '' })) === 'on' },
+        switches: { recall: (await settingFor(tx, c, 'letters.recall.enabled', { legalEntityId: '' })) === 'on', extend: (await settingFor(tx, c, 'letters.extend.enabled', { legalEntityId: '' })) === 'on' },
       };
     });
   }
@@ -815,7 +815,7 @@ export class LettersService implements OnModuleInit {
   }
 
   /** Answer 3325: the company switched this letter change on (Settings › Signatories & e-sign), else a plain refusal. */
-  private async letterSwitch(tx: Tx, c: CompanyContext, key: 'letters.recall.enabled', legalEntityId: string, what: string) {
+  private async letterSwitch(tx: Tx, c: CompanyContext, key: 'letters.recall.enabled' | 'letters.extend.enabled', legalEntityId: string, what: string) {
     if ((await settingFor(tx, c, key, { legalEntityId })) !== 'on') throw new ForbiddenException(`${what} is switched off for your company. An admin can turn it on in Settings › Signatories & e-sign.`);
   }
 
@@ -842,6 +842,30 @@ export class LettersService implements OnModuleInit {
     });
     await this.otp.discard(this.otpKey(r.org, id, r.personId));
     return r.view;
+  }
+
+  /**
+   * Answer 3325 (2): HR moves the accept-by date of a letter still waiting for acceptance to a later day (company
+   * setting, audited). Reminders go on to the new date, and HR is told again if that one passes too.
+   */
+  async extend(ctx: TenantContext, user: ScopeUser, id: string, acceptBy: string) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.issue');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, candidateId: null } });
+      if (!l) throw new NotFoundException('No such letter.');
+      await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
+      await this.letterSwitch(tx, c, 'letters.extend.enabled', l.legalEntityId, 'Extending the accept-by date');
+      if (l.status !== 'issued' || !l.personSigns || l.acceptedAt || !(await tx.signatureRequest.findFirst({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, select: { id: true } }))) throw new ConflictException('Only a letter still waiting for acceptance gets a new accept-by date.');
+      const today = todayIst();
+      const was = l.acceptBy?.toISOString().slice(0, 10) ?? null;
+      if (Number.isNaN(Date.parse(`${acceptBy}T00:00:00Z`)) || new Date(`${acceptBy}T00:00:00Z`).toISOString().slice(0, 10) !== acceptBy) throw new BadRequestException('Choose a real date.');
+      if (acceptBy <= today || (was && acceptBy <= was)) throw new BadRequestException(`Choose a day after ${was && was > today ? was : today}.`);
+      if (acceptBy > addDays(today, 365)) throw new BadRequestException('Choose a day within a year.');
+      await tx.letterIssue.update({ where: { id }, data: { acceptBy: new Date(`${acceptBy}T00:00:00Z`), overdueToldAt: null } });
+      await audit(tx, c, 'letter.accept_by_extended', 'letter_issue', id, { referenceNo: l.referenceNo, from: was, to: acceptBy });
+      return this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }));
+    });
   }
 
   /** A letter that could not be made is made again: the same reference (numbers stay gap-free). */

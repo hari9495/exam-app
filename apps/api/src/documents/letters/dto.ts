@@ -253,6 +253,12 @@ export class BulkLetterDto extends BulkLetterCheckDto {
 }
 
 /** PPL-15: why HR discards a drafted letter (kept for the audit). */
+/** Answer 3325 (2): the new accept-by date of a letter waiting for acceptance. */
+export class ExtendLetterDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'acceptBy is a date (YYYY-MM-DD)' })
+  acceptBy!: string;
+}
+
 export class DiscardLetterDto {
   @IsString()
   @MinLength(3)

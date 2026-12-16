@@ -11,7 +11,7 @@ import { PermissionsGuard } from '../../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../../rbac/permissions.decorator';
 import { MODERATE_UPLOAD_THROTTLE, STRICT_AUTH_THROTTLE } from '../../rate-limit-tiers';
 import type { ScopeUser } from '../../access/scope';
-import { BulkLetterCheckDto, BulkLetterDto, ComposeTemplateDto, DiscardLetterDto, IssueLetterDto, LetterFileQueryDto, LetterPreviewDto, MyCertificateDto, SignLetterDto, SignatoryDto, StarterLetterDto, TemplatePreviewQueryDto, TemplateUploadDto } from './dto';
+import { BulkLetterCheckDto, BulkLetterDto, ComposeTemplateDto, DiscardLetterDto, ExtendLetterDto, IssueLetterDto, LetterFileQueryDto, LetterPreviewDto, MyCertificateDto, SignLetterDto, SignatoryDto, StarterLetterDto, TemplatePreviewQueryDto, TemplateUploadDto } from './dto';
 import { LettersService } from './letters.service';
 
 // Letters (lifecycle 6b, LIFE-2.04 … 2.07; P05 §4.3 / §4.4). Keys (P02 YX-SEC-01), checked again per person and class:
@@ -179,6 +179,14 @@ export class LettersController {
   @RequirePermissions('letter.issue')
   recall(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DiscardLetterDto) {
     return this.letters.recall(ctx, this.user(req), id, dto.reason);
+  }
+
+  /** Answer 3325 (2): a later accept-by date for a letter still waiting for acceptance (company setting, audited). */
+  @Post(':id/accept-by')
+  @HttpCode(200)
+  @RequirePermissions('letter.issue')
+  extend(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ExtendLetterDto) {
+    return this.letters.extend(ctx, this.user(req), id, dto.acceptBy);
   }
 
   /** PPL-28: a held letter (an exit's relieving letter waiting for clearance) released: made and issued as usual. */

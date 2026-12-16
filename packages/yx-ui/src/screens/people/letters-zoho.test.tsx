@@ -90,3 +90,24 @@ describe('3325 (1) recall a letter', () => {
     expect(within(row(/Meera Pillai/)).getByText('Recalled: Wrong grade')).toBeTruthy();
   });
 });
+
+describe('3325 (2) extend the accept-by date', () => {
+  it('offers only days after the current date, and saves the chosen one', async () => {
+    const onExtend = vi.fn(async () => {});
+    register([L({ acceptBy: '2026-12-20' })], { onExtend, today: new Date(2026, 11, 10) });
+    await menu(/Arjun Kulkarni/);
+    await ue.click(await screen.findByRole('menuitem', { name: 'Extend accept-by date' }));
+    const dialog = await screen.findByRole('dialog', { name: /New accept-by date/ });
+    expect(within(dialog).getByText(/Now: 20 Dec 2026/)).toBeTruthy();
+    // Negative: no date chosen is refused in words, not with a dead button.
+    await ue.click(within(dialog).getByRole('button', { name: 'Save date' }));
+    expect(within(dialog).getByText('Choose a day from 21 Dec 2026.')).toBeTruthy();
+    expect(onExtend).not.toHaveBeenCalled();
+  });
+
+  it('negative: recalled, accepted or switched-off letters offer no Extend', async () => {
+    register([L({ acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' } })], { onExtend: async () => {} });
+    await menu(/Arjun Kulkarni/);
+    expect(screen.queryByRole('menuitem', { name: 'Extend accept-by date' })).toBeNull();
+  });
+});

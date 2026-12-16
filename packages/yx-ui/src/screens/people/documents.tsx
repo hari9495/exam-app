@@ -373,6 +373,10 @@ export interface LiveLetters {
   releaseOpen?: string;
   /** Answer 3325 (1): recall an issued letter nobody has accepted yet, with the reason (the company switched it on). */
   onRecall?: (l: LiveLetter, reason: string) => Promise<void>;
+  /** Answer 3325 (2): a later accept-by date (YYYY-MM-DD) for a letter still waiting for acceptance. */
+  onExtend?: (l: LiveLetter, acceptBy: string) => Promise<void>;
+  /** Stories and tests: today, for the earliest date offered. */
+  today?: Date;
 }
 
 const LETTER_STATE: Record<LiveLetter['status'], string> = { draft: 'Draft', discarded: 'Discarded', pending_approval: 'Pending approval', rejected: 'Not approved', held: 'Held', rendering: 'Being made', awaiting_signature: 'Waiting for signature', issued: 'Issued', superseded: 'Superseded', withdrawn: 'Withdrawn', recalled: 'Recalled' };
@@ -406,6 +410,40 @@ function RecallDialog({ letter, onRecall, onClose }: { letter: LiveLetter; onRec
           <TextArea rows={3} value={reason} onChange={setReason} maxLength={500} />
         </FormField>
         {error && <InlineAlert tone="danger" title="Not recalled">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Answer 3325 (2): a later accept-by date; reminders go on to it, and HR is told again if it passes. */
+function ExtendDialog({ letter, today, onExtend, onClose }: { letter: LiveLetter; today: Date; onExtend: (l: LiveLetter, acceptBy: string) => Promise<void>; onClose: () => void }) {
+  const was = letter.acceptBy ? new Date(`${letter.acceptBy}T00:00:00`) : null;
+  const from = was && was > today ? was : today;
+  const earliest = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+  const [on, setOn] = useState<Date | null>(null);
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`New accept-by date for ${letter.referenceNo ?? 'this letter'}`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => (setTried(true), on ? void run(async () => (await onExtend(letter, dayKey(on)), onClose())) : undefined)}>
+            Save date
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">{`${letter.person ?? 'The person'} is reminded until the new date. If it passes, you are told again.${was ? ` Now: ${formatDate(was)}.` : ''}`}</Text>
+        <FormField id="letter-extend" label="Accept by" required error={tried && !on ? `Choose a day from ${formatDate(earliest)}.` : undefined}>
+          <DatePicker value={on} onChange={setOn} min={earliest} aria-label="Accept by" />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Date not changed">{error}</InlineAlert>}
       </div>
     </Dialog>
   );
@@ -582,8 +620,9 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
   const [discardFailed, setDiscardFailed] = useState<string | null>(null);
   // PPL-28: the held letter whose release is being confirmed.
   const [releasing, setReleasing] = useState<LiveLetter | null>(() => live.rows.find((r) => r.id === live.releaseOpen) ?? null);
-  // Answer 3325: the waiting letter being recalled.
+  // Answer 3325: the waiting letter being recalled, or given a later accept-by date.
   const [recalling, setRecalling] = useState<LiveLetter | null>(null);
+  const [extending, setExtending] = useState<LiveLetter | null>(null);
   const failedRows = live.rows.filter((r) => r.status === 'rendering' && r.renderError);
   const discard = async () => {
     setDiscardTried(true);
@@ -682,6 +721,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
                   </MenuItem>
                 )}
                 {r.status === 'issued' && live.issue && <MenuItem onSelect={() => startIssue(r)}>Issue a correction</MenuItem>}
+                {live.onExtend && waitingForAcceptance(r) && <MenuItem onSelect={() => setExtending(r)}>Extend accept-by date</MenuItem>}
                 {live.onRecall && waitingForAcceptance(r) && (
                   <MenuItem destructive onSelect={() => setRecalling(r)}>
                     Recall letter
@@ -722,6 +762,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
       )}
       {live.issue && <IssueLetterSheet key={sheet} issue={live.issue} open={issuing} onOpenChange={setIssuing} correcting={correcting} />}
       {live.onRecall && recalling && <RecallDialog key={recalling.id} letter={recalling} onRecall={live.onRecall} onClose={() => setRecalling(null)} />}
+      {live.onExtend && extending && <ExtendDialog key={extending.id} letter={extending} today={live.today ?? new Date()} onExtend={live.onExtend} onClose={() => setExtending(null)} />}
       {live.draft && reviewing && <IssueLetterSheet key={reviewing.id} issue={live.issue} open onOpenChange={(o) => !o && setReviewing(null)} reviewing={{ letter: reviewing, onPreview: live.draft.onPreview, onIssue: live.draft.onIssue }} />}
       {live.onRelease && (
         <ConfirmDialog
