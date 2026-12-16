@@ -444,6 +444,36 @@ export class LeaveV2Service implements OnModuleInit {
     });
   }
 
+  /**
+   * Answer 3300 (1): a pause that stops sign-in. Running today (first recorded, or extended after it ended): the account
+   * is paused and its sessions end at once, as for an exit; past its last day: the account comes back. Returns whether
+   * it changed anything. access_pause: scheduled (not started), active (stopped), ended (came back; extend re-stops it).
+   */
+  private async pauseAccess(tx: Tx, c: CompanyContext, a: { id: string; employeeId: string; kind: string; fromOn: Date; toOn: Date; accessPause: string }, today: string, now = new Date()): Promise<boolean> {
+    if (a.kind !== 'pause' || a.accessPause === 'none') return false;
+    const org = c.organizationId;
+    const span = { from: dateOf(a.fromOn), to: dateOf(a.toOn) };
+    const running = span.from <= today && today <= span.to;
+    const stop = running && a.accessPause !== 'active';
+    const restore = span.to < today && a.accessPause === 'active';
+    if (!stop && !restore) return false;
+    const userId = (await tx.employee.findFirst({ where: { organizationId: org, id: a.employeeId }, select: { userId: true } }))?.userId ?? null;
+    if (stop) {
+      const paused = userId ? (await tx.user.updateMany({ where: { organizationId: org, id: userId, status: 'active' }, data: { status: 'paused' } })).count : 0;
+      if (paused) {
+        await tx.refreshToken.updateMany({ where: { userId: userId!, revokedAt: null }, data: { revokedAt: now } });
+        await revokeStaffSessions(tx, { userId: userId! }, 'employee_pause');
+      }
+      await tx.longAbsence.update({ where: { id: a.id }, data: { accessPause: 'active', version: { increment: 1 }, updatedAt: now } });
+      await audit(tx, c, 'people.pause.access_paused', 'long_absence', a.id, { employeeId: a.employeeId, ...span, paused: paused > 0 });
+    } else {
+      const restored = userId ? (await tx.user.updateMany({ where: { organizationId: org, id: userId, status: 'paused' }, data: { status: 'active' } })).count : 0;
+      await tx.longAbsence.update({ where: { id: a.id }, data: { accessPause: 'ended', version: { increment: 1 }, updatedAt: now } });
+      await audit(tx, c, 'people.pause.access_restored', 'long_absence', a.id, { employeeId: a.employeeId, ...span, restored: restored > 0 });
+    }
+    return true;
+  }
+
   /** Answer 3300 (1): GET hr/long-absences/pause-setup, the company's pause choices for the Record dialog. */
   async pauseSetup(ctx: TenantContext) {
     const p = await inCompany(this.tenantPrisma, ctx, (tx, c) => this.pauseOf(tx, c));
@@ -527,6 +557,8 @@ export class LeaveV2Service implements OnModuleInit {
       const accrues = pause ? pause.accrues : chk.accrues;
       const a = await tx.longAbsence.create({ data: { organizationId: c.organizationId, employeeId: dto.employeeId, kind: dto.kind, fromOn: asDate(dto.from), toOn: asDate(dto.to), plannedToOn: asDate(dto.to), accrues, note: dto.note.trim(), createdBy: c.userId ?? null, ...(pause ? { reason: pause.reason, paid: pause.paid, accessPause: pause.accessPaused ? 'scheduled' : 'none' } : {}) } });
       await audit(tx, c, 'leave.long_absence.recorded', 'long_absence', a.id, { employeeId: dto.employeeId, kind: dto.kind, from: dto.from, to: dto.to, accrues, note: dto.note.trim(), ...(pause ?? {}) });
+      // A pause starting today or earlier stops sign-in now, not at the next sweep.
+      if (await this.pauseAccess(tx, c, a, todayIn('Asia/Kolkata'))) return this.absenceView(await tx.longAbsence.findFirstOrThrow({ where: { id: a.id } }), chk.name ?? undefined);
       return this.absenceView(a, chk.name ?? undefined);
     });
   }
@@ -564,6 +596,8 @@ export class LeaveV2Service implements OnModuleInit {
       const upd = await tx.longAbsence.updateMany({ where: { id, version: a.version }, data: { toOn: asDate(newTo), returnAskedOn: null, returnAskedNote: null, version: { increment: 1 }, updatedAt: new Date() } });
       if (!upd.count) throw new ConflictException('Someone changed this absence a moment ago. Reload to see the latest dates.');
       await audit(tx, c, how === 'extend' ? 'leave.long_absence.extended' : 'leave.long_absence.returned_early', 'long_absence', id, { employeeId: a.employeeId, before: to, after: newTo, note: dto.note.trim() });
+      // Answer 3300 (1): a pause extended after it ended stops sign-in again at once.
+      await this.pauseAccess(tx, c, await tx.longAbsence.findFirstOrThrow({ where: { id } }), todayIn('Asia/Kolkata'));
       return this.absenceView(await tx.longAbsence.findFirstOrThrow({ where: { id } }));
     });
   }
@@ -1108,24 +1142,8 @@ export class LeaveV2Service implements OnModuleInit {
         n++;
       }
       // Answer 3300 (1): a pause that stops sign-in does so from its first day; the day after its last day it comes back.
-      for (const a of await tx.longAbsence.findMany({ where: { organizationId: org, kind: 'pause', accessPause: { in: ['scheduled', 'active'] }, fromOn: { lte: asDate(today) } } })) {
-        const userId = (await tx.employee.findFirst({ where: { organizationId: org, id: a.employeeId }, select: { userId: true } }))?.userId ?? null;
-        const span = { from: dateOf(a.fromOn), to: dateOf(a.toOn) };
-        if (span.to < today) {
-          const restored = userId && a.accessPause === 'active' ? (await tx.user.updateMany({ where: { organizationId: org, id: userId, status: 'paused' }, data: { status: 'active' } })).count : 0;
-          await tx.longAbsence.update({ where: { id: a.id }, data: { accessPause: 'none', version: { increment: 1 }, updatedAt: now } });
-          await audit(tx, c, 'people.pause.access_restored', 'long_absence', a.id, { employeeId: a.employeeId, ...span, restored: restored > 0 });
-          n++;
-        } else if (a.accessPause === 'scheduled') {
-          const paused = userId ? (await tx.user.updateMany({ where: { organizationId: org, id: userId, status: 'active' }, data: { status: 'paused' } })).count : 0;
-          if (paused) {
-            await tx.refreshToken.updateMany({ where: { userId: userId!, revokedAt: null }, data: { revokedAt: now } });
-            await revokeStaffSessions(tx, { userId: userId! }, 'employee_pause');
-          }
-          await tx.longAbsence.update({ where: { id: a.id }, data: { accessPause: 'active', version: { increment: 1 }, updatedAt: now } });
-          await audit(tx, c, 'people.pause.access_paused', 'long_absence', a.id, { employeeId: a.employeeId, ...span, paused: paused > 0 });
-          n++;
-        }
+      for (const a of await tx.longAbsence.findMany({ where: { organizationId: org, kind: 'pause', accessPause: { in: ['scheduled', 'active', 'ended'] }, fromOn: { lte: asDate(today) } } })) {
+        if (await this.pauseAccess(tx, c, a, today, now)) n++;
       }
       return n;
     });

@@ -271,6 +271,7 @@ describe('Leave decisions (29 Oct 2026)', () => {
   describe('pause an employee with a company reason (answer 3300 (1) / 3247)', () => {
     let pausedEmp = '';
     let pausedUser = '';
+    let pausedToken = '';
     const email = `paused@leavedec-${run}.test`;
     const login = () => request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email, password: PASSWORD });
     const body = () => ({ employeeId: pausedEmp, kind: 'pause', reason: 'suspension', from: today, to: d(10), note: 'Inquiry into a complaint' });
@@ -279,7 +280,7 @@ describe('Leave decisions (29 Oct 2026)', () => {
       pausedUser = (await inA((tx) => tx.user.create({ data: { organizationId: org.A.id, email, name: `paused ${run}`, passwordHash, role: 'panel' } }))).id;
       (users as Record<string, string>).paused = pausedUser;
       pausedEmp = (await api('adminA', 'post', '/people/employees').send({ legalEntityId: ids.entityA, status: 'confirmed', reason: 'Joined', givenName: 'Paused', familyName: run, joinedOn: fyStart, userId: pausedUser, workEmail: email, assignment: { locationId: ids.locA, departmentId: ids.deptA, designationId: ids.desigA, employmentTypeId: ids.permA, managerEmployeeId: null } }).expect(201)).body.id;
-      await login().expect(200);
+      pausedToken = (await login().expect(200)).body.accessToken;
     });
 
     it('off by default: the setup says so and a pause is refused', async () => {
@@ -297,6 +298,10 @@ describe('Leave decisions (29 Oct 2026)', () => {
       expect(a).toMatchObject({ kind: 'pause', reason: 'Suspension', paid: false, accrues: false, accessPaused: true, from: today, to: d(10) });
       ids.pause = a.id;
       expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.long_absence.recorded', entityId: a.id } }))).toBe(1);
+      // It started today, so sign-in stops at once (no sweep): a new sign-in is refused and the open session ends, as for an exit.
+      expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: pausedUser } }))).status).toBe('paused');
+      expect((await login().expect(401)).body.message).toBe(`Your access is paused until ${fmt(d(10))}. Ask HR if you need access sooner.`);
+      await request(server()).get('/api/v1/time/me/long-absence').set('Authorization', `Bearer ${pausedToken}`).expect(401);
     });
 
     it('the directory shows Paused; pause days go to payroll as unpaid days (no attendance needed)', async () => {
@@ -309,9 +314,8 @@ describe('Leave decisions (29 Oct 2026)', () => {
       expect(row.lopDays).toBe(inMonth);
     });
 
-    it('sign-in stops on the first day with the last day named, and comes back after the pause', async () => {
+    it('the daily sweep keeps it stopped, and sign-in comes back the day after the pause', async () => {
       await app.get(LeaveV2Service).applyAccessPauses(org.A.id);
-      expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: pausedUser } }))).status).toBe('paused');
       expect((await login().expect(401)).body.message).toBe(`Your access is paused until ${fmt(d(10))}. Ask HR if you need access sooner.`);
       // The pause ended yesterday (set directly: an early return cannot end it before today).
       await inA((tx) => tx.longAbsence.update({ where: { id: ids.pause }, data: { fromOn: new Date(`${d(-5)}T00:00:00Z`), toOn: new Date(`${d(-1)}T00:00:00Z`) } }));
@@ -328,6 +332,13 @@ describe('Leave decisions (29 Oct 2026)', () => {
       await app.get(LifeEventsService).sweep(today);
       const j = await inA((tx) => tx.journey.findMany({ where: { organizationId: org.A.id, subjectType: 'long_absence', subjectId: ids.pause } }));
       expect(j).toEqual([expect.objectContaining({ kind: 'return_to_work', anchorOn: new Date(`${today}T00:00:00Z`) })]);
+    });
+
+    it('extending a pause that already ended stops sign-in again at once', async () => {
+      const { version } = await inA((tx) => tx.longAbsence.findFirstOrThrow({ where: { id: ids.pause } }));
+      await api('hrNoPay', 'post', `/time/hr/long-absences/${ids.pause}/extend`).send({ on: d(5), note: 'Inquiry takes longer', version }).expect(200);
+      expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: pausedUser } }))).status).toBe('paused');
+      expect((await login().expect(401)).body.message).toBe(`Your access is paused until ${fmt(d(5))}. Ask HR if you need access sooner.`);
     });
 
     it('wrong role, another company and a person outside scope are refused', async () => {
