@@ -233,4 +233,40 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     ids.burned = l.id;
     await setting('letters.accept.code_channel', 'email');
   });
+
+  // ------------------------------------------------------------------------------------------ 3325 (1) recall
+
+  it('3325 (1) recall: off by default; on, HR recalls a waiting letter with a reason; the person can no longer accept or open it', async () => {
+    const recall = (who: Who, id: string, reason = 'Issued with the wrong grade') => api(who, 'post', `/letters/${id}/recall`).send({ reason });
+    expect((await recall('hr', ids.ravi).expect(403)).body.message).toMatch(/switched off/);
+    await setting('letters.recall.enabled', 'on');
+    expect((await api('hr', 'get', '/letters/templates').expect(200)).body.switches).toMatchObject({ recall: true });
+    // Negative: no key, another company, a reason too short.
+    await recall('emp2', ids.ravi).expect(403);
+    await recall('adminB', ids.ravi).expect(403);
+    await recall('hr', ids.ravi, 'no').expect(400);
+    const code = await codeFor(`emp2@lz-${run}.test`); // the code sent in the SMS test, still waiting
+    const r = (await recall('hr', ids.ravi).expect(200)).body;
+    expect(r.status).toBe('recalled');
+    expect(await audits('letter.recalled', ids.ravi)).toBe(1);
+    // The person sees it as recalled; the code they had no longer accepts it; the file is not theirs to open any more.
+    const mine = (await api('emp2', 'get', '/letters/me').expect(200)).body.letters.find((x: { id: string }) => x.id === ids.ravi);
+    expect(mine).toMatchObject({ status: 'recalled', recall: null, verifyCode: null });
+    expect((await api('emp2', 'post', `/letters/${ids.ravi}/sign`).send({ code, accept: true, disclosureAccepted: true }).expect(409)).body.message).toMatch(/not waiting/);
+    await api('emp2', 'get', `/letters/${ids.ravi}/file`).expect(404);
+    // HR's register says who recalled it and why; the public check no longer finds it.
+    const row = (await api('hr', 'get', '/letters/issued').expect(200)).body.find((x: { id: string }) => x.id === ids.ravi);
+    expect(row.recall).toMatchObject({ reason: 'Issued with the wrong grade', by: `hr ${run}` });
+    const issued = await letter(ids.ravi);
+    await request(server()).get(`/api/v1/public/pay/verify/${issued.verifyCode}`).expect(404);
+    // Recalled is final, also in the database.
+    await recall('hr', ids.ravi).expect(409);
+    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.ravi }, data: { recallReason: 'changed' } }))).rejects.toThrow(/never changes/);
+  });
+
+  it('3325 (1) negative: a letter already accepted cannot be recalled (409), also not straight in the database', async () => {
+    expect((await api('hr', 'post', `/letters/${ids.plain}/recall`).send({ reason: 'Changed our mind' }).expect(409)).body.message).toMatch(/already accepted/);
+    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.plain }, data: { status: 'recalled', recallReason: 'x' } }))).rejects.toThrow(/recalled before it is accepted/);
+    expect((await letter(ids.plain)).status).toBe('issued');
+  });
 });

@@ -176,6 +176,8 @@ export class LettersService implements OnModuleInit {
           return { letterType: s.letterType, name: s.name, onePerPerson: s.onePerPerson, added: added.length > 0, update: added.length > 0 && !added.some((r) => (r.starterRevision ?? 1) >= s.revision) };
         }),
         fields: Object.entries(FIELDS).map(([key, f]) => ({ key, label: f.label, cls: f.cls, flag: Boolean(f.flag), optional: Boolean(f.optional) })),
+        // Answer 3325: the letter changes the company switched on (the register offers only these).
+        switches: { recall: (await settingFor(tx, c, 'letters.recall.enabled', { legalEntityId: '' })) === 'on' },
       };
     });
   }
@@ -812,6 +814,36 @@ export class LettersService implements OnModuleInit {
     });
   }
 
+  /** Answer 3325: the company switched this letter change on (Settings › Signatories & e-sign), else a plain refusal. */
+  private async letterSwitch(tx: Tx, c: CompanyContext, key: 'letters.recall.enabled', legalEntityId: string, what: string) {
+    if ((await settingFor(tx, c, key, { legalEntityId })) !== 'on') throw new ForbiddenException(`${what} is switched off for your company. An admin can turn it on in Settings › Signatories & e-sign.`);
+  }
+
+  /**
+   * Answer 3325 (1): HR recalls an issued letter nobody has accepted yet, with a reason (company setting, audited). The
+   * person sees it as recalled and can no longer accept it (their open code is dropped). Once anyone has signed: 409.
+   */
+  async recall(ctx: TenantContext, user: ScopeUser, id: string, reason: string) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.issue');
+    const r = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, candidateId: null } });
+      if (!l) throw new NotFoundException('No such letter.');
+      await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
+      await this.letterSwitch(tx, c, 'letters.recall.enabled', l.legalEntityId, 'Recalling letters');
+      if (l.acceptedAt) throw new ConflictException('This letter is already accepted, so it cannot be recalled. Issue a correction instead.');
+      if (l.status !== 'issued' || !l.personSigns) throw new ConflictException('Only an issued letter waiting for acceptance can be recalled.');
+      const why = reason.trim().slice(0, 500);
+      const n = await tx.letterIssue.updateMany({ where: { organizationId: c.organizationId, id, status: 'issued', acceptedAt: null }, data: { status: 'recalled', recallReason: why, recalledBy: v.userId ?? null, recalledAt: new Date() } });
+      if (!n.count) throw new ConflictException('This letter was accepted or changed meanwhile. Reload the letters.');
+      await tx.signatureRequest.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, data: { status: 'cancelled' } });
+      await audit(tx, c, 'letter.recalled', 'letter_issue', id, { referenceNo: l.referenceNo, personId: l.personId, reason: why });
+      return { org: c.organizationId, personId: l.personId!, view: this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } })) };
+    });
+    await this.otp.discard(this.otpKey(r.org, id, r.personId));
+    return r.view;
+  }
+
   /** A letter that could not be made is made again: the same reference (numbers stay gap-free). */
   async retryRender(ctx: TenantContext, user: ScopeUser, id: string) {
     const v = await this.viewer(user);
@@ -1076,7 +1108,7 @@ export class LettersService implements OnModuleInit {
 
   // ------------------------------------------------------------------------------------------ reading
 
-  letterView(l: Letter, extra: { person?: string; signature?: { status: string; signedAt: string | null } | null; heldBy?: string | null } = {}) {
+  letterView(l: Letter, extra: { person?: string; signature?: { status: string; signedAt: string | null } | null; heldBy?: string | null; recalledBy?: string | null } = {}) {
     return {
       id: l.id,
       title: l.title,
@@ -1098,6 +1130,8 @@ export class LettersService implements OnModuleInit {
       supersededById: l.supersededById,
       // PPL-28: HR's register says who held a letter, when and why ('heldBy' is passed only there).
       hold: l.status === 'held' && extra.heldBy !== undefined ? { reason: l.holdReason ?? '', by: extra.heldBy, at: l.heldAt?.toISOString() ?? null } : null,
+      // Answer 3325 (1): HR's register says who recalled it, when and why (the person sees only that it was recalled).
+      recall: l.status === 'recalled' && extra.recalledBy !== undefined ? { reason: l.recallReason ?? '', by: extra.recalledBy, at: l.recalledAt?.toISOString() ?? null } : null,
     };
   }
 
@@ -1117,7 +1151,8 @@ export class LettersService implements OnModuleInit {
         const p = await tx.person.findFirstOrThrow({ where: { organizationId: c.organizationId, id: who } });
         const sr = await tx.signatureRequest.findFirst({ where: { organizationId: c.organizationId, letterIssueId: r.id } });
         const holder = r.status === 'held' && r.heldBy ? await tx.user.findFirst({ where: { organizationId: c.organizationId, id: r.heldBy }, select: { name: true, email: true } }) : null;
-        out.push(this.letterView(r, { person: [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' '), signature: sr ? { status: sr.status, signedAt: sr.signedAt?.toISOString() ?? null } : null, heldBy: holder ? holder.name || holder.email : null }));
+        const recaller = r.status === 'recalled' && r.recalledBy ? await tx.user.findFirst({ where: { organizationId: c.organizationId, id: r.recalledBy }, select: { name: true, email: true } }) : null;
+        out.push(this.letterView(r, { person: [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' '), signature: sr ? { status: sr.status, signedAt: sr.signedAt?.toISOString() ?? null } : null, heldBy: holder ? holder.name || holder.email : null, recalledBy: recaller ? recaller.name || recaller.email : null }));
       }
       return out;
     });
@@ -1191,7 +1226,8 @@ export class LettersService implements OnModuleInit {
 
   async lettersOf(tx: Tx, org: string, personId: string) {
     const offerLetters = await this.acceptedOfferLetterIds(tx, org, personId);
-    const rows = await tx.letterIssue.findMany({ where: { organizationId: org, status: { in: ['issued', 'superseded'] }, OR: [{ personId }, { id: { in: offerLetters } }] }, orderBy: { issuedAt: 'desc' } });
+    // Answer 3325 (1): a recalled letter stays in the list as recalled (it can no longer be accepted or opened).
+    const rows = await tx.letterIssue.findMany({ where: { organizationId: org, status: { in: ['issued', 'superseded', 'recalled'] }, OR: [{ personId }, { id: { in: offerLetters } }] }, orderBy: { issuedAt: 'desc' } });
     const srs = await tx.signatureRequest.findMany({ where: { organizationId: org, personId, letterIssueId: { in: rows.map((r) => r.id) } } });
     const consent = await tx.consentRecord.findFirst({ where: { organizationId: org, personId, purpose: 'esign', withdrawnAt: null }, select: { id: true } });
     const sizes = new Map((await tx.file.findMany({ where: { organizationId: org, id: { in: rows.flatMap((r) => (r.fileId ? [r.fileId] : [])) } }, select: { id: true, size: true } })).map((f) => [f.id, f.size]));

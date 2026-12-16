@@ -173,6 +173,14 @@ export class LettersController {
     return this.letters.discardDraft(ctx, this.user(req), id, dto.reason);
   }
 
+  /** Answer 3325 (1): an issued letter nobody has accepted yet, recalled with the reason (company setting, audited). */
+  @Post(':id/recall')
+  @HttpCode(200)
+  @RequirePermissions('letter.issue')
+  recall(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DiscardLetterDto) {
+    return this.letters.recall(ctx, this.user(req), id, dto.reason);
+  }
+
   /** PPL-28: a held letter (an exit's relieving letter waiting for clearance) released: made and issued as usual. */
   @Post(':id/release')
   @HttpCode(200)

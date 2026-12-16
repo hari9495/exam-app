@@ -73,6 +73,15 @@ function Letters() {
                 const what = `${l.title.split(': ')[0]} for ${l.person ?? 'the person'}`;
                 toast({ tone: 'success', title: after.status === 'pending_approval' ? `${what} sent for approval` : after.status === 'issued' ? `${what} issued` : `${what} released` });
               },
+              ...(templates.data?.switches?.recall
+                ? {
+                    // Answer 3325 (1): recalled before anyone accepts it; the API refuses it once signed (409).
+                    onRecall: async (l: Letter, reason: string) => {
+                      await write('POST', `/letters/${encodeURIComponent(l.id)}/recall`, { reason });
+                      toast({ tone: 'success', title: `${l.referenceNo ?? 'The letter'} recalled` });
+                    },
+                  }
+                : {}),
               onRetryRender: async (l: Letter) => {
                 try {
                   const after = await write<Letter>('POST', `/letters/${encodeURIComponent(l.id)}/render`);

@@ -284,9 +284,11 @@ export interface Letter {
   person?: string;
   referenceNo: string | null;
   verifyCode: string | null;
-  status: 'draft' | 'discarded' | 'pending_approval' | 'rejected' | 'held' | 'rendering' | 'awaiting_signature' | 'issued' | 'superseded' | 'withdrawn';
+  status: 'draft' | 'discarded' | 'pending_approval' | 'rejected' | 'held' | 'rendering' | 'awaiting_signature' | 'issued' | 'superseded' | 'withdrawn' | 'recalled';
   /** PPL-28: a held letter (HR's register only): who held it, when and why. */
   hold?: { reason: string; by: string | null; at: string | null } | null;
+  /** Answer 3325 (1): a recalled letter (HR's register only): who recalled it, when and why. */
+  recall?: { reason: string; by: string | null; at: string | null } | null;
   /** Why it could not be made, in plain words (only while it waits to be made). */
   renderError: string | null;
   issuedAt: string | null;
@@ -387,6 +389,8 @@ export interface LetterTemplates {
   starters: { letterType: string; name: string; onePerPerson: boolean; added: boolean; update: boolean }[];
   /** optional: blank when not recorded (wrapped in {{#field}} … {{/field}}); flag: a yes / no section. */
   fields: { key: string; label: string; cls: 'internal' | 'personal' | 'pay'; flag: boolean; optional: boolean }[];
+  /** Answer 3325: the letter changes the company switched on (Settings › Signatories & e-sign). */
+  switches?: { recall?: boolean; extend?: boolean; paperCopy?: boolean };
 }
 
 export interface Signatory {

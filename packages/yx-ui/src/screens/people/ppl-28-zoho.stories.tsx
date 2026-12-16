@@ -29,3 +29,15 @@ export const CodeByText: S = {
     await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'Send me a code' }));
   },
 };
+
+/** Answer 3325 (1): HR recalls a letter nobody has accepted yet, with the reason; a recalled one says why. */
+const RECALL_ROWS: Letter[] = [WAITING_ROWS[0], L({ id: 'l4', title: 'Appointment letter: Ravi Rao', person: 'Ravi Rao', personId: 'p4', referenceNo: 'KFPL/APT/2026/000025', status: 'recalled', signature: { status: 'cancelled', signedAt: null }, recall: { reason: 'Issued with the wrong grade', by: 'Lakshmi Venkatesan', at: '2026-12-06T10:00:00Z' } })];
+export const Recall: S = {
+  name: 'Live · recall a waiting letter, with the reason',
+  render: () => <ToastProvider><IssuedLettersRegister rows={[]} live={live({ rows: RECALL_ROWS, onRecall: async () => {} })} /></ToastProvider>,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(within(await body.findByRole('row', { name: /Arjun Kulkarni/ })).getByRole('button', { name: /More actions/ }));
+    await userEvent.click(await body.findByRole('menuitem', { name: 'Recall letter' }));
+  },
+};

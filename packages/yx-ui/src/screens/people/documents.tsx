@@ -371,9 +371,63 @@ export interface LiveLetters {
   onRelease?: (l: LiveLetter) => Promise<void>;
   /** Stories: the release confirmation opens on this letter. */
   releaseOpen?: string;
+  /** Answer 3325 (1): recall an issued letter nobody has accepted yet, with the reason (the company switched it on). */
+  onRecall?: (l: LiveLetter, reason: string) => Promise<void>;
 }
 
-const LETTER_STATE: Record<LiveLetter['status'], string> = { draft: 'Draft', discarded: 'Discarded', pending_approval: 'Pending approval', rejected: 'Not approved', held: 'Held', rendering: 'Being made', awaiting_signature: 'Waiting for signature', issued: 'Issued', superseded: 'Superseded', withdrawn: 'Withdrawn' };
+const LETTER_STATE: Record<LiveLetter['status'], string> = { draft: 'Draft', discarded: 'Discarded', pending_approval: 'Pending approval', rejected: 'Not approved', held: 'Held', rendering: 'Being made', awaiting_signature: 'Waiting for signature', issued: 'Issued', superseded: 'Superseded', withdrawn: 'Withdrawn', recalled: 'Recalled' };
+/** Answer 3325: a letter still waiting for the person's acceptance (recall and extend apply only to these). */
+const waitingForAcceptance = (r: LiveLetter) => r.status === 'issued' && r.personSigns && !r.acceptedAt && r.signature?.status === 'open';
+
+/** Answer 3325 (1): why a letter is recalled; the person then sees it as recalled and can no longer accept it. */
+function RecallDialog({ letter, onRecall, onClose }: { letter: LiveLetter; onRecall: (l: LiveLetter, reason: string) => Promise<void>; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  const short = reason.trim().length < 3;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Recall ${letter.referenceNo ?? 'this letter'}?`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" loading={busy} onClick={() => (setTried(true), short ? undefined : void run(async () => (await onRecall(letter, reason.trim()), onClose())))}>
+            Recall letter
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">{`${letter.person ?? 'The person'} sees it as recalled and can no longer accept it. It stays in the register with your reason, for the audit. To send a changed letter, issue a new one.`}</Text>
+        <FormField id="letter-recall" label="Reason" required error={tried && short ? 'Say why it is recalled (3 characters or more).' : undefined}>
+          <TextArea rows={3} value={reason} onChange={setReason} maxLength={500} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not recalled">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** One call at a time, with its error in plain words. */
+function useRunOnce() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
 const LANGUAGE = new Intl.DisplayNames(['en'], { type: 'language' });
 
 type LetterPreview = { url: string } | { missing: Record<string, string> } | { failed: string } | null;
@@ -528,6 +582,8 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
   const [discardFailed, setDiscardFailed] = useState<string | null>(null);
   // PPL-28: the held letter whose release is being confirmed.
   const [releasing, setReleasing] = useState<LiveLetter | null>(() => live.rows.find((r) => r.id === live.releaseOpen) ?? null);
+  // Answer 3325: the waiting letter being recalled.
+  const [recalling, setRecalling] = useState<LiveLetter | null>(null);
   const failedRows = live.rows.filter((r) => r.status === 'rendering' && r.renderError);
   const discard = async () => {
     setDiscardTried(true);
@@ -558,10 +614,10 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
     { key: 'type', header: 'Letter', value: (r) => r.title.split(': ')[0], groupable: true, width: 190 },
     { key: 'to', header: 'To', type: 'person', value: (r) => r.person ?? '', person: (r) => ({ name: r.person ?? '' }), width: 200 },
     { key: 'issued', header: 'Issued', type: 'date', value: (r) => (r.issuedAt ? new Date(r.issuedAt) : null), width: 130 },
-    { key: 'esign', header: 'Signature', value: (r) => (!r.personSigns ? 'Not needed' : r.acceptedAt ? `Accepted ${formatDate(new Date(r.acceptedAt))}` : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
+    { key: 'esign', header: 'Signature', value: (r) => (r.status === 'recalled' ? `Recalled${r.recall?.reason ? `: ${r.recall.reason}` : ''}` : !r.personSigns ? 'Not needed' : r.acceptedAt ? `Accepted ${formatDate(new Date(r.acceptedAt))}` : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
     // Answer 3318 (1): the accept-by date of a letter waiting for acceptance; past it, the status says Overdue.
     { key: 'acceptBy', header: 'Accept by', type: 'date', value: (r) => (r.acceptBy && !r.acceptedAt ? new Date(`${r.acceptBy}T00:00:00`) : null), width: 130 },
-    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : r.overdue ? 'Overdue' : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" || v === 'Overdue' ? 'danger' : 'warning'), width: 170 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : r.overdue ? 'Overdue' : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' || v === 'Recalled' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" || v === 'Overdue' ? 'danger' : 'warning'), width: 170 },
   ];
   return (
     <PeopleFrame active="Documents & letters">
@@ -626,6 +682,11 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
                   </MenuItem>
                 )}
                 {r.status === 'issued' && live.issue && <MenuItem onSelect={() => startIssue(r)}>Issue a correction</MenuItem>}
+                {live.onRecall && waitingForAcceptance(r) && (
+                  <MenuItem destructive onSelect={() => setRecalling(r)}>
+                    Recall letter
+                  </MenuItem>
+                )}
               </>
             ) : r.status === 'draft' && live.draft ? (
               <>
@@ -660,6 +721,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
         </div>
       )}
       {live.issue && <IssueLetterSheet key={sheet} issue={live.issue} open={issuing} onOpenChange={setIssuing} correcting={correcting} />}
+      {live.onRecall && recalling && <RecallDialog key={recalling.id} letter={recalling} onRecall={live.onRecall} onClose={() => setRecalling(null)} />}
       {live.draft && reviewing && <IssueLetterSheet key={reviewing.id} issue={live.issue} open onOpenChange={(o) => !o && setReviewing(null)} reviewing={{ letter: reviewing, onPreview: live.draft.onPreview, onIssue: live.draft.onIssue }} />}
       {live.onRelease && (
         <ConfirmDialog
@@ -1871,7 +1933,7 @@ function liveRows(live: LiveMyDocuments, soon: string): LiveDoc[] {
     kind: l.letterType.includes('certificate') ? 'Certificate' : 'Letter',
     date: at(l.issuedAt),
     size: l.size ?? null,
-    status: l.status === 'superseded' ? 'Superseded' : l.signature?.status === 'open' ? `Waiting for your acceptance${l.acceptBy ? ` by ${formatDate(new Date(`${l.acceptBy}T00:00:00`))}` : ''}` : l.acceptedAt ? 'Accepted' : 'Issued',
+    status: l.status === 'superseded' ? 'Superseded' : l.status === 'recalled' ? 'Recalled' : l.signature?.status === 'open' ? `Waiting for your acceptance${l.acceptBy ? ` by ${formatDate(new Date(`${l.acceptBy}T00:00:00`))}` : ''}` : l.acceptedAt ? 'Accepted' : 'Issued',
     src: { kind: 'letter', letter: l },
   }));
   const pay = live.pay.map<LiveDoc>((d) => ({ id: `p-${d.id}`, name: d.title, kind: PAY_KIND[d.kind] ?? d.kindLabel, date: at(d.issuedAt), size: d.size ?? null, status: d.status === 'superseded' ? 'Superseded' : d.status === 'issued' ? 'Published' : 'Being signed', src: { kind: 'pay', doc: d } }));
@@ -1881,7 +1943,8 @@ function liveRows(live: LiveMyDocuments, soon: string): LiveDoc[] {
 
 const shareable = (s: MyDocSource) => (s.kind === 'letter' ? s.letter.status === 'issued' : s.kind === 'pay' && s.doc.status === 'issued');
 const idOf = (s: MyDocSource) => (s.kind === 'letter' ? s.letter.id : s.doc.id);
-const hasFile = (s: MyDocSource) => (s.kind === 'upload' ? s.doc.file?.scanStatus === 'clean' : true);
+// A recalled letter (answer 3325 (1)) is no longer opened by the person.
+const hasFile = (s: MyDocSource) => (s.kind === 'upload' ? s.doc.file?.scanStatus === 'clean' : s.kind === 'letter' ? s.letter.status !== 'recalled' : true);
 const codeOf = (s: MyDocSource) => (s.kind === 'letter' ? s.letter.verifyCode : s.kind === 'pay' ? s.doc.verifyCode : null);
 
 function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {

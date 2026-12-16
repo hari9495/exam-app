@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { IssuedLettersRegister, type LiveLetters } from './documents';
 import { AcceptDialog } from './live/joining';
@@ -53,5 +53,40 @@ describe('3318 (2) the acceptance code by text message', () => {
     await ue.click(screen.getByRole('button', { name: 'Send me a code' }));
     expect(await screen.findByText('Code from your email')).toBeTruthy();
     expect(screen.queryByText(/text message/)).toBeNull();
+  });
+});
+
+const menu = async (name: RegExp) => ue.click(within(row(name)).getByRole('button', { name: /More actions/ }));
+
+describe('3325 (1) recall a letter', () => {
+  it('a waiting letter is recalled with a reason; an empty reason is refused first', async () => {
+    const onRecall = vi.fn(async () => {});
+    register([L({})], { onRecall });
+    await menu(/Arjun Kulkarni/);
+    await ue.click(await screen.findByRole('menuitem', { name: 'Recall letter' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recall KFPL/APT/2026/000031?' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Recall letter' }));
+    expect(within(dialog).getByText('Say why it is recalled (3 characters or more).')).toBeTruthy();
+    expect(onRecall).not.toHaveBeenCalled();
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Issued with the wrong grade');
+    await ue.click(within(dialog).getByRole('button', { name: 'Recall letter' }));
+    expect(onRecall).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1' }), 'Issued with the wrong grade');
+  });
+
+  it('the refusal stays in the dialog in plain words', async () => {
+    register([L({})], { onRecall: async () => Promise.reject(new Error('This letter is already accepted, so it cannot be recalled. Issue a correction instead.')) });
+    await menu(/Arjun Kulkarni/);
+    await ue.click(await screen.findByRole('menuitem', { name: 'Recall letter' }));
+    const dialog = await screen.findByRole('dialog');
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Wrong grade');
+    await ue.click(within(dialog).getByRole('button', { name: 'Recall letter' }));
+    expect(await within(dialog).findByText(/already accepted/)).toBeTruthy();
+  });
+
+  it('negative: an accepted letter, or a company with recall off, offers no Recall; a recalled one shows why', async () => {
+    register([L({ acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' } }), L({ id: 'l2', person: 'Meera Pillai', referenceNo: 'KFPL/APT/2026/000029', status: 'recalled', signature: { status: 'cancelled', signedAt: null }, recall: { reason: 'Wrong grade', by: 'Lakshmi', at: '2026-12-06T10:00:00Z' } })], { onRecall: async () => {} });
+    await menu(/Arjun Kulkarni/);
+    expect(screen.queryByRole('menuitem', { name: 'Recall letter' })).toBeNull();
+    expect(within(row(/Meera Pillai/)).getByText('Recalled: Wrong grade')).toBeTruthy();
   });
 });

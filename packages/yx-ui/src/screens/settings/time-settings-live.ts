@@ -342,6 +342,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Employee acceptance', key: 'letters.accept.within_days', synonyms: ['accept by', 'deadline'] },
       { section: 'Employee acceptance', key: 'letters.accept.remind_every_days', synonyms: ['reminder'] },
       { section: 'Employee acceptance', key: 'letters.accept.code_channel', synonyms: ['OTP', 'SMS', 'text message', 'one-time code'] },
+      { section: 'Changing a sent letter', key: 'letters.recall.enabled', synonyms: ['recall', 'withdraw a letter', 'cancel a letter'] },
     ],
   },
   '5.7': {
