@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { challengeFor, challengeOk, clockFlag, devAttestationOn, headAfter, publicKeyOf, punchMessage, refreshProofMessage, signatureOk } from './device-key';
+import { attestationResult, challengeFor, challengeOk, clockFlag, devAttestationOn, headAfter, publicKeyOf, punchMessage, refreshProofMessage, signatureOk } from './device-key';
 
 const pair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const spki = (k: ReturnType<typeof pair>['publicKey']) => k.export({ format: 'der', type: 'spki' }).toString('base64');
@@ -63,5 +63,14 @@ describe('device key (answer 3347)', () => {
     expect(devAttestationOn({ PHONE_DEV_ATTESTATION: 'on', NODE_ENV: 'development' })).toBe(true);
     expect(devAttestationOn({ NODE_ENV: 'production' })).toBe(false);
     expect(devAttestationOn({ PHONE_DEV_ATTESTATION: 'yes', NODE_ENV: 'test' })).toBe(false);
+  });
+
+  it('accepts dev attestation only when switched on; real kinds wait for the store setup; anything else is refused', () => {
+    expect(attestationResult('dev', true)).toBe('ok');
+    expect(attestationResult('dev', false)).toBe('refused');
+    expect(attestationResult('play', true)).toBe('unavailable');
+    expect(attestationResult('appattest', false)).toBe('unavailable');
+    expect(attestationResult(undefined, true)).toBe('refused');
+    expect(attestationResult('root', true)).toBe('refused');
   });
 });
