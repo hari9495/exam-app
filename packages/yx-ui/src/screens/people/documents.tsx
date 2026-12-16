@@ -559,7 +559,9 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
     { key: 'to', header: 'To', type: 'person', value: (r) => r.person ?? '', person: (r) => ({ name: r.person ?? '' }), width: 200 },
     { key: 'issued', header: 'Issued', type: 'date', value: (r) => (r.issuedAt ? new Date(r.issuedAt) : null), width: 130 },
     { key: 'esign', header: 'Signature', value: (r) => (!r.personSigns ? 'Not needed' : r.acceptedAt ? `Accepted ${formatDate(new Date(r.acceptedAt))}` : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
-    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" ? 'danger' : 'warning'), width: 170 },
+    // Answer 3318 (1): the accept-by date of a letter waiting for acceptance; past it, the status says Overdue.
+    { key: 'acceptBy', header: 'Accept by', type: 'date', value: (r) => (r.acceptBy && !r.acceptedAt ? new Date(`${r.acceptBy}T00:00:00`) : null), width: 130 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : r.overdue ? 'Overdue' : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" || v === 'Overdue' ? 'danger' : 'warning'), width: 170 },
   ];
   return (
     <PeopleFrame active="Documents & letters">
@@ -1869,7 +1871,7 @@ function liveRows(live: LiveMyDocuments, soon: string): LiveDoc[] {
     kind: l.letterType.includes('certificate') ? 'Certificate' : 'Letter',
     date: at(l.issuedAt),
     size: l.size ?? null,
-    status: l.status === 'superseded' ? 'Superseded' : l.signature?.status === 'open' ? 'Waiting for your acceptance' : l.acceptedAt ? 'Accepted' : 'Issued',
+    status: l.status === 'superseded' ? 'Superseded' : l.signature?.status === 'open' ? `Waiting for your acceptance${l.acceptBy ? ` by ${formatDate(new Date(`${l.acceptBy}T00:00:00`))}` : ''}` : l.acceptedAt ? 'Accepted' : 'Issued',
     src: { kind: 'letter', letter: l },
   }));
   const pay = live.pay.map<LiveDoc>((d) => ({ id: `p-${d.id}`, name: d.title, kind: PAY_KIND[d.kind] ?? d.kindLabel, date: at(d.issuedAt), size: d.size ?? null, status: d.status === 'superseded' ? 'Superseded' : d.status === 'issued' ? 'Published' : 'Being signed', src: { kind: 'pay', doc: d } }));

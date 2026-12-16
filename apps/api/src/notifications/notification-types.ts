@@ -117,6 +117,9 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   // Answer 3305 (3): payroll asks for tax proofs not sent yet.
   { type: 'payroll.tax.proof_reminder', group: 'reminders', label: 'Payroll asks you to send your tax proofs' },
   { type: 'letter.signed', group: 'reminders', label: 'A joiner or employee accepted a letter' },
+  // Answer 3318 (1): a letter waiting for acceptance (the person), and one not accepted by its date (HR).
+  { type: 'letter.accept_reminder', group: 'reminders', label: 'A letter is waiting for your acceptance' },
+  { type: 'letter.overdue', group: 'reminders', label: 'A letter you issued was not accepted by its date' },
   { type: 'preboarding.completed', group: 'reminders', label: 'A joiner finished their pre-boarding forms' },
   { type: 'preboarding.declined', group: 'reminders', label: 'A joiner declined the offer in the joining portal' },
   // HIR-09 answer 335: on the joining day, the offer's conditions still open (HR decides; nothing lapses by itself).

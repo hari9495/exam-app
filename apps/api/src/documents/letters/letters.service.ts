@@ -22,6 +22,8 @@ import { fieldOf } from '../../field-access/field-access-rules';
 import { FIELDS, STARTER_LETTERS, letterData, longDate, missingFields, monthlyGross, sampleData, starterDocx, suggest, type CertificateRequest, type LetterFnf, type LetterPay, type LetterDiscipline } from './fields';
 import { PdfConverter, acceptanceCopy, converterFromEnv, previewMark, stampPdf } from './pdf';
 import { appUrl, button, noticeEmail, text } from '../../email/account-emails';
+import { settingFor } from '../../people/probation';
+import { addDays } from '../../lifecycle/journey-rules';
 
 // LIFE-2.04 … 2.07 letters (P05 §4.3 / §4.4; design §9.3–§9.6), reusing payroll 5a's pieces (D10): the reference
 // number format, the verify code and public page, and the DSC signing adapter with its signed-PDF check.
@@ -931,7 +933,9 @@ export class LettersService implements OnModuleInit {
 
   private async issuedIn(tx: Tx, c: CompanyContext, l: Letter, fileId: string, hash: string, signatureRef: string | null) {
     const org = c.organizationId;
-    const n = await tx.letterIssue.updateMany({ where: { organizationId: org, id: l.id, status: { in: ['rendering', 'awaiting_signature'] } }, data: { status: 'issued', fileId, sha256: hash, signatureRef, issuedBy: l.requestedBy, issuedAt: new Date(), renderError: null } });
+    // Answer 3318 (1): with the company's reminders on, a letter waiting for acceptance gets its accept-by date.
+    const acceptBy = l.personSigns && l.personId ? await this.acceptByFor(tx, c, l.legalEntityId) : null;
+    const n = await tx.letterIssue.updateMany({ where: { organizationId: org, id: l.id, status: { in: ['rendering', 'awaiting_signature'] } }, data: { status: 'issued', fileId, sha256: hash, signatureRef, issuedBy: l.requestedBy, issuedAt: new Date(), renderError: null, acceptBy } });
     if (!n.count) throw new ConflictException('This letter was issued meanwhile.');
     if (l.supersedesId) await tx.letterIssue.update({ where: { id: l.supersedesId }, data: { status: 'superseded', supersededById: l.id } });
     // A candidate's offer letter is accepted on the offer's own page (OffersService), not by a signature request.
@@ -939,6 +943,57 @@ export class LettersService implements OnModuleInit {
     await audit(tx, c, 'letter.issued', 'letter_issue', l.id, { referenceNo: l.referenceNo, sha256: hash, letterType: l.letterType, supersedes: l.supersedesId, dsc: Boolean(signatureRef) });
     // The checklist's letter task closes from the issued letter (YX-LC-26), and other modules hear of it.
     await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'document.issued', payload: { letterIssueId: l.id, personId: l.personId, letterType: l.letterType, referenceNo: l.referenceNo } } });
+  }
+
+  private async acceptByFor(tx: Tx, c: CompanyContext, legalEntityId: string): Promise<Date | null> {
+    if ((await settingFor(tx, c, 'letters.accept.reminders', { legalEntityId })) !== 'on') return null;
+    return new Date(`${addDays(todayIst(), Number(await settingFor(tx, c, 'letters.accept.within_days', { legalEntityId })))}T00:00:00Z`);
+  }
+
+  /**
+   * Answer 3318 (1), daily: a letter still waiting for acceptance reminds whoever must accept it every N days until its
+   * accept-by date; the day after that date HR (who asked for it, else who issued it) is told once that it is overdue.
+   * Acceptance is never blocked by the date. A company that switches reminders off stops both at once.
+   */
+  async acceptSweep(today = todayIst()): Promise<{ reminded: number; overdue: number }> {
+    const waiting = { status: 'issued', personSigns: true, acceptedAt: null, acceptBy: { not: null } } as const;
+    const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.letterIssue.findMany({ where: waiting, distinct: ['organizationId'], select: { organizationId: true } }));
+    let reminded = 0;
+    let overdue = 0;
+    for (const { organizationId: org } of orgs) {
+      const ctx = { organizationId: org, isSuperAdmin: false } as CompanyContext;
+      const sends = await this.tenantPrisma.forTenant(ctx, async (tx) => {
+        const out: { to: string[]; type: 'letter.accept_reminder' | 'letter.overdue'; id: string; text: string; link: string }[] = [];
+        for (const l of await tx.letterIssue.findMany({ where: { organizationId: org, ...waiting }, take: 500 })) {
+          if ((await settingFor(tx, ctx, 'letters.accept.reminders', { legalEntityId: l.legalEntityId })) !== 'on') continue;
+          if (!(await tx.signatureRequest.findFirst({ where: { organizationId: org, letterIssueId: l.id, status: 'open' }, select: { id: true } }))) continue;
+          const by = l.acceptBy!.toISOString().slice(0, 10);
+          const what = l.title.split(':')[0];
+          if (today > by) {
+            if (l.overdueToldAt) continue;
+            await tx.letterIssue.update({ where: { id: l.id }, data: { overdueToldAt: new Date() } });
+            await audit(tx, ctx, 'letter.overdue', 'letter_issue', l.id, { acceptBy: by });
+            const hr = l.requestedBy ?? l.issuedBy;
+            if (hr) out.push({ to: [hr], type: 'letter.overdue', id: l.id, text: `${what} (${l.referenceNo}) was not accepted by ${by}`, link: '/yx/people/letters' });
+            continue;
+          }
+          const every = Number(await settingFor(tx, ctx, 'letters.accept.remind_every_days', { legalEntityId: l.legalEntityId }));
+          if (addDays(todayIst(l.remindedAt ?? l.issuedAt!), every) > today) continue;
+          const emp = await tx.employee.findFirst({ where: { organizationId: org, personId: l.personId!, userId: { not: null } }, select: { userId: true } });
+          // The start of the sweep's day in India: the next reminder counts whole days from it.
+          await tx.letterIssue.update({ where: { id: l.id }, data: { remindedAt: new Date(`${today}T00:00:00+05:30`) } });
+          await audit(tx, ctx, 'letter.reminded', 'letter_issue', l.id, { acceptBy: by });
+          if (emp?.userId) out.push({ to: [emp.userId], type: 'letter.accept_reminder', id: l.id, text: `Please read and accept your ${what.toLowerCase()} by ${by}`, link: '/yx/me/documents' });
+        }
+        return out;
+      });
+      for (const m of sends) {
+        if (m.type === 'letter.overdue') overdue++;
+        else reminded++;
+        await this.notifications.notifySystem(ctx, m.to, m.type, { entityType: 'letter_issue', entityId: m.id, contextText: m.text, linkPath: m.link }, { subject: m.type === 'letter.overdue' ? 'A letter was not accepted in time' : 'A letter is waiting for your acceptance', html: `<p>${m.text.replace(/[<>&]/g, '')}.</p>` }).catch(() => undefined);
+      }
+    }
+    return { reminded, overdue };
   }
 
   private async afterIssue(ctx: CompanyContext, id: string) {
@@ -1036,6 +1091,9 @@ export class LettersService implements OnModuleInit {
       issuedAt: l.issuedAt?.toISOString() ?? null,
       personSigns: l.personSigns,
       acceptedAt: l.acceptedAt?.toISOString() ?? null,
+      // Answer 3318 (1): the accept-by date, and whether it has passed with the letter still waiting.
+      acceptBy: l.acceptBy?.toISOString().slice(0, 10) ?? null,
+      overdue: Boolean(l.status === 'issued' && l.personSigns && !l.acceptedAt && l.acceptBy && l.acceptBy.toISOString().slice(0, 10) < todayIst()),
       signature: extra.signature ?? null,
       supersededById: l.supersededById,
       // PPL-28: HR's register says who held a letter, when and why ('heldBy' is passed only there).

@@ -63,6 +63,8 @@ describe('notification catalog', () => {
       'work_auth.expiring',
       'letter.ready',
       'letter.signed',
+      'letter.accept_reminder',
+      'letter.overdue',
       'preboarding.completed',
       'preboarding.declined',
       'ats.offer.conditions_open',

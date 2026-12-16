@@ -182,6 +182,10 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'workflow.custom_buttons': { label: 'Workflows: show custom buttons on record pages', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   // Answer 3332 (2): public web forms (a link or a website embed) that send entries for HR to review; off until switched on.
   'custom.webforms.enabled': { label: 'Web forms: public links and website embeds that send entries for HR to review', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3318 (1): letters waiting for acceptance get an accept-by date and reminders (off by default; offers keep hiring.offer.expiry_days).
+  'letters.accept.reminders': { label: 'Letters: an accept-by date and reminders for letters waiting for acceptance', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  'letters.accept.within_days': { label: 'Letters: accept by (days after the letter is issued)', scopes: ['tenant'], dated: false, values: ['3', '5', '7', '10', '14', '21', '30'], default: '14' },
+  'letters.accept.remind_every_days': { label: 'Letters: remind the person every (days) until they accept', scopes: ['tenant'], dated: false, values: ['1', '2', '3', '5', '7'], default: '3' },
   // Copilot part 1 (answers 3091, 3094, 3096, 3104): off until a System Admin switches it on; the turns per person;
   // how long conversations stay; and "India only" (no copilot until an India-hosted provider is on YukthiX's list).
   'copilot.enabled': { label: 'Ask YukthiX: answers about a person’s own leave, attendance, requests and policies, and prepares actions', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },

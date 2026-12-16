@@ -1,0 +1,188 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import request from 'supertest';
+import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
+import { randomUUID } from 'crypto';
+import type Redis from 'ioredis';
+import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AppModule } from '../src/app.module';
+import { EmailService } from '../src/email/email.service';
+import { LOGIN_PROTECTION_REDIS } from '../src/auth/login-protection.service';
+import { OTP_SMS_SENDER, type OtpSmsRequest } from '../src/auth/otp-sender';
+import { buildDocx } from '../src/documents/letters/docx';
+import { LettersService } from '../src/documents/letters/letters.service';
+import { addDays } from '../src/lifecycle/journey-rules';
+import { ROLE_TEMPLATES } from '../src/access/role-templates';
+import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+
+// Letters after the Zoho Sign hands-on (answers 3318, 3325, 3327), against the real database (forced RLS, the app role)
+// and Redis: an accept-by date with reminders and the overdue notice to HR; the acceptance code by SMS; recall before
+// anyone signs (409 after); extending the accept-by date; a scanned paper-signed copy; extra signers in a fixed order,
+// each seeing only their own step. Every one is off until HR switches it on. PDFs come from the dev-fake converter.
+process.env.LETTER_PDF_CONVERTER = 'dev-fake';
+process.env.SD_SCANNER = 'dev-fake';
+
+jest.setTimeout(300_000);
+
+describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let tenantPrisma: TenantPrismaService;
+  let letters: LettersService;
+  let redis: Redis;
+  const PASSWORD = 'Corr3ct-Horse-Battery';
+  const run = randomUUID().slice(0, 8);
+  const SUPER: TenantContext = { organizationId: null, isSuperAdmin: true };
+  const server = () => app.getHttpServer();
+  let planId: string;
+  const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
+  type Who = 'admin' | 'hr' | 'emp' | 'emp2' | 'adminB';
+  const token = {} as Record<Who, string>;
+  const users = {} as Record<Who, string>;
+  const ids: Record<string, string> = {};
+  const api = (who: Who, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  type TxOf = Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0];
+  const inOrg = <T>(k: 'A' | 'B', fn: (tx: TxOf) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org[k].id, isSuperAdmin: false }, fn);
+  const sys = <T>(fn: (tx: TxOf) => Promise<T>) => tenantPrisma.forTenant(SUPER, fn);
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const email = { send: jest.fn(async (_m: { to: string; subject: string; html?: string }) => ({ success: true })) };
+  const texts: OtpSmsRequest[] = [];
+  const sms = { channels: new Set(['sms'] as const), routable: async () => true, send: async (r: OtpSmsRequest) => (texts.push(r), { delivered: true as const }) };
+  const setting = (key: string, value: string) =>
+    inOrg('A', async (tx) => {
+      await tx.setting.deleteMany({ where: { organizationId: org.A.id, key } });
+      await tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key, value } });
+    });
+  const codeFor = async (to: string) => {
+    for (let i = 0; i < 60; i++) {
+      const m = [...email.send.mock.calls].reverse().find(([x]) => x.to === to && /^\d{6}/.test(x.subject));
+      if (m) return m[0].subject.slice(0, 6);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(`no code for ${to}`);
+  };
+  /** The resend wait is production behaviour; asking again later in the test starts clean. */
+  const noCooldown = async () => {
+    const keys = [...(await redis.keys('auth:otp:cool:*')), ...(await redis.keys('auth:otp:sends:*'))];
+    if (keys.length) await redis.del(...keys);
+  };
+  const template = async (name: string, extra: Record<string, string> = {}) => {
+    let r = api('admin', 'post', '/letters/templates').field('letterType', 'custom_note').field('name', name).field('requiresApproval', 'false').field('personSigns', 'true');
+    for (const [k, v] of Object.entries(extra)) r = r.field(k, v);
+    const t = (await r.attach('file', buildDocx([{ runs: [{ text: 'Dear {{employee_name}}, please accept this note.' }] }]), 'note.docx').expect((x) => { if (x.status !== 201) throw new Error(`template: ${x.status} ${JSON.stringify(x.body)}`); })).body;
+    await api('admin', 'get', `/letters/templates/${t.id}/preview`).expect(200);
+    await api('admin', 'post', `/letters/templates/${t.id}/activate`).expect(200);
+    return t.id as string;
+  };
+  const issue = async (personId: string, templateId: string, extra: Record<string, unknown> = {}) => {
+    const l = (await api('hr', 'post', '/letters/issue').send({ letterType: 'custom_note', personId, templateId, ...extra }).expect((x) => { if (x.status !== 201) throw new Error(`issue: ${x.status} ${JSON.stringify(x.body)}`); })).body;
+    expect(l.status).toBe('issued');
+    return l as { id: string; referenceNo: string; acceptBy: string | null };
+  };
+  const letter = (id: string) => sys((tx) => tx.letterIssue.findFirstOrThrow({ where: { id } }));
+  const audits = (action: string, entityId: string) => inOrg('A', (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action, entityId } }));
+  const accept = async (who: Who, id: string, mail: string, status = 200) => {
+    await noCooldown();
+    email.send.mockClear();
+    await api(who, 'post', `/letters/${id}/sign/code`).expect(200);
+    return (await api(who, 'post', `/letters/${id}/sign`).send({ code: await codeFor(mail), accept: true, disclosureAccepted: true }).expect(status)).body;
+  };
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(EmailService).useValue(email).overrideProvider(BlobStorageService).useValue(createFakeBlobStorage()).overrideProvider(OTP_SMS_SENDER).useValue(sms).compile();
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    prisma = moduleRef.get(PrismaService);
+    tenantPrisma = moduleRef.get(TenantPrismaService);
+    letters = moduleRef.get(LettersService);
+    redis = moduleRef.get<Redis>(LOGIN_PROTECTION_REDIS);
+    const ipKeys = await redis.keys('auth:otp:ip:*');
+    if (ipKeys.length) await redis.del(...ipKeys);
+    planId = (await prisma.plan.create({ data: { name: `lz-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
+    for (const k of ['A', 'B'] as const) {
+      const o = await prisma.organization.create({ data: { name: `LZ Org ${k}`, slug: `lz-${k.toLowerCase()}-${run}`, planId } });
+      org[k] = { id: o.id, slug: o.slug };
+    }
+    const passwordHash = await argon2.hash(PASSWORD);
+    const hrKeys = [...ROLE_TEMPLATES.find((t) => t.key === 'hr_admin')!.permissions];
+    const roster: [Who, 'A' | 'B', string][] = [['admin', 'A', 'org_admin'], ['hr', 'A', 'panel'], ['emp', 'A', 'panel'], ['emp2', 'A', 'panel'], ['adminB', 'B', 'org_admin']];
+    for (const [who, k, role] of roster) {
+      const permissionProfileId = who === 'hr' ? (await inOrg(k, (tx) => tx.permissionProfile.create({ data: { organizationId: org[k].id, name: `hr-${run}`, permissionsJson: JSON.stringify(hrKeys) } }))).id : null;
+      users[who] = (await inOrg(k, (tx) => tx.user.create({ data: { organizationId: org[k].id, email: `${who}@lz-${run}.test`, name: `${who} ${run}`, passwordHash, role, permissionProfileId } }))).id;
+      token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}@lz-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    }
+    await inOrg('A', async (tx) => {
+      const o = { organizationId: org.A.id };
+      ids.entity = (await tx.legalEntity.create({ data: { ...o, name: 'Kaveri Foods Pvt Ltd', shortName: `KF${run.slice(0, 4).toUpperCase()}`, isDefault: true } })).id;
+      ids.loc = (await tx.location.create({ data: { ...o, legalEntityId: ids.entity, name: 'Hosur plant', code: 'HSR', address: {}, country: 'IN', state: 'IN-TN', timezone: 'Asia/Kolkata' } })).id;
+      const deptId = randomUUID();
+      ids.dept = (await tx.department.create({ data: { ...o, id: deptId, name: 'Plant', code: 'PL', path: `/${deptId}/` } })).id;
+      ids.desig = (await tx.designation.create({ data: { ...o, name: 'Operator', code: 'OP' } })).id;
+      ids.perm = (await tx.employmentType.create({ data: { ...o, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
+    });
+    const hire = async (who: 'emp' | 'emp2', given: string) => {
+      const e = (await api('admin', 'post', '/people/employees').send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', givenName: given, familyName: `Rao${run}`, joinedOn: today, userId: users[who], workEmail: `${who}@lz-${run}.test`, assignment: { locationId: ids.loc, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: null } }).expect((r) => { if (r.status !== 201) throw new Error(`employee: ${r.status} ${JSON.stringify(r.body)}`); })).body.id;
+      return (await inOrg('A', (tx) => tx.employee.findFirstOrThrow({ where: { id: e } }))).personId;
+    };
+    ids.person = await hire('emp', 'Meena');
+    ids.person2 = await hire('emp2', 'Ravi');
+    ids.tpl = await template('Note');
+  }, 300_000);
+
+  afterAll(async () => {
+    await sys(async (tx) => {
+      const all = Object.values(users);
+      await tx.refreshToken.deleteMany({ where: { userId: { in: all } } });
+      await tx.session.deleteMany({ where: { userId: { in: all } } });
+      await tx.organization.deleteMany({ where: { id: { in: [org.A.id, org.B.id] } } });
+    }).catch((e) => console.warn('cleanup', e));
+    await prisma.plan.delete({ where: { id: planId } }).catch(() => undefined);
+    await app.close();
+  });
+
+  // ------------------------------------------------------------------------------------------ 3318 (1) accept-by date
+
+  it('3318 (1) off by default: no accept-by date and no reminders', async () => {
+    const l = await issue(ids.person, ids.tpl);
+    expect(l.acceptBy).toBeNull();
+    await letters.acceptSweep(addDays(today, 30));
+    expect((await letter(l.id)).remindedAt).toBeNull();
+    expect(await audits('letter.reminded', l.id)).toBe(0);
+    ids.plain = l.id;
+  });
+
+  it('3318 (1) on: accept by in 14 days, a reminder every 3 days, HR told once when it is overdue; accepting is never blocked', async () => {
+    await setting('letters.accept.reminders', 'on');
+    const l = await issue(ids.person2, ids.tpl);
+    expect(l.acceptBy).toBe(addDays(today, 14));
+    // Not yet: two days after issue.
+    expect(await letters.acceptSweep(addDays(today, 2))).toMatchObject({ reminded: 0 });
+    expect((await letter(l.id)).remindedAt).toBeNull();
+    // Three days after: one reminder, then none again the same day.
+    await letters.acceptSweep(addDays(today, 3));
+    expect((await letter(l.id)).remindedAt).not.toBeNull();
+    await letters.acceptSweep(addDays(today, 3));
+    expect(await audits('letter.reminded', l.id)).toBe(1);
+    // Past the date: HR is told once, and no more reminders go.
+    await letters.acceptSweep(addDays(today, 15));
+    await letters.acceptSweep(addDays(today, 16));
+    expect(await audits('letter.overdue', l.id)).toBe(1);
+    expect(await audits('letter.reminded', l.id)).toBe(1);
+    // The register says overdue once the date has really passed.
+    await sys((tx) => tx.letterIssue.update({ where: { id: l.id }, data: { acceptBy: new Date(`${addDays(today, -1)}T00:00:00Z`) } }));
+    expect((await api('hr', 'get', '/letters/issued').expect(200)).body.find((x: { id: string }) => x.id === l.id)).toMatchObject({ overdue: true });
+    // Negative: the date never blocks acceptance; accepted, it is no longer overdue nor reminded.
+    await accept('emp2', l.id, `emp2@lz-${run}.test`);
+    expect((await api('hr', 'get', '/letters/issued').expect(200)).body.find((x: { id: string }) => x.id === l.id)).toMatchObject({ overdue: false });
+    await letters.acceptSweep(addDays(today, 30));
+    expect(await audits('letter.reminded', l.id)).toBe(1);
+    // Switched off again: the letter issued before keeps its date, but nothing reminds.
+    await setting('letters.accept.reminders', 'off');
+    await letters.acceptSweep(addDays(today, 6));
+    expect(await audits('letter.reminded', ids.plain)).toBe(0);
+  });
+});

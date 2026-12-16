@@ -292,6 +292,9 @@ export interface Letter {
   issuedAt: string | null;
   personSigns: boolean;
   acceptedAt: string | null;
+  /** Answer 3318 (1): the day it should be accepted by (YYYY-MM-DD), and whether that has passed with it still waiting. */
+  acceptBy?: string | null;
+  overdue?: boolean;
   signature: { status: 'open' | 'signed' | 'declined' | 'cancelled'; signedAt: string | null } | null;
   supersededById: string | null;
 }
