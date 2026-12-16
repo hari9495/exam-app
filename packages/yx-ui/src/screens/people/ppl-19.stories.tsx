@@ -3,7 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import type { ExitWorkspace } from './live/types';
 import { ExitCasesList, ExitCaseWorkspace } from './exits';
 import { EXIT_CASES, TODAY } from './people-data';
-import { StartExitDialog } from './live/exits';
+import { RecordResignationDialog, StartExitDialog } from './live/exits';
 import { IR_PERMISSION_CHOICES, PERSON_CHOICES, TODAY_KEY } from './people-data';
 import { choose, date, pick, play, press, type } from './popup-play';
 
@@ -62,3 +62,9 @@ export const StartExitTermination: S = { name: 'Start exit · termination (anoth
 export const StartExitAbsconding: S = { name: 'Start exit · absconding (last day present, a past date)', render: () => startExit(), play: play(pick('Kind of exit', 'Absconding')) };
 export const StartExitMissing: S = { name: 'Start exit · Start pressed with nothing filled', render: () => startExit(), play: play(press('Start exit')) };
 export const StartExitFailed: S = { name: 'Start exit · the server refuses', render: () => startExit(async () => { throw new Error('Imran Qureshi already has an open exit case.'); }), play: play(...fillRetrenchment, press('Start exit')) };
+
+// Answer 3308 (6): HR records a resignation that came by email or on paper (People › Exit cases › Record a resignation).
+const RESIGNATION_REASONS = ['Better opportunity', 'Higher studies', 'Relocation', 'Health', 'Family reasons', 'Other'];
+const recordResignation = () => <RecordResignationDialog people={PERSON_CHOICES} reasons={RESIGNATION_REASONS} today={TODAY_KEY} onClose={() => undefined} onRecord={async () => ({})} />;
+export const RecordResignation: S = { name: 'Record a resignation · open', render: () => recordResignation() };
+export const RecordResignationMissing: S = { name: 'Record a resignation · Record pressed with nothing filled', render: () => recordResignation(), play: play(press('Record resignation')) };
