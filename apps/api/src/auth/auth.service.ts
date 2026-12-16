@@ -41,6 +41,7 @@ import { PlatformLoginDto, SelectCompanyDto } from './dto/login.dto';
 import { CompanyCard, CompanyScopeService } from './company-scope';
 import { SocialIdentity, SocialProvider, isSocialProvider } from './social-sign-in';
 import { emailDomain } from './identity-providers';
+import { IDP_MFA_COUNTS } from './sso.service';
 import { action, appUrl, details, passwordResetEmail, text } from '../email/account-emails';
 import { EmailLookService } from '../email/email-look.service';
 import { PASSWORD_RESET_EXPIRY_MINUTES, issuePasswordToken } from './password-tokens';
@@ -1531,7 +1532,8 @@ export class AuthService {
     const breakGlass = user.organizationId
       ? (await loadTenantSecurityPolicy(this.tenantPrisma, user.organizationId)).breakGlassUserIds.includes(user.id)
       : false;
-    if (sso.mfaAsserted && !breakGlass) {
+    // Answer 3226: whatever the caller says, an IdP's MFA is not the second step while IDP_MFA_COUNTS is false.
+    if (IDP_MFA_COUNTS && sso.mfaAsserted && !breakGlass) {
       return this.finishSignIn(user, login, meta, 'idp');
     }
     if (await this.mfa.hasFactor(user)) {

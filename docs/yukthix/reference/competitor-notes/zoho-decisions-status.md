@@ -73,3 +73,51 @@ Builder 2 (HR core: leave, time, pay, money, performance, exit):
 After Builder 1's list: Assess certification features without payment (exam owners and the rest, 3336). Paid booking and the YukthiX proctor service go with the plans and billing work, together with the locked view (3326), at the end.
 From Monday 21 Dec 2026 (answer 3338), YukthiX Assess list from assess-deep-REPORT-2026-12-15.md section 8, on the first builder that is free, one item at a time: A1-A14 (A4 face match on the device, A14 three exam modes: answer 3339), then B1, B2, B3, B5, B7, C2, C3, C1a overlay detector (3341), C6, C7, then the D certification items (no payment first).
 Checking after all building: full walks of every area as every role, Assess first (3336).
+
+## Answers 3233-3298: checked item by item against the code (16 Dec 2026)
+Built already: 3233, 3234 (a-c, e), 3235, 3236 (e, g, h), 3242a, 3244a, 3245c, 3247, 3251-3259, 3260a, 3275, 3276 (a-e).
+Everything below is added to the build queue (answer 3334). Each item: a default and an HR setting, P+N tests, the usual rules.
+
+### Builder 2 queue, part 2 (after Reports), in this order
+1. FIRST, legal: the experience letter is never held; it is issued about 10 days after exit (3246; today it is holdable until clearance, last-day.service.ts).
+2. Payroll: per-state minimum wage rows loaded with source and date, HR override with an audited reason (3241, 3245); year-end PF/tax true-up (3244); joining-date correction with a second approver (3249); car and house perquisite tables with HR override (3274, 3276f); payslips on WhatsApp as a secure link, opt-in (3273); employee bank check typed reference and the auto/manual/both setting per entity (3271, partner call waits); USB-DSC signing helper before April 2027 (3272).
+3. Attendance law: OT rounding per r.69, OT on the higher of daily or weekly excess, OT consent record, FORM XIV register kept 5 years (3236); face data erased on exit (3236f); late cut warning and 3% cap, early-out and short-hours penalties that take leave first (3239, 3261).
+4. Attendance: missing punch next-morning reminder, N days then HR, half-day auto-close (3238); month start day per legal entity (3262); request own shift or weekly-off change, 2 a month, 24 h notice (3263); reminder on by default at 15 min and a manager late-arrival digest (3264); shift allowance amount per shift paid by payroll (3265); roster upload from Excel with preview and law checks (3266); regularisation hard limit and look-back (3268); selfie on phone punch (3240); liveness check wherever face is used (3267).
+5. Attendance devices: eSSL, ZKTeco and Matrix push link plus punch CSV import (3237); attendance-only phone app (3269).
+6. Leave: election-day quick add, optional Karnataka menstrual leave (off), balance explanation line (3234 d, f, g).
+7. Help desk: grievance committee rule at 20+ workers and make-up checks (3294); s.177 vigil setting and outside portal for the chair and POSH external member (3295); closed-ticket keep default 36 months, range 12-96, speak-up and POSH kept 8 years (3296); AI help for agents, Ask YukthiX reads desk articles, article visibility by group or entity, ticket API (3298).
+
+### Builder 1 queue, part 2 (after item 7, before Assess certification)
+1. Hiring: screening and knockout questions (3277); job templates and copy a job (3278); job-ad wording check (3279); consent link for referral, manual and CSV candidates (3280); consent notice translations, Hindi first (3281); candidate email reply-to address (3283); Ask YukthiX recruiter tools (3284); careers widget (3285a); Naukri with the customer's key, bulk resume upload, Zoom interviews (3286); hiring watch card and vacancy-return export after the gazette check (3282).
+2. Performance: blocked-manager handover on a POSH complaint (3287); data-access pack gets goals, feedback, 1:1 notes, PIPs, disputes, and leaver data kept 3 years then anonymised (3288); exit after a failed PIP: evidence checklist and frozen PIP copy (3289); outcomes by group in calibration and pay review (3290); AI help for self reviews, feedback and goals (3291); Slack and Teams notifications (3292a); goal progress CSV (3293a).
+3. Platform: People API, employee read scope on company keys, joiner, mover and leaver webhooks (3250).
+
+### Waiting (not queued)
+3242b payout partner; 3248 e-sign provider and SpringVerify; 3270 filing partner; 3271 partner bank check; 3245d law update service (founder); 3260b report builder (after the build); 3276g gratuity (CA); 3285b custom domain; 3292b full bot; 3293b Jira and Sheets; 3297 lawyer answer 3171; 3243 founder sends the CA list.
+
+## Full check of every other answer (16 Dec 2026)
+Checked: answers 1-106 (97 built), 3100-3232, the 17 Nov gap audit, enterprise-readiness and SHOULD-DECISIONS lists. Answers 2004-3099 were checked against code on 7 Dec (0 built wrong). There are no answers 107-2003 apart from mentions.
+
+### Added to Builder 1 queue, part 2 (platform), in this order
+1. FIRST, security: answer 3226 says a company's own single sign-on must not count as the second sign-in step yet, but `mfaTrusted` (auth/identity-providers.service.ts, saml.strategy.ts:299) lets an admin trust it. Ignore it until the founder changes 3226; keep a YukthiX factor required. Negative test.
+2. AI governance (3187): add copilot to the platform kill switch (platform/features.ts); model register, evals and promotion gate.
+3. Portals (3177, 3178, 3180, 3181, 3184): trainer portal, IC member and audit chair portals (also 3295b), vendor portal on the contractor sign-in, referee questionnaire, candidate request screen live. Retire AnonymousCaseScreen (3179). Automation notice as a consent notice (3183).
+4. Platform console: cost per company screen (3175), status page and developer docs (3185), uptime probes (3186).
+5. Gap audit (17 Nov): leave types "cannot combine with" (Z2), approval desk with archive (K1), project page with burndown and pending actions (K20), negligence cards (K4), employee salary timeline (K16), punctuality board (K3, off unless points 2667), "last used" item (Z11), person search per module (Z4); add several people to a project at once (96).
+6. Enterprise readiness: Form 10E / section 89(1) relief, back-dated recalculation after absence-rule changes, inter-entity charges. (Payroll items go to Builder 2 after its part-2 list.)
+7. SHOULD-DECISIONS (28 Sep): reference checks (T11), appraisal joining cut-off (J11), AI course drafting (T14), integrations directory (S18), payout readiness (J2), incentive scheme (R5).
+
+### Stays parked (founder decision: plans and apps at the end)
+All billing and plans answers 3113-3163, plus roadmap, cancellation flow, referral programme and calculators screens (S5-S8), Assess menu area (3139) and held-products checks (3136).
+
+### Waiting
+WhatsApp provider (52, 93), receipt-reading provider (98), points decision (91), two-way calendar sync with integrations (90), new team reports with the metric layer (92), e-sign provider and SpringVerify (101, 102, 3248), face-match vendor (3182), SMS route for portals (3178), native-app decision (3188), go-live keys (3223), pen test timing (3229), lawyer (3165, 3169, 3171, 3196, 3230 texts), CA (3134, 3146), Razorpay e-NACH (3121), proctor service (3232), right-to-left UI (G1), EOR connector (T17).
+
+## Founder choices on the waiting items (answers 3343-3349, 16 Dec 2026)
+- 3343 WhatsApp: none for now. 3273 (payslips on WhatsApp) leaves the Builder 2 queue and waits.
+- 3344 Receipt reading: own PaddleOCR worker, company setting off by default. Added to Builder 2 queue part 2, item 2 (small).
+- 3345 SMS: Indian DLT gateway via the generic connection. Founder to-do: DLT registration and gateway account. Portals (3178) no longer wait on the route choice.
+- 3346 Face match: own open model, licence checked first (I check the licence). Liveness (3267) and kiosk face use it; Assess A4 runs it on the device.
+- 3347 Phone app: store app now. New Builder 2 job right after the experience-letter fix: Android and iOS app reusing the web screens and API; attendance first (background location, offline punches, device binding 3188, biometric unlock), then self-service. Attendance items 3240, 3267, 3269 go with it.
+- 3348 Points: none. 91 and K3 dropped.
+- 3349 E-sign and background checks: click + SMS code at launch; founder collects quotes; connect before the first customer who needs them.

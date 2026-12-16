@@ -1408,15 +1408,23 @@ describe('AuthService', () => {
       expect(sessions.create).not.toHaveBeenCalled();
     });
 
-    it('an IdP that asserted MFA opens an AAL2 (idp) session directly, even with a YukthiX factor enrolled (P12 §3)', async () => {
+    // Answer 3226: even when a caller passes the IdP's MFA as true, it is not the second step.
+    it('an IdP MFA flag of true still owes the enrolled YukthiX factor (answer 3226)', async () => {
       mfa.hasFactor.mockResolvedValue(true);
+      const user = { id: 'user-1', email: 'U@x.test', organizationId: 'org-1', role: 'recruiter', permissionProfileId: null };
+      const outcome = await service.issueTokensForSso(user, META, { method: 'oidc', mfaAsserted: true });
+      expect(outcome).toMatchObject({ mfaRequired: true });
+      expect(sessions.create).not.toHaveBeenCalled();
+    });
+
+    it('an IdP MFA flag of true, with no YukthiX factor, opens only an AAL1 session (never idp) (answer 3226)', async () => {
       prisma.refreshToken.create.mockResolvedValue({ id: 'rt-1' });
       const user = { id: 'user-1', email: 'U@x.test', organizationId: 'org-1', role: 'recruiter', permissionProfileId: null };
       const outcome = await service.issueTokensForSso(user, META, { method: 'oidc', mfaAsserted: true });
       expect(outcome).toHaveProperty('accessToken');
-      expect(sessions.create).toHaveBeenCalledWith(user, 'oidc', META, 'idp', null);
-      expect(mfa.createPendingLogin).not.toHaveBeenCalled();
-      expect(sessions.recordLoginEvent).toHaveBeenCalledWith(expect.objectContaining({ result: 'success', method: 'oidc', reason: 'mfa_idp' }));
+      expect(sessions.create).toHaveBeenCalledWith(user, 'oidc', META, undefined, null);
+      expect(sessions.create).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), 'idp', expect.anything());
+      expect(sessions.recordLoginEvent).not.toHaveBeenCalledWith(expect.objectContaining({ reason: 'mfa_idp' }));
     });
 
     it('the session remembers which identity provider signed it in (so disabling the IdP ends it)', async () => {

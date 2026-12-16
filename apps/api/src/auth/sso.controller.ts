@@ -10,7 +10,7 @@ import { parseOtpIdentifier } from './otp.service';
 import type { ProviderWithDomains } from './sso.service';
 import { OidcService } from './oidc.service';
 import { SessionsService, resolveClientMeta } from './sessions.service';
-import { SsoService, oidcEmail, oidcMfaAsserted } from './sso.service';
+import { IDP_MFA_COUNTS, SsoService, oidcEmail, oidcMfaAsserted } from './sso.service';
 import { CredentialThrottle } from './credential-throttler.guard';
 
 // The result rides in the URL FRAGMENT: never sent to a server, never in a Referer header, not in
@@ -117,8 +117,9 @@ export class SsoController {
     if ('reason' in resolved) return fail(resolved.reason, 'not_provisioned');
 
     try {
-      // The IdP's MFA claim counts only for a provider an admin has trusted for MFA (YX-IAM-01/04).
-      const mfaAsserted = provider.mfaTrusted && oidcMfaAsserted(claims);
+      // The IdP's MFA claim counts only for a provider an admin has trusted for MFA (YX-IAM-01/04), and not at all
+      // while answer 3226 stands (IDP_MFA_COUNTS).
+      const mfaAsserted = IDP_MFA_COUNTS && provider.mfaTrusted && oidcMfaAsserted(claims);
       const code = await this.sso.mintLoginCode(resolved.user.id, 'oidc', mfaAsserted, { identityProviderId: provider.id, deviceIdHash: pending.deviceIdHash });
       res.redirect(ssoCallbackUrl(`code=${code}`));
     } catch {
