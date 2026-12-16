@@ -1,0 +1,111 @@
+name: Mobile
+
+# Answer 3347 (5): macOS minutes cost 10x once the repo is private, so the phone app's checks run only by hand
+# (workflow_dispatch) and on pull requests into main, never on every push.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ['apps/mobile/**', '.github/workflows/mobile.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  config-and-android-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: No secrets in apps/mobile (gitleaks, MIT)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source=/repo/apps/mobile --no-git --redact --exit-code 1
+      - name: App config (our origin only, no cleartext)
+        run: node --test apps/mobile/config.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android origin guard (another origin cannot call DeviceKey)
+        working-directory: apps/mobile/android-plugin/src
+        run: |
+          mkdir -p ../build/guard
+          javac -d ../build/guard main/java/com/yukthix/devicekey/OriginGuard.java test/java/com/yukthix/devicekey/OriginGuardTest.java
+          java -ea -cp ../build/guard com.yukthix.devicekey.OriginGuardTest
+
+  ios-guard:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: iOS origin guard (another origin cannot call DeviceKey)
+        working-directory: apps/mobile/ios-plugin
+        run: swift test
+
+  # Answer 3351 supply chain: known-vulnerable packages fail the run; the SBOM is kept with the run.
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install the phone app's packages only (no install scripts)
+        run: npm ci --workspace apps/mobile --include-workspace-root=false --ignore-scripts
+      - name: npm audit (high and critical fail)
+        run: npm audit --workspace apps/mobile --omit=dev --audit-level=high
+      - name: SBOM (CycloneDX, built into npm)
+        run: npm sbom --workspace apps/mobile --sbom-format cyclonedx > mobile-sbom.cdx.json
+      - name: OSV scan of the lockfile (OSV-Scanner, Apache-2.0)
+        run: docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v1.9.2 --lockfile=/src/package-lock.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-sbom
+          path: mobile-sbom.cdx.json
+
+  # Debug APK for the emulator Appium runs, plus MobSF's static source scan (mobsfscan, LGPL-3.0, CI only).
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gradle wrapper is Gradle's own (checksum check)
+        uses: gradle/actions/wrapper-validation@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the phone app's packages only (no install scripts)
+        run: npm ci --workspace apps/mobile --include-workspace-root=false --ignore-scripts
+      - name: Sync the app config into the Android project
+        working-directory: apps/mobile
+        env:
+          # Placeholder origins for a test build; the store build gets the real ones from the founder.
+          YX_APP_ORIGIN: https://app.yukthix.test
+          YX_API_ORIGIN: https://api.yukthix.test
+        run: |
+          node offline/build.mjs
+          npx cap sync android
+      - name: Build the debug and release APKs (release unsigned; lint-vital runs here)
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleDebug assembleRelease
+      - name: Release APK size (budget 30 MB; the debug APK is always bigger)
+        run: |
+          apk=$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -1)
+          size=$(stat -c %s "$apk"); echo "Release APK bytes: $size"
+          test "$size" -lt 31457280
+      - name: Release APK trusts system CAs only
+        run: node apps/mobile/scripts/check-release-network.mjs "$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -1)" "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2"
+      - name: MobSF static scan of our sources
+        run: |
+          pipx run mobsfscan==0.4.3 --json -o mobsfscan.json apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main || true
+          pipx run mobsfscan==0.4.3 apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-debug-apk
+          path: |
+            apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            mobsfscan.json

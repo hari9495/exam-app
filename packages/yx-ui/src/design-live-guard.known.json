@@ -68,6 +68,7 @@
     "portals: StatusPageScreen",
     "portals: TrainerPortalScreen",
     "portals: VendorPortalScreen",
+    "settings: MobileOfflineCheckInScreen",
     "settings: MobileRewardsScreen"
   ],
   "retired": {

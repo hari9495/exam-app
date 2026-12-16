@@ -51,6 +51,44 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     "default": "off",
     "guard": "access.role.manage"
   },
+  "attendance.offline_max_hours": {
+    "label": "A phone may sync a punch taken offline up to (hours)",
+    "values": [
+      "12",
+      "24",
+      "48",
+      "72"
+    ],
+    "default": "72"
+  },
+  "attendance.device_integrity": {
+    "label": "A check-in from a rooted or tampered phone is",
+    "values": [
+      "flag",
+      "refuse"
+    ],
+    "default": "flag",
+    "guard": "access.role.manage"
+  },
+  "attendance.app_biometric": {
+    "label": "The phone app opens with fingerprint or face unlock",
+    "values": [
+      "on",
+      "off"
+    ],
+    "default": "on",
+    "guard": "access.role.manage"
+  },
+  "attendance.app_lock_minutes": {
+    "label": "The phone app locks again after (minutes away)",
+    "values": [
+      "1",
+      "5",
+      "15",
+      "30"
+    ],
+    "default": "5"
+  },
   "kiosk.methods": {
     "label": "At a kiosk people sign in with",
     "values": [

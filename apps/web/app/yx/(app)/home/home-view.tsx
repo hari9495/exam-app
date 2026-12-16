@@ -26,6 +26,7 @@ import { homeQuickActions, homeTodos, navHref, usePhone } from '../../../../lib/
 import { comingUp, employeeStats, financeHome, hiringHome, homePay, homeWidgets, inboxActions, managerHome, myTasks, overdueRequestsCard, weekOf, type HomePayResponse, type HomeWidgets, type TeamTodayResponse } from '../../../../lib/yx-home';
 import { usePay } from '../../../../lib/yx-pay';
 import { useLife } from '../../../../lib/yx-lifecycle';
+import { usePunch } from '../../../../lib/yx-store-app';
 import { browserLocation, todayIndia, useTime, useTimeWrite } from '../../../../lib/yx-time';
 
 type Probations = { rows: NonNullable<Parameters<typeof managerHome>[0]['probations']> };
@@ -96,6 +97,7 @@ export function HomeView({ todosOnly = false }: { todosOnly?: boolean }) {
     void attendance.refetch();
   }, [today, loadedFor, attendance]);
   const write = useTimeWrite();
+  const punch = usePunch();
   const { scope } = useScope();
   const widgets = useQuery<HomeWidgets>({
     queryKey: ['yx', 'workspace', 'home', scope.entity, scope.period],
@@ -206,7 +208,7 @@ export function HomeView({ todosOnly = false }: { todosOnly?: boolean }) {
         data={attendance.data}
         now={new Date()}
         getLocation={browserLocation}
-        onPunch={(kind, pin, opts) => write<PunchResult>('/me/punch', 'POST', { kind, ...(pin ?? {}), ...(opts?.wfh ? { wfh: true } : {}) })}
+        onPunch={(kind, pin, opts) => punch(kind, pin, opts) as Promise<PunchResult>}
         attendanceHref="/yx/time/attendance?view=today"
         onRegularise={() => router.push('/yx/time/attendance?view=today&request=regularise')}
       />

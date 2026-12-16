@@ -898,6 +898,15 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'hybrid.evidence': { label: 'An office day counts with', scopes: ['tenant', 'legal_entity', 'location', 'department'], dated: false, multi: true, values: ['geofence', 'network', 'kiosk'], default: 'geofence,network,kiosk' },
   // TIM-12 / TIM-14: phone check-in only from the one phone HR approved for the person.
   'attendance.phone_binding': { label: 'Phone check-in only from an approved phone', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'on'], default: 'off', guard: 'access.role.manage' },
+  // Answer 3347 (b): how long the phone app may hold a punch taken offline before it is too old to sync (the person
+  // asks for a regularisation after that). Up to 72 hours (the server's limit for any device).
+  'attendance.offline_max_hours': { label: 'A phone may sync a punch taken offline up to (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['12', '24', '48', '72'], default: '72' },
+  // Answer 3347: the store app opens locked (fingerprint or face, checked on the phone) and locks again after this long away.
+  'attendance.app_biometric': { label: 'The phone app opens with fingerprint or face unlock', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on', guard: 'access.role.manage' },
+  'attendance.app_lock_minutes': { label: 'The phone app locks again after (minutes away)', scopes: ['tenant'], dated: false, values: ['1', '5', '15', '30'], default: '5' },
+  // Answer 3347 (MASVS-RESILIENCE): a phone the app reports as rooted, jailbroken, an emulator, debugged or hooked: its
+  // check-ins are flagged for HR (default) or refused.
+  'attendance.device_integrity': { label: 'A check-in from a rooted or tampered phone is', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['flag', 'refuse'], default: 'flag', guard: 'access.role.manage' },
   // Extra · My attendance today · DeviceNotApproved: web clock-in only from a computer HR approved for the person.
   'attendance.web_device_approval': { label: 'Web clock-in only from an approved computer', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'on'], default: 'off', guard: 'access.role.manage' },
   // TIM-13: how people identify themselves at a kiosk, and wrong PIN tries before a 15-minute lock.

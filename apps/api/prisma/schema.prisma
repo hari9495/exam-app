@@ -354,6 +354,8 @@ model Session {
   // The identity provider that signed this session in (SSO only): disabling it ends the session.
   identityProviderId String?           @map("identity_provider_id") @db.Uuid
   identityProvider   IdentityProvider? @relation(fields: [identityProviderId], references: [id], onDelete: SetNull)
+  // Answer 3347 (b): signed in on the store app with a bound phone key: each refresh must be signed by that phone.
+  deviceKeyId        String?           @map("device_key_id") @db.Uuid
 
   @@index([userId, createdAt])
   @@index([organizationId, lastSeenAt])
@@ -13848,6 +13850,15 @@ model TimeDevice {
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   version        Int       @default(1)
+  // Answer 3347 (b): the phone's own P-256 key (base64 SPKI), how it was attested, and the head of its punch chain.
+  publicKey      String?   @map("public_key")
+  keyAttestation String?   @map("key_attestation") @db.VarChar(10)
+  keyBoundAt     DateTime? @map("key_bound_at") @db.Timestamptz(3)
+  chainHead      String?   @map("chain_head") @db.Char(64)
+  // Answer 3347: what the app reported about the phone when its key was bound (root, jailbreak, emulator, debugger, hooking).
+  integritySignals String[] @default([]) @map("integrity_signals") @db.VarChar(12)
+  // Answer 3347: when the phone's attestation last passed (at binding, then once a day at refresh).
+  attestedAt     DateTime? @map("attested_at") @db.Timestamptz(3)
 
   @@index([organizationId, employeeId, kind, installHash], map: "time_devices_person_hash_idx")
   @@map("time_devices")
@@ -13876,6 +13887,27 @@ model KioskFaceEnrolment {
 
   @@id([organizationId, employeeId])
   @@map("kiosk_face_enrolments")
+}
+
+/// Answer 3347 (b): a phone punch HR must look at (refused or accepted with a doubt).
+model DevicePunchFlag {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  deviceId       String    @map("device_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  clientRef      String    @map("client_ref") @db.Uuid
+  kind           String    @db.VarChar(10)
+  punchedAt      DateTime  @map("punched_at") @db.Timestamptz(3)
+  reason         String    @db.VarChar(20)
+  accepted       Boolean
+  punchId        String?   @map("punch_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  reviewedBy     String?   @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, deviceId, clientRef, reason], map: "device_punch_flags_one_idx")
+  @@index([organizationId, reviewedAt, createdAt], map: "device_punch_flags_open_idx")
+  @@map("device_punch_flags")
 }
 
 model DevicePunchReceipt {

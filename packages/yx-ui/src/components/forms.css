@@ -4,6 +4,7 @@
 .yx-field { display: flex; flex-direction: column; gap: var(--yx-space-1); min-width: 0; }
 .yx-field__label {
   display: flex;
+  flex-wrap: wrap; /* large text on a narrow phone: "Required" drops under the label instead of leaving the screen */
   align-items: baseline;
   gap: var(--yx-space-2);
   padding: 0;
@@ -135,8 +136,10 @@
   cursor: pointer;
 }
 .yx-radio { border-radius: var(--yx-radius-round); }
-/* Phone: the 16 px box and its label are each a 44 px target (T2-H walk, 2 Dec 2026); the box stays centred on the label's line. */
-@media (max-width: 767px) {
+/* Phone and touch tablet: the 16 px box, the switch and their labels are each a 44 px target (T2-H walk, 2 Dec 2026;
+   answer 3350); the box stays centred on the label's line. */
+@media (max-width: 767px), (pointer: coarse) {
+  .yx-switch::after { content: ''; position: absolute; inset: calc((var(--yx-target-min) - var(--yx-switch-h)) / -2) calc((var(--yx-target-min) - var(--yx-switch-w)) / -2); }
   .yx-checkbox, .yx-radio { position: relative; margin-top: calc((var(--yx-target-min) - var(--yx-checkbox-size)) / 2); }
   .yx-checkbox::after, .yx-radio::after { content: ''; position: absolute; inset: calc((var(--yx-target-min) - var(--yx-checkbox-size)) / -2); }
   .yx-choice__text > label { display: inline-flex; align-items: center; min-height: var(--yx-target-min); }

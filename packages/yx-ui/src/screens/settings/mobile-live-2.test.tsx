@@ -253,7 +253,8 @@ describe('phone first run', () => {
     await waitFor(() => expect(l.onDone).toHaveBeenLastCalledWith('skipped'));
     unmount();
     show(<MobileFirstRunScreen live={run({ language: undefined, push: undefined, install: { canPrompt: false, ios: true, onInstall: vi.fn() } })} />);
-    expect(screen.getByText('Step 1 of 1 · Add to home screen')).toBeInTheDocument();
+    // Answer 3353: the MOB-01 step dots; the one step left is the current one.
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Add to home screen');
     expect(screen.getByText(/tap Share, then Add to Home Screen/)).toBeInTheDocument();
   });
 });

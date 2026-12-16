@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Answer 3347: bundled scripts and styles only; nothing is fetched from anywhere. 'unsafe-inline' scripts: the
+     Capacitor bridge is injected inline into local pages. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>YukthiX: offline check-in</title>
+<link rel="stylesheet" href="offline.css">
+</head>
+<body>
+<div id="root"></div>
+<noscript>YukthiX needs the internet right now. Check in at a kiosk, or open the app again when you are back online.</noscript>
+<script src="offline.js"></script>
+</body>
+</html>

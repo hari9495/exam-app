@@ -1,0 +1,6 @@
+Answer 3347: Info.plist after `cap add ios` (to apply after the founder approves the native toolchain):
+    NSAppTransportSecurity: NSAllowsArbitraryLoads = false (ATS on; no exceptions)
+    WKAppBoundDomains: the app origin's host only (with ios.limitsNavigationsToAppBoundDomains)
+    NSFaceIDUsageDescription: "Unlock YukthiX with Face ID. It is checked on this iPhone; nothing is sent to us."
+    NSLocationWhenInUseUsageDescription: "Check in with your location at your work place."
+App data: the WebView store and Application Support marked isExcludedFromBackup = true at first launch (AppDelegate).

@@ -82,6 +82,7 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'learning_skill_suggestions.evidence_file_id': 'a files row (dropped with files)',
   'court_orders.order_ref': 'order number',
   'device_backfills.device_ref': 'device id',
+  'device_punch_flags.client_ref': 'device id',
   'device_punch_receipts.client_ref': 'device id',
   'email_branding.show_logo': 'yes/no',
   'equity_exercises.payment_ref': 'payment id',

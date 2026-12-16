@@ -58,8 +58,11 @@
 @media (max-width: 767px) { .yx-signin { padding: var(--yx-space-4); } }
 
 .yx-otp { display: flex; gap: var(--yx-space-2); }
+/* Narrow phones and folded covers: six 44 px boxes do not fit in one row, so the code shows as 3 + 3 (answer 3350). */
+@media (max-width: 359px) { .yx-otp { display: grid; grid-template-columns: repeat(3, minmax(var(--yx-target-min), var(--yx-space-12))); justify-content: center; } }
+@media (min-width: 360px) and (max-width: 767px) { .yx-otp { gap: var(--yx-space-1); } }
 .yx-otp__box {
-  width: var(--yx-target-min); min-width: 0; flex: 0 1 var(--yx-space-12); height: var(--yx-space-12);
+  width: var(--yx-target-min); min-width: var(--yx-target-min); flex: 1 1 0; max-width: var(--yx-space-12); height: var(--yx-space-12);
   text-align: center; font-family: var(--yx-font-mono); font-size: var(--yx-text-xl);
   color: var(--yx-color-text); background: var(--yx-input-bg);
   border: var(--yx-border-width) solid var(--yx-input-border); border-radius: var(--yx-radius-control);

@@ -20,10 +20,10 @@
   min-height: var(--yx-space-12); padding: 0 var(--yx-space-4);
   background: var(--yx-color-bg-surface); border-bottom: var(--yx-border-width) solid var(--yx-color-border);
 }
-.yx-phone__title { flex: 1; margin: 0; font-size: var(--yx-text-lg); line-height: var(--yx-leading-lg); font-weight: var(--yx-weight-semibold); }
+.yx-phone__title { flex: 1; min-width: 0; overflow-wrap: anywhere; margin: 0; font-size: var(--yx-text-lg); line-height: var(--yx-leading-lg); font-weight: var(--yx-weight-semibold); }
 .yx-phone__actions { display: flex; gap: var(--yx-space-1); }
 /* The phone body is a size container, so screens inside a phone frame lay out for phone width at any window size. */
-.yx-phone__body { container-type: inline-size; flex: 1; padding: var(--yx-space-4); display: flex; flex-direction: column; gap: var(--yx-space-4); }
+.yx-phone__body { container-type: inline-size; flex: 1; overflow-wrap: anywhere; min-width: 0; padding: var(--yx-space-4); display: flex; flex-direction: column; gap: var(--yx-space-4); }
 /* A bottom sheet opened from a phone frame is no wider than the phone (both are centred on the page). */
 body:has(.yx-phone) .yx-sheet { max-width: calc(var(--yx-space-16) * 6 + var(--yx-space-6)); box-sizing: border-box; }.yx-phone__tabs { position: static; } /* preview scaffold: sits after content so it never covers controls */
 .yx-phone__tabs .yx-mobile-tabs { position: static; }
