@@ -199,7 +199,7 @@ function IdentityProviderEditor({ provider, onClose, onSave }: EditorProps) {
           </FormSection>
         )}
 
-        <FormSection title="New people and second step">
+        <FormSection title="New people">
           <Checkbox label="Create an account the first time someone at these domains signs in" checked={draft.jitEnabled} onChange={(jitEnabled) => set({ jitEnabled })} />
           {draft.jitEnabled && (
             <FormField label="They join as" helper="Never an admin, or a role with security or exam-supervision permissions.">
