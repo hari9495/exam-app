@@ -8,6 +8,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { WorkflowRunner } from '../src/workflows/runner.service';
+import { markSteppedUp } from './fixtures/step-up';
 
 // Answer 3332 (1): custom buttons, against the real database (forced RLS, the app role). A System Admin puts a button
 // on person records that starts a published workflow with the manual trigger. Off by default; shown only to the
@@ -179,6 +180,50 @@ describe('Custom buttons (answer 3332)', () => {
     expect(await shown('emp')).toEqual([]);
     await press('emp').expect(404);
     await api('admin', 'put', `/custom-buttons/${ids.button}`).send({ label: 'Send to payroll', workflowId: ids.manual, profileIds: [ids.pressRole], version: 1, active: true }).expect(409);
+  });
+
+  it('a custom object record: the press sends the record fields the presser reads; a field hidden from them is left out', async () => {
+    // An object the presser's role owns records in (owner scope); Confidential and file fields are never sent.
+    const fields = [{ key: 'name', type: 'text', label: 'Name', required: true }, { key: 'cost', type: 'number', label: 'Cost' }, { key: 'route', type: 'text', label: 'Route', dataClass: 'public' }, { key: 'secret', type: 'text', label: 'Secret', dataClass: 'confidential' }];
+    const settings = { scopeModel: 'owner', titleField: 'name' };
+    await api('admin', 'post', '/objects').send({ key: 'parcel', label: 'Parcel', pluralLabel: 'Parcels', ...settings }).expect(201);
+    const o = (await api('admin', 'get', '/objects/parcel').expect(200)).body;
+    await api('admin', 'put', '/objects/parcel/draft').send({ label: 'Parcel', pluralLabel: 'Parcels', ...settings, definition: { sections: [{ id: 's1', columns: 1, fields }], rules: [] }, version: o.version }).expect(200);
+    await api('admin', 'post', '/objects/parcel/publish').expect(200);
+    await inA((tx) => tx.permissionProfile.update({ where: { id: ids.pressRole }, data: { permissionsJson: JSON.stringify(['employee.profile.view.self', 'desk.integration.manage', 'obj.parcel.view', 'obj.parcel.create']) } }));
+    const recordId = (await api('emp', 'post', '/objects/parcel/records').send({ values: { name: 'Box 7', cost: 450, route: 'Hosur to Chennai', secret: 'gate code 1234' } }).expect(201)).body.id as string;
+    const wfId = (await api('admin', 'post', '/workflows').send({ name: 'Send the parcel', recordType: 'object_record', scopeId: o.id }).expect(201)).body.id as string;
+    const saved = (await api('admin', 'put', `/workflows/${wfId}`).send({ name: 'Send the parcel', definition: { trigger: { type: 'manual' }, start: 'hook', steps: [{ id: 'hook', kind: 'action', title: 'Send the parcel', action: { type: 'webhook', webhookId: ids.hook }, next: null }] }, version: 1 }).expect(200)).body;
+    expect(saved.problems).toEqual([]);
+    await api('admin', 'post', `/workflows/${wfId}/publish`).send({ version: 2 }).expect(200);
+    await api('admin', 'post', `/workflows/${wfId}/status`).send({ status: 'active', version: 3 }).expect(200);
+    const buttonId = (await api('admin', 'post', '/custom-buttons').send({ label: 'Send parcel', workflowId: wfId, profileIds: [ids.pressRole] }).expect(201)).body.id as string;
+    const runFields = async () => {
+      const { runId } = (await press('emp', buttonId, recordId).expect(200)).body as { runId: string };
+      const r = await inA((tx) => tx.workflowRun.findFirstOrThrow({ where: { id: runId } }));
+      expect(r).toMatchObject({ trigger: 'manual', recordType: 'object_record', recordId, startedByUserId: users.emp });
+      // Run it to the end (one run per record at a time), as the person test does.
+      for (let i = 0; i < 20; i++) {
+        await runner.dispatch();
+        for (const m of await sys((tx) => tx.workflowMove.findMany({ where: { runId, status: { in: ['pending', 'claimed'] } } }))) await runner.runMove(org.A.id, m.id);
+        if ((await sys((tx) => tx.workflowRun.findFirstOrThrow({ where: { id: runId } }))).status === 'done') break;
+        await new Promise((res) => setTimeout(res, 300));
+      }
+      expect((await sys((tx) => tx.workflowRun.findFirstOrThrow({ where: { id: runId } }))).status).toBe('done');
+      return (r.context as { fields: Record<string, unknown> }).fields;
+    };
+    // Positive: the plain fields the presser reads; never the Confidential one.
+    expect(await runFields()).toEqual({ name: 'Box 7', cost: 450, route: 'Hosur to Chennai' });
+    // Negative: the company closes "cost" for the presser's role; the next press leaves it out.
+    await markSteppedUp(tenantPrisma, token.admin!); // a field access change needs a recent second factor
+    expect((await api('admin', 'post', '/access/field-access/changes').send({ field: 'obj:parcel.cost', audience: `role:${ids.pressRole}`, level: 'hidden', reach: 'own', reason: 'Costs are finance only.' }).expect(201)).body.status).toBe('applied');
+    expect((await api('emp', 'get', `/objects/parcel/records/${recordId}`).expect(200)).body.record.values).not.toHaveProperty('cost');
+    const after = await runFields();
+    expect(after).toEqual({ name: 'Box 7', route: 'Hosur to Chennai' });
+    expect(JSON.stringify(after)).not.toMatch(/450|gate code/);
+    // Another company never: the same button and record ids are nothing there.
+    await press('adminB', buttonId, recordId).expect(404);
+    await api('admin', 'delete', `/custom-buttons/${buttonId}`).expect(200);
   });
 
   it('a manual workflow never starts from an event, and a removed button is gone', async () => {
