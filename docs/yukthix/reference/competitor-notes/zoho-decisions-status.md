@@ -112,3 +112,12 @@ All billing and plans answers 3113-3163, plus roadmap, cancellation flow, referr
 
 ### Waiting
 WhatsApp provider (52, 93), receipt-reading provider (98), points decision (91), two-way calendar sync with integrations (90), new team reports with the metric layer (92), e-sign provider and SpringVerify (101, 102, 3248), face-match vendor (3182), SMS route for portals (3178), native-app decision (3188), go-live keys (3223), pen test timing (3229), lawyer (3165, 3169, 3171, 3196, 3230 texts), CA (3134, 3146), Razorpay e-NACH (3121), proctor service (3232), right-to-left UI (G1), EOR connector (T17).
+
+## Founder choices on the waiting items (answers 3343-3349, 16 Dec 2026)
+- 3343 WhatsApp: none for now. 3273 (payslips on WhatsApp) leaves the Builder 2 queue and waits.
+- 3344 Receipt reading: own PaddleOCR worker, company setting off by default. Added to Builder 2 queue part 2, item 2 (small).
+- 3345 SMS: Indian DLT gateway via the generic connection. Founder to-do: DLT registration and gateway account. Portals (3178) no longer wait on the route choice.
+- 3346 Face match: own open model, licence checked first (I check the licence). Liveness (3267) and kiosk face use it; Assess A4 runs it on the device.
+- 3347 Phone app: store app now. New Builder 2 job right after the experience-letter fix: Android and iOS app reusing the web screens and API; attendance first (background location, offline punches, device binding 3188, biometric unlock), then self-service. Attendance items 3240, 3267, 3269 go with it.
+- 3348 Points: none. 91 and K3 dropped.
+- 3349 E-sign and background checks: click + SMS code at launch; founder collects quotes; connect before the first customer who needs them.
