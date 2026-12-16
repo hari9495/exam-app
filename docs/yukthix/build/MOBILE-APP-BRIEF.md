@@ -59,14 +59,14 @@ Test each screen portrait, and landscape where the screen allows:
 
 - Safe areas: notch, home bar and Android gesture bar, via env(safe-area-inset-*) and Capacitor settings.
 - System font scale up to 200%: nothing clipped or overlapping.
-- Tablets get a wider layout (two columns or a side rail), never a stretched phone.
+- Tablets (768 px wide and up) get the kit's desk shell with the side rail, never a stretched phone. Under 768 px: the phone screens. The size matrix still checks both.
 - Rotation keeps state. Dark mode follows the system.
 - A Playwright matrix over all mobile and tablet stories at all sizes checks: no horizontal scroll, nothing cut off, targets at least 44 px, axe clean.
 
 ## 5. Security: OWASP MASVS v2 L2 + MASVS-RESILIENCE, checked with OWASP MASTG tests (answer 3351)
 
 ### Storage
-- Tokens only in Keychain or Keystore, hardware-backed.
+- The refresh token stays in its HttpOnly cookie in the WebView cookie store (page JavaScript can never read it). It is useless off the phone, because every refresh also needs the hardware key's signature. The app's cookie store is excluded from backups. Other secrets (device key) only in Keychain or Keystore, hardware-backed. (Decided 16 Dec.)
 - No secrets, keys or PII in the bundle, logs, WebView cache or backups: `android:allowBackup=false`, iOS files excluded from backup.
 
 ### Network
@@ -86,7 +86,7 @@ Test each screen portrait, and landscape where the screen allows:
 ### Device key and integrity
 - At binding, a non-exportable P-256 key is created in Android Keystore (StrongBox if present) or the iOS Secure Enclave.
 - The public key and attestation are stored on time_device (new column).
-- Play Integrity / App Attest at binding and refresh.
+- Play Integrity / App Attest at binding, and again once a day per phone at refresh. Real checks need the founder's Google Cloud project and Apple team id. Until then a real phone's attestation is refused (503), never trusted unchecked.
 - Root, jailbreak, emulator, debugger and hooking signals go to the server and are flagged for HR. They are refused only if the company setting says refuse (default: flag).
 - Release builds are obfuscated (R8) and signed. The **signing keys stay with the founder** (Play App Signing, Apple certificates).
 - Dev attestation (for emulators) is accepted only with a dev flag. The flag is impossible in production: refuse at boot when NODE_ENV=production, with a test.
@@ -94,10 +94,10 @@ Test each screen portrait, and landscape where the screen allows:
 ### Session (3188)
 - Keep the HR approval and the lost/replaced flow.
 - Short access token.
-- The refresh token is bound to the device key: each refresh signs a server nonce (DPoP-style), so a stolen refresh token is useless elsewhere.
+- The refresh token is bound to the device key. Each refresh carries a signature over sha256(refresh token) plus a timestamp, accepted within 2 minutes. Refresh tokens rotate on every use, and a reused token revokes the whole session family. (Decided 16 Dec; no separate nonce round-trip.)
 - Lost phone: refresh is refused and sessions are revoked.
 - Remote sign-out works within one refresh.
-- Biometric unlock is local only (BiometricPrompt / Face ID releases the stored refresh token; device passcode as fallback). No biometric data reaches us. Setting `attendance.app_biometric`, default on.
+- Biometric unlock is a local app lock at app open and on return after a timeout (BiometricPrompt / Face ID; device passcode as fallback). No deep link or notification tap may skip it. No biometric data reaches us. Setting `attendance.app_biometric`, default on.
 - Biometric re-auth for pay screens is a setting.
 
 ### Signed punches (tamper-evident)
@@ -115,12 +115,12 @@ Test each screen portrait, and landscape where the screen allows:
 - A punch signed by a device marked lost is refused, even if it was made before the loss report and synced after. Flag it for HR.
 
 ### Field tracking (DPDP)
-- Setting `attendance.field_tracking`: off by default, per role or person.
+- Reuse the existing setting `field.tracking` (TIM-32), with `field.trail_retention_days`: off by default, per role or person.
 - Consent screen, recorded in the existing consent records.
 - Runs only during the shift. Never outside shift or after clock-out (3236g).
 - A persistent "tracking on" notice; Android uses a foreground-service notice.
 - The person can see their own track.
-- Points are kept under the existing location-retention setting.
+- Points are kept under `field.trail_retention_days`.
 - Negative tests for each rule.
 
 ### Supply chain
@@ -194,7 +194,7 @@ Test each screen portrait, and landscape where the screen allows:
 - [ ] FLAG_SECURE / app-switcher blur on sensitive screens
 - [ ] Device-bound refresh, lost-phone revoke, remote sign-out
 - [ ] Signed punches: signature, chain, clock, idempotent, lost-device refusal (tests)
-- [ ] Integrity / attestation; dev flag impossible in production (test)
+- [ ] Integrity / attestation at binding and daily; signals flag or refuse (`attendance.device_integrity`); dev flag impossible in production (test)
 - [ ] Field tracking: consent, shift-only, notice, own track, retention (tests)
 - [ ] Licences listed and approved; audit, OSV, SBOM, MobSF and gitleaks clean
 
