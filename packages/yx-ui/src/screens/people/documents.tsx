@@ -421,7 +421,11 @@ function RecallDialog({ letter, onRecall, onClose }: { letter: LiveLetter; onRec
       }
     >
       <div className="yx-ppl__stack">
-        <Text as="p">{`${letter.person ?? 'The person'} sees it as recalled and can no longer accept it. It stays in the register with your reason, for the audit. To send a changed letter, issue a new one.`}</Text>
+        <Text as="p">
+          {letter.acceptedAt
+            ? `${letter.person ?? 'The person'} and any extra signer who signed are told it is recalled, and the waiting signer's link stops working. It stays in the register with your reason, for the audit. To send a changed letter, issue a new one.`
+            : `${letter.person ?? 'The person'} is told it is recalled and can no longer accept it. It stays in the register with your reason, for the audit. To send a changed letter, issue a new one.`}
+        </Text>
         <FormField id="letter-recall" label="Reason" required error={tried && short ? 'Say why it is recalled (3 characters or more).' : undefined}>
           <TextArea rows={3} value={reason} onChange={setReason} maxLength={500} />
         </FormField>
@@ -810,7 +814,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
                     Download paper-signed copy
                   </MenuItem>
                 )}
-                {live.onRecall && waitingForAcceptance(r) && (
+                {live.onRecall && (waitingForAcceptance(r) || waitingForCosigner(r)) && (
                   <MenuItem destructive onSelect={() => setRecalling(r)}>
                     Recall letter
                   </MenuItem>

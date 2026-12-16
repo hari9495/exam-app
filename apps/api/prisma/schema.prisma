@@ -8447,6 +8447,8 @@ model LetterCosigner {
   tokenHash      String?   @unique(map: "letter_cosigners_token_key") @map("token_hash") @db.Char(64)
   openedAt       DateTime? @map("opened_at") @db.Timestamptz(3)
   remindedAt     DateTime? @map("reminded_at") @db.Timestamptz(3)
+  acceptBy       DateTime? @map("accept_by") @db.Date
+  overdueToldAt  DateTime? @map("overdue_told_at") @db.Timestamptz(3)
   evidence       Json?
   fileId         String?   @map("file_id") @db.Uuid
   declineReason  String?   @map("decline_reason") @db.VarChar(500)

@@ -863,17 +863,37 @@ export class LettersService implements OnModuleInit {
       if (!l) throw new NotFoundException('No such letter.');
       await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
       await this.letterSwitch(tx, c, 'letters.recall.enabled', l.legalEntityId, 'Recalling letters');
-      if (l.acceptedAt) throw new ConflictException('This letter is already accepted, so it cannot be recalled. Issue a correction instead.');
-      if (l.status !== 'issued' || !l.personSigns) throw new ConflictException('Only an issued letter waiting for acceptance can be recalled.');
+      // Answer 3327: recall applies to every step, so until the letter is final: before the person accepts, or after it
+      // while an extra signer still has to sign. The database guard (202617z0001131) holds the same line.
+      if (l.status !== 'issued' || !l.personSigns) throw new ConflictException('Only an issued letter still waiting for a signature can be recalled.');
+      const signers = await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: id }, orderBy: { step: 'asc' } });
+      if (l.completedAt || (l.acceptedAt && !signers.some((s) => s.status === 'waiting' || s.status === 'open'))) throw new ConflictException('Nobody is still to sign this letter (it is final, or a signer declined), so it cannot be recalled. Issue a correction instead.');
       const why = reason.trim().slice(0, 500);
-      const n = await tx.letterIssue.updateMany({ where: { organizationId: c.organizationId, id, status: 'issued', acceptedAt: null }, data: { status: 'recalled', recallReason: why, recalledBy: v.userId ?? null, recalledAt: new Date() } });
-      if (!n.count) throw new ConflictException('This letter was accepted or changed meanwhile. Reload the letters.');
+      const n = await tx.letterIssue.updateMany({ where: { organizationId: c.organizationId, id, status: 'issued', completedAt: null, acceptedAt: l.acceptedAt }, data: { status: 'recalled', recallReason: why, recalledBy: v.userId ?? null, recalledAt: new Date() } });
+      if (!n.count) throw new ConflictException('This letter was signed or changed meanwhile. Reload the letters.');
       await tx.signatureRequest.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, data: { status: 'cancelled' } });
-      await tx.letterCosigner.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'waiting' }, data: { status: 'cancelled' } });
-      await audit(tx, c, 'letter.recalled', 'letter_issue', id, { referenceNo: l.referenceNo, personId: l.personId, reason: why });
-      return { org: c.organizationId, personId: l.personId!, view: this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } })) };
+      // Every waiting signer's link stops working: the step is cancelled and its link's hash dropped.
+      await tx.letterCosigner.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: { in: ['waiting', 'open'] } }, data: { status: 'cancelled', tokenHash: null } });
+      await audit(tx, c, 'letter.recalled', 'letter_issue', id, { referenceNo: l.referenceNo, personId: l.personId, reason: why, afterAcceptance: Boolean(l.acceptedAt) });
+      const emp = await tx.employee.findFirst({ where: { organizationId: c.organizationId, personId: l.personId!, userId: { not: null } }, select: { userId: true } });
+      const company = await tx.organization.findUnique({ where: { id: c.organizationId }, select: { name: true } });
+      return {
+        org: c.organizationId,
+        personId: l.personId!,
+        what: l.title.split(':')[0],
+        ref: l.referenceNo,
+        why,
+        company: company?.name ?? 'Your company',
+        userId: emp?.userId ?? null,
+        signed: signers.filter((s) => s.status === 'signed').map((s) => ({ to: s.email, name: s.name })),
+        view: this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }), { cosigners: await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: id }, orderBy: { step: 'asc' } }) }),
+      };
     });
     await this.otp.discard(this.otpKey(r.org, id, r.personId));
+    // The person, and every extra signer who already signed, are told it was recalled.
+    const text = `${r.company} recalled the ${r.what.toLowerCase()} (${r.ref}): ${r.why}`;
+    if (r.userId) await this.notifications.notifySystem({ organizationId: r.org, isSuperAdmin: false }, [r.userId], 'letter.recalled', { entityType: 'letter_issue', entityId: id, contextText: text, linkPath: '/yx/me/documents' }, { subject: 'A letter was recalled', html: `<p>${text.replace(/[<>&]/g, '')}.</p>` }).catch(() => undefined);
+    for (const s of r.signed) await this.cosign.sendRecalled(r.org, s, text);
     return r.view;
   }
 
@@ -891,14 +911,17 @@ export class LettersService implements OnModuleInit {
       await this.letterSwitch(tx, c, 'letters.extend.enabled', l.legalEntityId, 'Extending the accept-by date');
       const waits = l.status === 'issued' && l.personSigns && (l.acceptedAt ? !l.completedAt && (await tx.letterCosigner.count({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' } })) > 0 : Boolean(await tx.signatureRequest.findFirst({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, select: { id: true } })));
       if (!waits) throw new ConflictException('Only a letter still waiting for acceptance gets a new accept-by date.');
+      // Answer 3327: after acceptance the date is the waiting extra signer's own.
+      const step = l.acceptedAt ? await tx.letterCosigner.findFirst({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' } }) : null;
       const today = todayIst();
-      const was = l.acceptBy?.toISOString().slice(0, 10) ?? null;
+      const was = (step ? step.acceptBy : l.acceptBy)?.toISOString().slice(0, 10) ?? null;
       if (Number.isNaN(Date.parse(`${acceptBy}T00:00:00Z`)) || new Date(`${acceptBy}T00:00:00Z`).toISOString().slice(0, 10) !== acceptBy) throw new BadRequestException('Choose a real date.');
       if (acceptBy <= today || (was && acceptBy <= was)) throw new BadRequestException(`Choose a day after ${was && was > today ? was : today}.`);
       if (acceptBy > addDays(today, 365)) throw new BadRequestException('Choose a day within a year.');
-      await tx.letterIssue.update({ where: { id }, data: { acceptBy: new Date(`${acceptBy}T00:00:00Z`), overdueToldAt: null } });
-      await audit(tx, c, 'letter.accept_by_extended', 'letter_issue', id, { referenceNo: l.referenceNo, from: was, to: acceptBy });
-      return this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }));
+      if (step) await tx.letterCosigner.update({ where: { id: step.id }, data: { acceptBy: new Date(`${acceptBy}T00:00:00Z`), overdueToldAt: null } });
+      else await tx.letterIssue.update({ where: { id }, data: { acceptBy: new Date(`${acceptBy}T00:00:00Z`), overdueToldAt: null } });
+      await audit(tx, c, 'letter.accept_by_extended', 'letter_issue', id, { referenceNo: l.referenceNo, from: was, to: acceptBy, ...(step ? { step: step.step } : {}) });
+      return this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }), { cosigners: await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: id }, orderBy: { step: 'asc' } }) });
     });
   }
 
@@ -1125,7 +1148,7 @@ export class LettersService implements OnModuleInit {
    * sends a fresh link (only the link's hash is kept, so the earlier link stops working).
    */
   private async cosignSweep(today: string): Promise<{ reminded: number; overdue: number }> {
-    const waiting = { status: 'issued', personSigns: true, acceptedAt: { not: null }, completedAt: null, acceptBy: { not: null } } as const;
+    const waiting = { status: 'issued', personSigns: true, acceptedAt: { not: null }, completedAt: null } as const;
     const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.letterCosigner.findMany({ where: { status: 'open' }, distinct: ['organizationId'], select: { organizationId: true } }));
     let reminded = 0;
     let overdue = 0;
@@ -1134,13 +1157,14 @@ export class LettersService implements OnModuleInit {
       const out = await this.tenantPrisma.forTenant(ctx, async (tx) => {
         const links: CosignLink[] = [];
         const told: { to: string; id: string; text: string }[] = [];
-        for (const s of await tx.letterCosigner.findMany({ where: { organizationId: org, status: 'open' }, take: 500 })) {
+        // Each step has its own accept-by date (set when its link first goes out) and its own overdue notice.
+        for (const s of await tx.letterCosigner.findMany({ where: { organizationId: org, status: 'open', acceptBy: { not: null } }, take: 500 })) {
           const l = await tx.letterIssue.findFirst({ where: { organizationId: org, id: s.letterIssueId, ...waiting } });
           if (!l || (await settingFor(tx, ctx, 'letters.accept.reminders', { legalEntityId: l.legalEntityId })) !== 'on') continue;
-          const by = l.acceptBy!.toISOString().slice(0, 10);
+          const by = s.acceptBy!.toISOString().slice(0, 10);
           if (today > by) {
-            if (l.overdueToldAt) continue;
-            await tx.letterIssue.update({ where: { id: l.id }, data: { overdueToldAt: new Date() } });
+            if (s.overdueToldAt) continue;
+            await tx.letterCosigner.update({ where: { id: s.id }, data: { overdueToldAt: new Date() } });
             await audit(tx, ctx, 'letter.overdue', 'letter_issue', l.id, { acceptBy: by, step: s.step });
             const hr = l.requestedBy ?? l.issuedBy;
             if (hr) told.push({ to: hr, id: l.id, text: `${l.title.split(':')[0]} (${l.referenceNo}) was not signed by the ${s.roleLabel} by ${by}` });
@@ -1244,7 +1268,9 @@ export class LettersService implements OnModuleInit {
   // ------------------------------------------------------------------------------------------ reading
 
   letterView(l: Letter, extra: { person?: string; signature?: { status: string; signedAt: string | null } | null; heldBy?: string | null; recalledBy?: string | null; cosigners?: Cosigner[] } = {}) {
-    const cosignOpen = Boolean(l.acceptedAt && !l.completedAt && extra.cosigners?.some((s) => s.status === 'open'));
+    const step = l.acceptedAt && !l.completedAt ? extra.cosigners?.find((s) => s.status === 'open') : undefined;
+    const cosignOpen = Boolean(step);
+    const by = step ? step.acceptBy : l.acceptBy; // while an extra signer's step waits, its own date
     return {
       id: l.id,
       title: l.title,
@@ -1260,8 +1286,8 @@ export class LettersService implements OnModuleInit {
       personSigns: l.personSigns,
       acceptedAt: l.acceptedAt?.toISOString() ?? null,
       // Answer 3318 (1): the accept-by date, and whether it has passed with the letter still waiting.
-      acceptBy: l.acceptBy?.toISOString().slice(0, 10) ?? null,
-      overdue: Boolean(l.status === 'issued' && ((l.personSigns && !l.acceptedAt) || cosignOpen) && l.acceptBy && l.acceptBy.toISOString().slice(0, 10) < todayIst()),
+      acceptBy: by?.toISOString().slice(0, 10) ?? null,
+      overdue: Boolean(l.status === 'issued' && ((l.personSigns && !l.acceptedAt) || cosignOpen) && by && by.toISOString().slice(0, 10) < todayIst()),
       signature: extra.signature ?? null,
       supersededById: l.supersededById,
       // PPL-28: HR's register says who held a letter, when and why ('heldBy' is passed only there).
@@ -1271,7 +1297,7 @@ export class LettersService implements OnModuleInit {
       // Answer 3325 (3): when a scanned paper-signed copy was kept.
       paperAt: l.paperAt?.toISOString() ?? null,
       // Answer 3327: the extra signers (HR's register only), and when the last one signed (the letter is then final).
-      cosigners: extra.cosigners?.map((s) => ({ step: s.step, role: s.roleLabel, name: s.name, email: s.email, status: s.status, signedAt: s.signedAt?.toISOString() ?? null, declineReason: s.declineReason })) ?? null,
+      cosigners: extra.cosigners?.map((s) => ({ step: s.step, role: s.roleLabel, name: s.name, email: s.email, status: s.status, signedAt: s.signedAt?.toISOString() ?? null, declineReason: s.declineReason, acceptBy: s.acceptBy?.toISOString().slice(0, 10) ?? null })) ?? null,
       completedAt: l.completedAt?.toISOString() ?? null,
     };
   }

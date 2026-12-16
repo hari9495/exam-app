@@ -264,9 +264,9 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.ravi }, data: { recallReason: 'changed' } }))).rejects.toThrow(/never changes/);
   });
 
-  it('3325 (1) negative: a letter already accepted cannot be recalled (409), also not straight in the database', async () => {
-    expect((await api('hr', 'post', `/letters/${ids.plain}/recall`).send({ reason: 'Changed our mind' }).expect(409)).body.message).toMatch(/already accepted/);
-    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.plain }, data: { status: 'recalled', recallReason: 'x' } }))).rejects.toThrow(/recalled before it is accepted/);
+  it('3325 (1) negative: a letter accepted with no extra signer is final: no recall (409), also not straight in the database', async () => {
+    expect((await api('hr', 'post', `/letters/${ids.plain}/recall`).send({ reason: 'Changed our mind' }).expect(409)).body.message).toMatch(/Nobody is still to sign/);
+    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.plain }, data: { status: 'recalled', recallReason: 'x' } }))).rejects.toThrow(/recalled before it is final/);
     expect((await letter(ids.plain)).status).toBe('issued');
   });
 
@@ -427,6 +427,11 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     expect(done.sha256).toBe((await letter(l.id)).sha256);
     await expect(inOrg('A', (tx) => tx.letterCosigner.updateMany({ where: { letterIssueId: l.id, step: 1 }, data: { name: 'Someone else' } }))).rejects.toThrow(/never changes/);
     await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: l.id }, data: { completedAt: new Date() } }))).rejects.toThrow(/final/);
+    // Answer 3327: once the last signer signed the letter is final: no recall, from the API (409) or the database.
+    await setting('letters.recall.enabled', 'on');
+    expect((await api('hr', 'post', `/letters/${l.id}/recall`).send({ reason: 'Wrong grade after all' }).expect(409)).body.message).toMatch(/Nobody is still to sign/);
+    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: l.id }, data: { status: 'recalled', recallReason: 'x' } }))).rejects.toThrow(/recalled before it is final/);
+    expect((await letter(l.id)).status).toBe('issued');
   });
 
   it('3327 negative: another employee cannot sign; a decline stops the letter, cancels the next step and tells HR', async () => {
@@ -447,8 +452,83 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     // The link no longer works; the letter is not final.
     await pub('get', one).expect(404);
     expect((await letter(l.id)).completedAt).toBeNull();
-    // Coordinator rule: recall only before the person signs.
+    // Nobody is still to sign a declined letter, so it is not recalled.
     await api('hr', 'post', `/letters/${l.id}/recall`).send({ reason: 'Too late' }).expect(409);
+  });
+
+  it('3327 recall applies to every step: after the person accepted, while a signer waits, HR recalls; waiting links stop; who signed is told', async () => {
+    await setting('letters.recall.enabled', 'on');
+    // Signer 1 waits.
+    const a = await issue(ids.person2, ids.tplS, { cosigners: signers });
+    await accept('emp2', a.id, `emp2@lz-${run}.test`);
+    const one = linkFor(MGR);
+    await pub('get', one).expect(200);
+    await api('hr', 'post', `/letters/${a.id}/recall`).send({ reason: 'no' }).expect(400);
+    await api('emp', 'post', `/letters/${a.id}/recall`).send({ reason: 'Wrong grade' }).expect(403);
+    const r = (await api('hr', 'post', `/letters/${a.id}/recall`).send({ reason: 'Wrong grade on page 1' }).expect(200)).body;
+    expect(r.status).toBe('recalled');
+    await pub('get', one).expect(404);
+    await pub('post', one, '/code').expect(404);
+    const steps = await sys((tx) => tx.letterCosigner.findMany({ where: { letterIssueId: a.id }, orderBy: { step: 'asc' } }));
+    expect(steps.map((s) => [s.status, s.tokenHash])).toEqual([['cancelled', null], ['cancelled', null]]);
+    expect(await audits('letter.recalled', a.id)).toBe(1);
+    // The person is told.
+    const told = await inOrg('A', (tx) => tx.userNotification.findFirst({ where: { organizationId: org.A.id, recipientUserId: users.emp2, type: 'letter.recalled', entityId: a.id } }));
+    expect(told?.contextText).toMatch(/Wrong grade on page 1/);
+    // Signer 1 signed, signer 2 waits: signer 2's link stops, signer 1 is emailed.
+    const b = await issue(ids.person2, ids.tplS, { cosigners: signers });
+    await accept('emp2', b.id, `emp2@lz-${run}.test`);
+    const b1 = linkFor(MGR);
+    await noCooldown();
+    await pub('post', b1, '/code').expect(200);
+    await pub('post', b1, '/sign').send({ code: await codeFor(MGR), accept: true }).expect(200);
+    const b2 = linkFor(WIT);
+    email.send.mockClear();
+    await api('hr', 'post', `/letters/${b.id}/recall`).send({ reason: 'Witness changed' }).expect(200);
+    await pub('get', b2).expect(404);
+    expect(email.send.mock.calls.some(([m]) => m.to === MGR && /recalled/i.test(m.subject))).toBe(true);
+    expect(email.send.mock.calls.some(([m]) => m.to === WIT)).toBe(false);
+    expect((await sys((tx) => tx.letterCosigner.findMany({ where: { letterIssueId: b.id }, orderBy: { step: 'asc' } }))).map((s) => s.status)).toEqual(['signed', 'cancelled']);
+    // A recalled letter stays recalled.
+    await api('hr', 'post', `/letters/${b.id}/recall`).send({ reason: 'Again' }).expect(409);
+  });
+
+  it('3327 each waiting signer step has its own accept-by date, reminder and overdue notice; extend works on it', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    await setting('letters.accept.reminders', 'on');
+    await setting('letters.extend.enabled', 'on');
+    const l = await issue(ids.person2, ids.tplS, { cosigners: signers });
+    await accept('emp2', l.id, `emp2@lz-${run}.test`);
+    const step1 = () => sys((tx) => tx.letterCosigner.findFirstOrThrow({ where: { letterIssueId: l.id, step: 1 } }));
+    // The step's own date: 14 days from when its link went out; the register shows it while the step waits.
+    expect((await step1()).acceptBy?.toISOString().slice(0, 10)).toBe(day(14));
+    const row = () => api('hr', 'get', '/letters/issued').expect(200).then((r) => r.body.find((x: { id: string }) => x.id === l.id));
+    expect(await row()).toMatchObject({ acceptBy: day(14), overdue: false });
+    // Overdue: HR is told once, for that step.
+    await sys((tx) => tx.letterCosigner.updateMany({ where: { letterIssueId: l.id, step: 1 }, data: { acceptBy: new Date(`${day(-1)}T00:00:00Z`) } }));
+    await letters.acceptSweep();
+    await letters.acceptSweep();
+    expect((await step1()).overdueToldAt).not.toBeNull();
+    expect(await inOrg('A', (tx) => tx.userNotification.count({ where: { organizationId: org.A.id, recipientUserId: users.hr, type: 'letter.overdue', entityId: l.id } }))).toBe(1);
+    expect(await row()).toMatchObject({ overdue: true });
+    // Extend on the step. Negative: more than a year (400), not a later day (400), no key (403).
+    const extend = (who: Who, acceptBy: string) => api(who, 'post', `/letters/${l.id}/accept-by`).send({ acceptBy });
+    expect((await extend('hr', day(366)).expect(400)).body.message).toMatch(/within a year/);
+    await extend('hr', day(0)).expect(400);
+    await extend('emp', day(20)).expect(403);
+    expect((await extend('hr', day(20)).expect(200)).body).toMatchObject({ acceptBy: day(20), overdue: false });
+    expect((await step1()).acceptBy?.toISOString().slice(0, 10)).toBe(day(20));
+    expect((await step1()).overdueToldAt).toBeNull();
+    expect((await letter(l.id)).acceptBy?.toISOString().slice(0, 10)).not.toBe(day(20)); // the person's date is untouched
+    // A reminder after the interval sends a fresh link; the old one stops.
+    const old = linkFor(MGR);
+    await sys((tx) => tx.letterCosigner.updateMany({ where: { letterIssueId: l.id, step: 1 }, data: { remindedAt: new Date(Date.now() - 4 * 86_400_000) } }));
+    await letters.acceptSweep();
+    const fresh = linkFor(MGR);
+    expect(fresh.token).not.toBe(old.token);
+    await pub('get', old).expect(404);
+    await pub('get', fresh).expect(200);
+    expect((await step1()).acceptBy?.toISOString().slice(0, 10)).toBe(day(20)); // a reminder keeps the date
   });
 
   it('3327 negative: a letter recalled before acceptance never opens a signer step; extra signers off means none', async () => {

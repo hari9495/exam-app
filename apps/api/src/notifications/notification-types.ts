@@ -121,6 +121,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'letter.accept_reminder', group: 'reminders', label: 'A letter is waiting for your acceptance' },
   { type: 'letter.overdue', group: 'reminders', label: 'A letter you issued was not accepted by its date' },
   { type: 'letter.cosign_declined', group: 'assignments', label: 'An extra signer declined a letter you issued' },
+  { type: 'letter.recalled', group: 'assignments', label: 'A letter sent to you was recalled' },
   { type: 'preboarding.completed', group: 'reminders', label: 'A joiner finished their pre-boarding forms' },
   { type: 'preboarding.declined', group: 'reminders', label: 'A joiner declined the offer in the joining portal' },
   // HIR-09 answer 335: on the joining day, the offer's conditions still open (HR decides; nothing lapses by itself).

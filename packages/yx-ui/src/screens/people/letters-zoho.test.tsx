@@ -90,6 +90,18 @@ describe('3325 (1) recall a letter', () => {
     expect(screen.queryByRole('menuitem', { name: 'Recall letter' })).toBeNull();
     expect(within(row(/Meera Pillai/)).getByText('Recalled: Wrong grade')).toBeTruthy();
   });
+
+  it('answer 3327: accepted but an extra signer still waits, Recall is offered and says the waiting link stops', async () => {
+    const onRecall = vi.fn(async () => {});
+    register([L({ acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' }, cosigners: [{ step: 1, role: 'Reporting manager', name: 'Divya', email: 'd@y.in', status: 'signed', signedAt: '2026-12-06T10:00:00Z', declineReason: null }, { step: 2, role: 'Witness', name: 'Kiran', email: 'k@y.in', status: 'open', signedAt: null, declineReason: null }] })], { onRecall });
+    await menu(/Arjun Kulkarni/);
+    await ue.click(await screen.findByRole('menuitem', { name: 'Recall letter' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recall KFPL/APT/2026/000031?' });
+    expect(within(dialog).getByText(/waiting signer's link stops working/)).toBeTruthy();
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Witness changed');
+    await ue.click(within(dialog).getByRole('button', { name: 'Recall letter' }));
+    expect(onRecall).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1' }), 'Witness changed');
+  });
 });
 
 describe('3325 (2) extend the accept-by date', () => {

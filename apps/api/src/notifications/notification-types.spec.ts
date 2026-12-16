@@ -66,6 +66,7 @@ describe('notification catalog', () => {
       'letter.accept_reminder',
       'letter.overdue',
       'letter.cosign_declined',
+      'letter.recalled',
       'preboarding.completed',
       'preboarding.declined',
       'ats.offer.conditions_open',

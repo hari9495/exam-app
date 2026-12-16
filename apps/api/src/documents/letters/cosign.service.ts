@@ -9,6 +9,9 @@ import { appUrl, button, noticeEmail, text } from '../../email/account-emails';
 import { FilesService } from '../files.service';
 import { sha256 } from '../file-store';
 import { cosignCertificate } from './pdf';
+import { settingFor } from '../../people/probation';
+import { todayIst } from '../../org-structure/org-validation';
+import { addDays } from '../../lifecycle/journey-rules';
 
 /** An opened step whose link goes out by email after the commit (the raw token is never stored). */
 export type CosignLink = { org: string; to: string; name: string; role: string; title: string; token: string; reminder?: boolean };
@@ -37,8 +40,11 @@ export class LetterCosignService {
     const s = await tx.letterCosigner.findFirst({ where: { organizationId: org, letterIssueId: letterId, step, status: reminder ? 'open' : 'waiting' } });
     if (!s) return null;
     const token = randomBytes(32).toString('base64url');
-    await tx.letterCosigner.update({ where: { id: s.id }, data: { status: 'open', tokenHash: sha256(Buffer.from(token)), remindedAt: new Date() } }); // when the last link went out
-    const l = await tx.letterIssue.findFirstOrThrow({ where: { organizationId: org, id: letterId }, select: { title: true } });
+    const l = await tx.letterIssue.findFirstOrThrow({ where: { organizationId: org, id: letterId }, select: { title: true, legalEntityId: true } });
+    // Answer 3327: the step's own accept-by date, from when its first link goes out (a reminder keeps it).
+    const c = { organizationId: org, isSuperAdmin: false } as CompanyContext;
+    const by = reminder || (await settingFor(tx, c, 'letters.accept.reminders', { legalEntityId: l.legalEntityId })) !== 'on' ? undefined : new Date(`${addDays(todayIst(), Number(await settingFor(tx, c, 'letters.accept.within_days', { legalEntityId: l.legalEntityId })))}T00:00:00Z`);
+    await tx.letterCosigner.update({ where: { id: s.id }, data: { status: 'open', tokenHash: sha256(Buffer.from(token)), remindedAt: new Date(), ...(by ? { acceptBy: by, overdueToldAt: null } : {}) } }); // remindedAt: when the last link went out
     return { org, to: s.email, name: s.name, role: s.roleLabel, title: l.title, token, reminder };
   }
 
@@ -54,6 +60,13 @@ export class LetterCosignService {
       blocks: [text(`${name} asks you to read and sign "${link.title}" as ${link.role}. Open the link, read the letter, then sign with a one-time code sent to this email, or decline with a reason.${link.reminder ? ' Earlier links no longer work.' : ''}`), button('Read and sign', appUrl(`/yx/sign/${encodeURIComponent(link.org)}/${encodeURIComponent(link.token)}`))],
     });
     await this.email.send({ to: link.to, organizationId: link.org, subject: mail.subject, html: mail.html }).catch(() => undefined);
+  }
+
+  /** An extra signer who already signed hears that the letter was recalled (answer 3327). */
+  async sendRecalled(org: string, s: { to: string; name: string }, what: string) {
+    const company = await this.tenantPrisma.forTenant({ organizationId: org, isSuperAdmin: false }, (tx) => tx.organization.findUnique({ where: { id: org }, select: { name: true } }));
+    const mail = await noticeEmail({ to: s.to, company: company?.name ?? 'A company', subject: 'A letter you signed was recalled', heading: `Dear ${s.name}, a letter you signed was recalled`, blocks: [text(`${what}. Your signature no longer counts, and there is nothing more to do.`)] });
+    await this.email.send({ to: s.to, organizationId: org, subject: mail.subject, html: mail.html }).catch(() => undefined);
   }
 
   private async asPublic<T>(org: string, fn: (tx: Tx, c: CompanyContext) => Promise<T>): Promise<T> {
