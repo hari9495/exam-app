@@ -19,6 +19,7 @@ const typeKeyOf = (key: string) => {
 import { DocumentDecisionDto, DocumentFileQueryDto, DocumentRequestDto, DocumentShareDto, DocumentTypeDto, DocumentUploadDto } from './dto';
 import { DocumentsService } from './documents.service';
 import { DocumentSharesService } from './shares.service';
+import { LockerService } from './locker.service';
 
 // Person documents (lifecycle 6a, LIFE-1.03; P05 §4.2). Keys (P02 YX-SEC-01), checked again per person and data class:
 //   document.view        a person's documents in scope (Personal / Confidential / Special also need their class key)
@@ -33,6 +34,7 @@ export class DocumentsController {
   constructor(
     private readonly documents: DocumentsService,
     private readonly shares: DocumentSharesService,
+    private readonly locker: LockerService,
   ) {}
 
   private user(req: Request) {
@@ -79,6 +81,45 @@ export class DocumentsController {
   @Get('me')
   mine(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.documents.mine(ctx, this.user(req));
+  }
+
+  // Answer 3300 (10): my private locker (only me; the service refuses anyone acting for me).
+  @Get('me/locker')
+  myLocker(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.locker.mine(ctx, this.user(req));
+  }
+
+  @Post('me/locker')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  @UseInterceptors(UPLOAD)
+  addToLocker(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @UploadedFile() file: Express.Multer.File) {
+    return this.locker.add(ctx, this.user(req), file);
+  }
+
+  @Get('me/locker/:id/file')
+  async lockerFile(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    const out = await this.locker.file(ctx, this.user(req), id);
+    res.set({
+      'Content-Type': out.contentType,
+      'Content-Disposition': `attachment; filename="${out.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
+    return new StreamableFile(out.file);
+  }
+
+  @Post('me/locker/:id/remove')
+  @HttpCode(204)
+  async removeFromLocker(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.locker.remove(ctx, this.user(req), id);
+  }
+
+  // Answer 3300 (10): HR in scope sees only how many files a person keeps in their locker.
+  @Get('people/:personId/locker-count')
+  @RequirePermissions('document.view')
+  lockerCount(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('personId', ParseUUIDPipe) personId: string) {
+    return this.locker.count(ctx, this.user(req), personId);
   }
 
   @Get('shares')

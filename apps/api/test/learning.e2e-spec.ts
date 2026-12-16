@@ -632,4 +632,47 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect(done).toMatchObject({ completed: true, certificateId: expect.any(String) });
     expect(await certs()).toBe(before + 1);
   });
+  // Answer 3300 (11): course categories from the company's list, and learning plans (ordered courses with due days)
+  // assigned by a rule; the enrolments keep their plan and step; nobody else builds plans; another company sees none.
+  it('3300 (11): categories from the list; a plan of ordered courses assigned by a rule, each step due on its day', async () => {
+    expect((await api('arjunU', 'get', '/learning/categories').expect(200)).body.categories).toEqual(['Compliance', 'Technical', 'Leadership', 'Soft skills', 'Safety', 'Onboarding']);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'learning.categories', value: 'Safety,Plant skills' } }));
+    await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Wrong category', category: 'Leadership' }).expect(400);
+    const publish = async (title: string, category: string) => {
+      const id = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title, category }).expect(201)).body.id as string;
+      await api('ldA', 'post', `/learning/admin/courses/${id}/items`).send({ title: 'Read this', kind: 'link', minutes: 5, required: true, url: 'https://example.test/x' }).expect(201);
+      await api('ldA', 'post', `/learning/admin/courses/${id}/status`).send({ status: 'published', version: 1 }).expect(200);
+      return id;
+    };
+    const one = await publish('Plant walk', 'plant skills');
+    const two = await publish('Machine guarding', 'Safety');
+    const draft = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Draft only' }).expect(201)).body.id as string;
+    expect((await api('ldA', 'get', `/learning/admin/courses/${one}`).expect(200)).body.course.category).toBe('Plant skills');
+    // Plans: only L&D; ordered due days; no repeats; every course published to turn it on.
+    const plan = { name: `Plant starter ${runId}`, steps: [{ courseId: one, dueDays: 7 }, { courseId: two, dueDays: 21 }], active: true };
+    await api('arjunU', 'post', '/learning/plans').send(plan).expect(403);
+    await api('ldA', 'post', '/learning/plans').send({ ...plan, steps: [{ courseId: one, dueDays: 21 }, { courseId: two, dueDays: 7 }] }).expect(400);
+    await api('ldA', 'post', '/learning/plans').send({ ...plan, steps: [{ courseId: one, dueDays: 7 }, { courseId: one, dueDays: 9 }] }).expect(400);
+    await api('ldA', 'post', '/learning/plans').send({ ...plan, steps: [...plan.steps, { courseId: draft, dueDays: 30 }] }).expect(400);
+    await api('ldA', 'post', '/learning/plans').send({ ...plan, steps: [] }).expect(400);
+    const planId = (await api('ldA', 'post', '/learning/plans').send(plan).expect(201)).body.id as string;
+    await api('ldA', 'post', '/learning/plans').send(plan).expect(409);
+    expect((await api('adminB', 'get', '/learning/plans').expect(200)).body).toEqual([]);
+    await api('adminB', 'patch', `/learning/plans/${planId}`).send({ ...plan, version: 1 }).expect(404);
+    // A rule assigns the plan: course or plan, never both or neither.
+    const rule = { name: 'Plant starter for operators', legalEntityIds: [ids.leKF], locationIds: [ids.locKF], departmentIds: [], designation: 'operator', dueDays: 30, repeatMonths: 12, active: true };
+    await api('ldA', 'post', '/learning/rules').send({ ...rule, courseId: one, planId }).expect(400);
+    await api('ldA', 'post', '/learning/rules').send(rule).expect(400);
+    expect((await api('ldA', 'post', '/learning/rules/preview').send({ ...rule, planId }).expect(200)).body).toMatchObject({ matches: 2, toEnrol: 2 });
+    expect((await api('ldA', 'post', '/learning/rules').send({ ...rule, planId }).expect(201)).body.enrolled).toBe(4);
+    const rows = await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.findMany({ where: { organizationId: org.A.id, planId }, orderBy: { planStep: 'asc' } }));
+    expect(rows.map((r) => [r.planStep, r.dueOn!.toISOString().slice(0, 10)])).toEqual([[1, addDays(today, 7)], [1, addDays(today, 7)], [2, addDays(today, 21)], [2, addDays(today, 21)]]);
+    expect((await api('ldA', 'get', '/learning/rules').expect(200)).body.find((r: { planId: string | null }) => r.planId === planId)).toMatchObject({ course: `Plan: ${plan.name}`, courseId: null, repeatMonths: 0 });
+    const mine = (await api('arjunU', 'get', '/learning/me').expect(200)).body.enrolments.find((e: { course: { id: string } }) => e.course.id === two);
+    expect(mine.plan).toEqual({ name: plan.name, step: 2, steps: 2 });
+    // The daily check makes no second enrolment; another company's L&D sees none of it.
+    expect((await app.get(LearningAssignService).sweep()).enrolled).toBe(0);
+    expect(await tenantPrisma.forTenant(ctx('B'), (tx) => tx.learningEnrolment.count({ where: { planId } }))).toBe(0);
+    expect((await audits('learning.plan.created')).length).toBe(1);
+  });
 });

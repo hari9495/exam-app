@@ -10,6 +10,7 @@ import { asDate, isoDate, todayIst } from './org-validation';
 import { audit, CompanyContext, inCompany, Tx } from './org-structure.service';
 import { companyTerms, termProblem } from './terms';
 import { readerLocale } from './ui-locale';
+import { parseAllowedRoles } from '../copilot/copilot-settings';
 import { lockBonusRate } from '../payroll/bonus-rate-lock';
 import { PAYROLL_APPROVAL_KEYS, ScopeContext, ScopeType, SECOND_PERSON_KEY, SETTINGS, SettingDef, SettingRow, resolveSetting } from './settings-registry';
 
@@ -212,6 +213,12 @@ export class OrgSettingsService {
       if (dto.key === 'perf.calibration.guide_shares') {
         const g = parseGuideShares(dto.value);
         if ('problem' in g) throw new BadRequestException(g.problem);
+      }
+      if (dto.key === 'copilot.allowed_roles') {
+        const g = parseAllowedRoles(dto.value);
+        if ('problem' in g) throw new BadRequestException(g.problem);
+        const known = g.roles.length ? await this.tenantPrisma.forTenant(ctx, (tx) => tx.permissionProfile.count({ where: { organizationId: ctx.organizationId!, id: { in: g.roles }, archivedAt: null } })) : 0;
+        if (known !== g.roles.length) throw new BadRequestException('Who may use Ask YukthiX: one of the roles is not in your company.');
       }
       if (dto.key === 'exit.reasons' || dto.key === 'exit.clearance.items') {
         const g = (dto.key === 'exit.reasons' ? parseExitReasons : parseClearanceItems)(dto.value);

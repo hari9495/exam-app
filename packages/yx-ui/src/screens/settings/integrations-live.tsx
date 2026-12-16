@@ -124,8 +124,10 @@ export interface CopilotSettings {
   /** "api.anthropic.com · processes in US", or why it is off. */
   provider: string;
   canGuard: boolean;
+  /** Answer 3300 (12): the company's roles, for "who may use it". */
+  roles?: { id: string; name: string }[];
 }
-const COPILOT_GUARDED = ['copilot.enabled', 'copilot.india_only'];
+const COPILOT_GUARDED = ['copilot.enabled', 'copilot.india_only', 'copilot.instructions', 'copilot.allowed_roles'];
 
 export function aiPage(design: SettingsPageDef, s: IntegrationsState, copilot?: CopilotSettings): SettingsPageDef {
   const drawn = design.sections.find((x) => x.title === ASSISTANT_NAME)?.settings ?? [];
@@ -134,8 +136,10 @@ export function aiPage(design: SettingsPageDef, s: IntegrationsState, copilot?: 
         if (d.key === 'copilot.provider') return { ...d, value: copilot.provider, scope: 'Company' };
         const raw = copilot.values[d.key];
         const starter = raw === undefined;
-        const value = d.kind === 'toggle' ? (starter ? d.value : raw === 'on') : (raw ?? d.value);
-        return { ...d, value, starter, scope: 'Company', ...(COPILOT_GUARDED.includes(d.key) ? { sensitive: true, ...(copilot.canGuard ? {} : { locked: 'Changed by whoever manages access (Roles & access).' }) } : {}) };
+        const value = d.kind === 'toggle' ? (starter ? d.value : raw === 'on') : d.kind === 'multiselect' ? (raw ?? 'everyone').split(',').filter(Boolean) : (raw ?? d.value);
+        // Answer 3300 (12): everyone, managers, or the company's own roles.
+        const roles = d.key === 'copilot.allowed_roles' ? { options: ['everyone', 'managers', ...(copilot.roles ?? []).map((r) => r.id)], optionLabels: { everyone: 'Everyone', managers: 'Managers (people with reports)', ...Object.fromEntries((copilot.roles ?? []).map((r) => [r.id, r.name])) } } : {};
+        return { ...d, value, ...roles, starter, scope: 'Company', ...(COPILOT_GUARDED.includes(d.key) ? { sensitive: true, ...(copilot.canGuard ? {} : { locked: 'Changed by whoever manages access (Roles & access).' }) } : {}) };
       })
     : [];
   const own = s.aiKeyConfigured ? (s.aiProvider === 'openai-compatible' ? `Your own key: OpenAI-compatible at ${s.aiBaseUrl ?? '—'} (${s.aiModelFast ?? '—'}, ${s.aiModelStandard ?? '—'})` : 'Your own key: Anthropic') : 'YukthiX AI (counts against your AI credits)';
@@ -159,7 +163,7 @@ export function aiPage(design: SettingsPageDef, s: IntegrationsState, copilot?: 
 export function copilotChanges(values: Record<string, unknown>): { key: string; value: string }[] {
   return Object.entries(values)
     .filter(([k]) => k.startsWith('copilot.') && k !== 'copilot.provider')
-    .map(([key, v]) => ({ key, value: typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v ?? '') }));
+    .map(([key, v]) => ({ key, value: typeof v === 'boolean' ? (v ? 'on' : 'off') : Array.isArray(v) ? v.join(',') : String(v ?? '') }));
 }
 
 /** 7.7: the API key (shown once), the webhook (masked address, signing secret shown once), deliveries and API use. */

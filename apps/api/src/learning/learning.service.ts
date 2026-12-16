@@ -10,7 +10,7 @@ import { ScopeUser, Viewer, buildViewer, has, implicitSql, inScopeSql, tenantWid
 import { FilesService } from '../documents/files.service';
 import { registerVerifier, verifyCode, verifyLink } from '../documents/verify-code';
 import { ApprovalsEngine, type Notice } from '../workflow/approvals-engine.service';
-import { holdersOf } from '../time/time-core';
+import { companySetting, holdersOf } from '../time/time-core';
 import { ANY_ENTITY, LEARNING_KEYS, asDate, iso, ownEmployee } from './learning-core';
 import { settingFor } from '../people/probation';
 import { addMonths, durationText, progressPct, shownStatus } from './learning-rules';
@@ -50,6 +50,8 @@ type Course = Prisma.LearningCourseGetPayload<object>;
 
 export interface CourseInput {
   title: string;
+  /** Answer 3300 (11): one of the company's categories. */
+  category?: string | null;
   type?: 'self_paced' | 'classroom' | 'virtual';
   attendancePct?: number;
   poshAwareness?: boolean;
@@ -143,6 +145,7 @@ export class LearningService implements OnModuleInit {
       typeKey: c.type,
       attendancePct: c.attendancePct,
       poshAwareness: c.poshAwareness,
+      category: c.category,
       status: c.status,
       version: c.version,
     };
@@ -171,6 +174,8 @@ export class LearningService implements OnModuleInit {
     const rows = await tx.learningEnrolment.findMany({ where: { organizationId: c.organizationId, employeeId, status: { notIn: ['cancelled', 'declined'] } }, orderBy: [{ dueOn: 'asc' }, { createdAt: 'desc' }] });
     const courses = await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, id: { in: [...new Set(rows.map((r) => r.courseId))] } } });
     const req = await this.requiredCounts(tx, c, rows.map((r) => r.id), courses.map((x) => x.id));
+    // Answer 3300 (11): the plan an enrolment belongs to, and how many steps it has.
+    const plans = new Map((await tx.learningPlan.findMany({ where: { organizationId: c.organizationId, id: { in: [...new Set(rows.flatMap((r) => (r.planId ? [r.planId] : [])))] } }, select: { id: true, name: true, steps: true } })).map((p) => [p.id, p]));
     // Sessions: the next slot, and the place on the waitlist.
     const sessionIds = [...new Set(rows.flatMap((r) => (r.sessionId ? [r.sessionId] : [])))];
     const slots = sessionIds.length ? await tx.learningSessionSlot.findMany({ where: { organizationId: c.organizationId, sessionId: { in: sessionIds } }, orderBy: { startsAt: 'asc' } }) : [];
@@ -192,6 +197,7 @@ export class LearningService implements OnModuleInit {
         course: this.courseView(course, company),
         status: shownStatus({ status: r.status, dueOn: iso(r.dueOn) }, today),
         source: SOURCE_LABEL[r.source] ?? r.source,
+        plan: r.planId && plans.get(r.planId) ? { name: plans.get(r.planId)!.name, step: r.planStep ?? 1, steps: (plans.get(r.planId)!.steps as unknown[]).length } : null,
         due: iso(r.dueOn),
         progress: r.status === 'completed' ? 100 : progressPct(done, total),
         completedOn: iso(r.completedAt),
@@ -574,7 +580,7 @@ export class LearningService implements OnModuleInit {
         try {
           // A new course without its own share takes the company's (learning.attendance_share, 75 by default).
           const share = dto.attendancePct ?? (Number(await settingFor(tx, c, 'learning.attendance_share', ANY_ENTITY)) || 75);
-          const course = await tx.learningCourse.create({ data: { organizationId: c.organizationId, ...this.courseData(dto), attendancePct: share, createdBy: c.userId ?? null } });
+          const course = await tx.learningCourse.create({ data: { organizationId: c.organizationId, ...this.courseData(dto), category: await this.categoryOf(tx, c, dto.category), attendancePct: share, createdBy: c.userId ?? null } });
           await audit(tx, c, 'learning.course.created', 'learning_course', course.id, { title: course.title });
           return { id: course.id };
         } catch (e) {
@@ -590,7 +596,7 @@ export class LearningService implements OnModuleInit {
       this.checkCourse(dto);
       return this.run(ctx, async (tx, c) => {
         try {
-          const moved = await tx.learningCourse.updateMany({ where: { organizationId: c.organizationId, id: courseId, version: dto.version, status: { not: 'retired' } }, data: { ...this.courseData(dto), updatedAt: new Date(), version: { increment: 1 } } });
+          const moved = await tx.learningCourse.updateMany({ where: { organizationId: c.organizationId, id: courseId, version: dto.version, status: { not: 'retired' } }, data: { ...this.courseData(dto), category: await this.categoryOf(tx, c, dto.category), updatedAt: new Date(), version: { increment: 1 } } });
           if (!moved.count) throw new ConflictException('Someone else changed this course. Reload it.');
         } catch (e) {
           throw this.duplicate(e, dto.title);
@@ -599,6 +605,20 @@ export class LearningService implements OnModuleInit {
         return { ok: true };
       });
     });
+  }
+
+  /** Answer 3300 (11): the category as the company spells it, or 400 when it is not on the company's list. */
+  private async categoryOf(tx: Tx, c: CompanyContext, raw: string | null | undefined) {
+    if (!raw?.trim()) return null;
+    const list = (await companySetting(tx, c, 'learning.categories')).split(',').map((x) => x.trim()).filter(Boolean);
+    const hit = list.find((x) => x.toLowerCase() === raw.trim().toLowerCase());
+    if (!hit) throw new BadRequestException("Choose a category from your company's list (Settings › Learning).");
+    return hit;
+  }
+
+  /** The company's course categories, for the course form and the catalogue filter. */
+  categories(ctx: TenantContext) {
+    return this.run(ctx, async (tx, c) => ({ categories: (await companySetting(tx, c, 'learning.categories')).split(',').map((x) => x.trim()).filter(Boolean) }));
   }
 
   private checkCourse(dto: CourseInput) {

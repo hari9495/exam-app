@@ -18,7 +18,9 @@ import { ReminderKind, addDays, covers, reminderDue, ruleEnrols } from './learni
 
 export interface RuleInput {
   name: string;
-  courseId: string;
+  courseId?: string | null;
+  /** Answer 3300 (11): assign a plan instead of one course (its steps' own due days; once). */
+  planId?: string | null;
   legalEntityIds: string[];
   locationIds: string[];
   departmentIds: string[];
@@ -30,6 +32,18 @@ export interface RuleInput {
 }
 
 const SUPER = { organizationId: null, isSuperAdmin: true };
+
+/** Answer 3300 (11): a plan's steps, in order. */
+export interface PlanStep {
+  courseId: string;
+  dueDays: number;
+}
+export interface PlanInput {
+  name: string;
+  steps: PlanStep[];
+  active: boolean;
+}
+const stepsOf = (json: unknown) => json as PlanStep[];
 
 @Injectable()
 export class LearningAssignService {
@@ -55,12 +69,14 @@ export class LearningAssignService {
       const today = todayIst();
       const jobs = await jobsToday(tx, c, today);
       const courses = await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, id: { in: rules.map((r) => r.courseId) } }, select: { id: true, title: true } });
+      const plans = await tx.learningPlan.findMany({ where: { organizationId: c.organizationId, id: { in: rules.flatMap((r) => (r.planId ? [r.planId] : [])) } }, select: { id: true, name: true } });
       const names = await this.placeNames(tx, c);
       return rules.map((r) => ({
         id: r.id,
         name: r.name,
-        courseId: r.courseId,
-        course: courses.find((x) => x.id === r.courseId)?.title ?? '',
+        courseId: r.planId ? null : r.courseId,
+        planId: r.planId,
+        course: r.planId ? `Plan: ${plans.find((x) => x.id === r.planId)?.name ?? ''}` : (courses.find((x) => x.id === r.courseId)?.title ?? ''),
         legalEntityIds: r.legalEntityIds,
         locationIds: r.locationIds,
         departmentIds: r.departmentIds,
@@ -98,19 +114,21 @@ export class LearningAssignService {
   async preview(ctx: TenantContext, user: ScopeUser, dto: RuleInput) {
     await this.manager(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      await this.checkRule(tx, c, dto);
+      const steps = await this.checkRule(tx, c, dto);
       const today = todayIst();
       const jobs = (await jobsToday(tx, c, today)).filter((j) => covers({ ...dto, designation: dto.designation ?? null }, j));
-      const plan = await this.plan(tx, c, dto.courseId, dto, jobs, today);
-      return { matches: jobs.length, toEnrol: plan.length, people: jobs.slice(0, 50).map((j) => j.name) };
+      // A plan: whoever still needs any of its courses.
+      const who = new Set<string>();
+      for (const s of steps) for (const p of await this.plan(tx, c, s.courseId, { dueDays: s.dueDays, repeatMonths: dto.planId ? 0 : dto.repeatMonths }, jobs, today)) who.add(p.employeeId);
+      return { matches: jobs.length, toEnrol: who.size, people: jobs.slice(0, 50).map((j) => j.name) };
     });
   }
 
   async create(ctx: TenantContext, user: ScopeUser, dto: RuleInput) {
     await this.manager(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      await this.checkRule(tx, c, dto);
-      const rule = await tx.learningRule.create({ data: { organizationId: c.organizationId, ...this.data(dto), createdBy: c.userId ?? null } });
+      const steps = await this.checkRule(tx, c, dto);
+      const rule = await tx.learningRule.create({ data: { organizationId: c.organizationId, ...this.data(dto, steps), createdBy: c.userId ?? null } });
       await audit(tx, c, 'learning.rule.created', 'learning_rule', rule.id, { name: rule.name });
       const enrolled = rule.active ? await this.applyRule(tx, c, rule.id, todayIst()) : 0;
       return { id: rule.id, enrolled };
@@ -121,8 +139,8 @@ export class LearningAssignService {
     await this.manager(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       if (!(await tx.learningRule.count({ where: { organizationId: c.organizationId, id: ruleId } }))) throw new NotFoundException('No such rule.');
-      await this.checkRule(tx, c, dto);
-      const moved = await tx.learningRule.updateMany({ where: { organizationId: c.organizationId, id: ruleId, version: dto.version }, data: { ...this.data(dto), updatedAt: new Date(), version: { increment: 1 } } });
+      const steps = await this.checkRule(tx, c, dto);
+      const moved = await tx.learningRule.updateMany({ where: { organizationId: c.organizationId, id: ruleId, version: dto.version }, data: { ...this.data(dto, steps), updatedAt: new Date(), version: { increment: 1 } } });
       if (!moved.count) throw new ConflictException('Someone else changed this rule. Reload it.');
       await audit(tx, c, 'learning.rule.updated', 'learning_rule', ruleId, { name: dto.name, active: dto.active });
       // Changing a rule never takes away enrolments already made; it enrols whoever newly matches.
@@ -130,14 +148,26 @@ export class LearningAssignService {
     });
   }
 
-  private data(dto: RuleInput) {
-    return { name: dto.name.trim(), courseId: dto.courseId, legalEntityIds: [...new Set(dto.legalEntityIds)], locationIds: [...new Set(dto.locationIds)], departmentIds: [...new Set(dto.departmentIds)], designation: dto.designation?.trim() || null, groupIds: [...new Set(dto.groupIds ?? [])], dueDays: dto.dueDays, repeatMonths: dto.repeatMonths, active: dto.active };
+  private data(dto: RuleInput, steps: PlanStep[]) {
+    // A plan rule keeps the plan's first course (the column needs one) and runs once: renewals are per course.
+    return { name: dto.name.trim(), courseId: steps[0]!.courseId, planId: dto.planId ?? null, legalEntityIds: [...new Set(dto.legalEntityIds)], locationIds: [...new Set(dto.locationIds)], departmentIds: [...new Set(dto.departmentIds)], designation: dto.designation?.trim() || null, groupIds: [...new Set(dto.groupIds ?? [])], dueDays: dto.dueDays, repeatMonths: dto.repeatMonths, active: dto.active, ...(dto.planId ? { repeatMonths: 0, dueDays: steps.at(-1)!.dueDays } : {}) };
   }
 
-  private async checkRule(tx: Tx, c: CompanyContext, dto: RuleInput) {
-    const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: dto.courseId }, select: { status: true } });
-    if (!course) throw new BadRequestException('Choose a course of this company.');
-    if (dto.active && course.status !== 'published') throw new BadRequestException('Publish the course before an active rule assigns it.');
+  /** The courses the rule assigns: its one course, or its plan's steps in order. */
+  private async checkRule(tx: Tx, c: CompanyContext, dto: RuleInput): Promise<PlanStep[]> {
+    if (Boolean(dto.planId) === Boolean(dto.courseId)) throw new BadRequestException('Choose a course or a plan.');
+    let steps: PlanStep[];
+    if (dto.planId) {
+      const p = await tx.learningPlan.findFirst({ where: { organizationId: c.organizationId, id: dto.planId } });
+      if (!p) throw new BadRequestException('Choose a plan of this company.');
+      if (dto.active && !p.active) throw new BadRequestException('Turn the plan on before an active rule assigns it.');
+      steps = stepsOf(p.steps);
+    } else {
+      const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: dto.courseId! }, select: { status: true } });
+      if (!course) throw new BadRequestException('Choose a course of this company.');
+      if (dto.active && course.status !== 'published') throw new BadRequestException('Publish the course before an active rule assigns it.');
+      steps = [{ courseId: dto.courseId!, dueDays: dto.dueDays }];
+    }
     await ownGroupIds(tx, c.organizationId, dto.groupIds);
     const org = { organizationId: c.organizationId };
     const [e, l, d] = await Promise.all([
@@ -146,6 +176,7 @@ export class LearningAssignService {
       tx.department.count({ where: { ...org, id: { in: dto.departmentIds } } }),
     ]);
     if (e !== new Set(dto.legalEntityIds).size || l !== new Set(dto.locationIds).size || d !== new Set(dto.departmentIds).size) throw new BadRequestException('Choose entities, locations and departments of this company.');
+    return steps;
   }
 
   /** Who among `jobs` the rule enrols today, with the due date and whether it is a renewal. */
@@ -166,17 +197,88 @@ export class LearningAssignService {
   private async applyRule(tx: Tx, c: CompanyContext, ruleId: string, today: string): Promise<number> {
     const rule = await tx.learningRule.findFirst({ where: { organizationId: c.organizationId, id: ruleId, active: true } });
     if (!rule) return 0;
-    const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: rule.courseId, status: 'published' }, select: { id: true } });
-    if (!course) return 0;
+    // Answer 3300 (11): a plan rule enrols each step's course (each due its own days after today), in order.
+    const planRow = rule.planId ? await tx.learningPlan.findFirst({ where: { organizationId: c.organizationId, id: rule.planId, active: true } }) : null;
+    if (rule.planId && !planRow) return 0;
+    const steps = planRow ? stepsOf(planRow.steps) : [{ courseId: rule.courseId, dueDays: rule.dueDays }];
+    const live = new Set((await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, id: { in: steps.map((s) => s.courseId) }, status: 'published' }, select: { id: true } })).map((x) => x.id));
     const jobs = (await jobsToday(tx, c, today)).filter((j) => covers(rule, j));
-    const plan = await this.plan(tx, c, rule.courseId, rule, jobs, today);
-    if (!plan.length) return 0;
-    const made = await tx.learningEnrolment.createMany({
-      data: plan.map((p) => ({ organizationId: c.organizationId, employeeId: p.employeeId, courseId: rule.courseId, source: p.renewal ? 'renewal' : 'rule', ruleId: rule.id, assignedOn: asDate(today), dueOn: asDate(p.dueOn), status: 'enrolled' })),
-      skipDuplicates: true,
+    let count = 0;
+    for (const [i, s] of steps.entries()) {
+      if (!live.has(s.courseId)) continue;
+      const plan = await this.plan(tx, c, s.courseId, { dueDays: s.dueDays, repeatMonths: planRow ? 0 : rule.repeatMonths }, jobs, today);
+      if (!plan.length) continue;
+      const made = await tx.learningEnrolment.createMany({
+        data: plan.map((p) => ({ organizationId: c.organizationId, employeeId: p.employeeId, courseId: s.courseId, source: p.renewal ? 'renewal' : 'rule', ruleId: rule.id, assignedOn: asDate(today), dueOn: asDate(p.dueOn), status: 'enrolled', ...(planRow ? { planId: planRow.id, planStep: i + 1 } : {}) })),
+        skipDuplicates: true,
+      });
+      count += made.count;
+    }
+    if (count) await audit(tx, c, 'learning.rule.applied', 'learning_rule', rule.id, { enrolled: count, ...(planRow ? { planId: planRow.id } : {}) });
+    return count;
+  }
+
+  // ------------------------------------------------------------------ answer 3300 (11): learning plans
+
+  /** Every plan with its steps (course titles) and how many rules assign it. */
+  async plans(ctx: TenantContext, user: ScopeUser) {
+    await this.manager(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const rows = await tx.learningPlan.findMany({ where: { organizationId: c.organizationId }, orderBy: { name: 'asc' } });
+      const ids = [...new Set(rows.flatMap((p) => stepsOf(p.steps).map((s) => s.courseId)))];
+      const titles = new Map((await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, id: { in: ids } }, select: { id: true, title: true } })).map((x) => [x.id, x.title]));
+      const rules = await tx.learningRule.groupBy({ by: ['planId'], where: { organizationId: c.organizationId, planId: { in: rows.map((p) => p.id) } }, _count: { _all: true } });
+      return rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        active: p.active,
+        version: p.version,
+        steps: stepsOf(p.steps).map((s) => ({ ...s, course: titles.get(s.courseId) ?? '' })),
+        rules: rules.find((r) => r.planId === p.id)?._count._all ?? 0,
+      }));
     });
-    if (made.count) await audit(tx, c, 'learning.rule.applied', 'learning_rule', rule.id, { enrolled: made.count });
-    return made.count;
+  }
+
+  private async checkPlan(tx: Tx, c: CompanyContext, dto: PlanInput) {
+    const ids = dto.steps.map((s) => s.courseId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Each course appears once in a plan.');
+    // Ordered: a later step is never due before an earlier one.
+    if (dto.steps.some((s, i) => i > 0 && s.dueDays < dto.steps[i - 1]!.dueDays)) throw new BadRequestException('Each step is due on or after the step before it.');
+    const courses = await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, id: { in: ids } }, select: { id: true, status: true } });
+    if (courses.length !== ids.length) throw new BadRequestException('Choose courses of this company.');
+    if (dto.active && courses.some((x) => x.status !== 'published')) throw new BadRequestException('Publish every course in the plan before turning it on.');
+  }
+
+  async createPlan(ctx: TenantContext, user: ScopeUser, dto: PlanInput) {
+    await this.manager(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      await this.checkPlan(tx, c, dto);
+      try {
+        const p = await tx.learningPlan.create({ data: { organizationId: c.organizationId, name: dto.name.trim(), steps: dto.steps.map((s) => ({ courseId: s.courseId, dueDays: s.dueDays })), active: dto.active, createdBy: c.userId ?? null } });
+        await audit(tx, c, 'learning.plan.created', 'learning_plan', p.id, { name: p.name, steps: dto.steps.length });
+        return { id: p.id };
+      } catch (e) {
+        if ((e as { code?: string }).code === 'P2002') throw new ConflictException(`A plan called ${dto.name.trim()} already exists.`);
+        throw e;
+      }
+    });
+  }
+
+  /** Changing a plan never takes away enrolments it made; rules that assign it enrol newly added steps. */
+  async updatePlan(ctx: TenantContext, user: ScopeUser, planId: string, dto: PlanInput & { version: number }) {
+    await this.manager(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      if (!(await tx.learningPlan.count({ where: { organizationId: c.organizationId, id: planId } }))) throw new NotFoundException('No such plan.');
+      await this.checkPlan(tx, c, dto);
+      const moved = await tx.learningPlan.updateMany({ where: { organizationId: c.organizationId, id: planId, version: dto.version }, data: { name: dto.name.trim(), steps: dto.steps.map((s) => ({ courseId: s.courseId, dueDays: s.dueDays })), active: dto.active, updatedAt: new Date(), version: { increment: 1 } } });
+      if (!moved.count) throw new ConflictException('Someone else changed this plan. Reload it.');
+      // Keep each plan rule's first course in step with the plan.
+      await tx.learningRule.updateMany({ where: { organizationId: c.organizationId, planId }, data: { courseId: dto.steps[0]!.courseId, dueDays: dto.steps.at(-1)!.dueDays } });
+      await audit(tx, c, 'learning.plan.updated', 'learning_plan', planId, { name: dto.name.trim(), steps: dto.steps.length, active: dto.active });
+      let enrolled = 0;
+      if (dto.active) for (const r of await tx.learningRule.findMany({ where: { organizationId: c.organizationId, planId, active: true }, select: { id: true } })) enrolled += await this.applyRule(tx, c, r.id, todayIst());
+      return { id: planId, enrolled };
+    });
   }
 
   /** The daily check: every company's active rules, then the reminders. */

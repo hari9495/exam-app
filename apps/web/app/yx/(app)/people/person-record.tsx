@@ -98,6 +98,8 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
   const docs = useLife<PersonDocs>(
     self ? '/documents/me' : person.data && (perms.has('document.view') || perms.has('document.manage')) ? `/documents/people/${id(person.data.id)}` : teamView && profile.data?.personId ? `/documents/team/${id(profile.data.personId)}` : null,
   );
+  // Answer 3300 (10): HR sees how many files the person keeps in their private locker, never the files.
+  const locker = useLife<{ count: number }>(!self && person.data && perms.has('document.view') ? `/documents/people/${id(person.data.id)}/locker-count` : null);
   // PPL-50: a manager's requests to see their team's pay (their own, newest first) and the company's defaults.
   const payAsks = usePeople<{ days: number; scope: 'team' | 'person'; team: { id: string; name: string }[]; requests: PayAccessRow[] }>(teamView ? '/pay-access/mine' : null);
   // PPL-42: "Re-verification due" for the person, HR with document.manage, or the manager (the API decides).
@@ -289,6 +291,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
       ? {
           rows: docRows(docList, today),
           hidden: 0,
+          lockerCount: locker.data?.count ?? null,
           ...(docs.data.canManage && docs.data.askable.length ? { onRequest: () => setDocDialog({ kind: 'request' }) } : {}),
           // HR uploads on the person's behalf (the API checks document.manage in scope and scans the file).
           ...(docs.data.canManage && !self && docs.data.askable.length ? { onUpload: () => setUploading(true) } : {}),

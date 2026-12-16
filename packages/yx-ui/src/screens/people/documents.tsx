@@ -1760,6 +1760,90 @@ export interface LiveMyDocuments {
   onSignCode: (l: LiveLetter) => Promise<unknown>;
   onSign: (l: LiveLetter, input: { code: string; accept: boolean; disclosureAccepted: boolean }) => Promise<unknown>;
   verifyUrl: (code: string) => string;
+  /** Answer 3300 (10): my private locker (HR sees only how many files); absent: not offered. */
+  locker?: MyLocker;
+}
+
+export interface MyLocker {
+  enabled: boolean;
+  maxMb: number;
+  usedBytes: number;
+  items: { id: string; name: string; mime: string; size: number; addedAt: string; scanStatus: string }[];
+  onAdd: (file: File) => Promise<unknown>;
+  onDownload: (id: string, name: string) => Promise<unknown>;
+  onRemove: (id: string) => Promise<unknown>;
+}
+
+/** Answer 3300 (10): the private locker drawer: only the person sees the files; HR sees how many there are. */
+function LockerDrawer({ locker, open, onOpenChange }: { locker: MyLocker; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { toast } = useToast();
+  const [removing, setRemoving] = useState<MyLocker['items'][number] | null>(null);
+  const fail = (e: unknown) => toast({ tone: 'error', title: "That didn't work", description: e instanceof Error ? e.message : undefined });
+  const left = locker.maxMb * 1024 * 1024 - locker.usedBytes;
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} title="Private locker" subtitle={`${formatBytes(locker.usedBytes)} of ${locker.maxMb} MB used`}>
+      <div className="yx-ppl__stack">
+        <InlineAlert tone="info" title="Only you can open these files">
+          HR sees how many files you keep here, never the files or their names.
+        </InlineAlert>
+        {locker.enabled ? (
+          <FormField id="locker-add" label="Add a file" helper="PDF, JPG or PNG. Checked for viruses before you can open it.">
+            <FileUpload
+              id="locker-add"
+              upload={async (f) => {
+                if (f.size > left) throw new Error(`Your locker holds up to ${locker.maxMb} MB. Remove a file to make room.`);
+                await locker.onAdd(f);
+                toast({ tone: 'success', title: `${f.name} added to your locker` });
+              }}
+              accept={['.pdf', '.jpg', '.jpeg', '.png']}
+              maxSize={Math.min(20 * 1024 * 1024, locker.maxMb * 1024 * 1024)}
+              multiple={false}
+            />
+          </FormField>
+        ) : (
+          <InlineAlert tone="warning" title="The locker is closed for new files">
+            Your company turned it off. You can still download or remove what you kept.
+          </InlineAlert>
+        )}
+        {locker.items.length ? (
+          <ul className="yx-pay-cards" aria-label="Files in my locker">
+            {locker.items.map((i) => (
+              <li key={i.id}>
+                <div className="yx-pay-cards__row">
+                  <strong>{i.name}</strong>
+                  <span>
+                    {i.scanStatus === 'clean' && <IconButton icon={Download} label={`Download ${i.name}`} size="sm" variant="secondary" onClick={() => void locker.onDownload(i.id, i.name).catch(fail)} />}
+                    <Button size="sm" onClick={() => setRemoving(i)}>
+                      Remove
+                    </Button>
+                  </span>
+                </div>
+                <Text size="sm" tone="secondary" as="div">
+                  {formatBytes(i.size)} · added {formatDate(new Date(i.addedAt))}
+                  {i.scanStatus === 'pending' ? ' · being checked' : i.scanStatus === 'infected' ? ' · failed the virus check' : ''}
+                </Text>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState compact title="Nothing in your locker" description="Keep personal files here, such as certificates or receipts." />
+        )}
+      </div>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={`Remove ${removing?.name ?? 'this file'}?`}
+        consequence="The file is deleted for good. Nobody can get it back."
+        confirmLabel="Remove"
+        destructive
+        onConfirm={async () => {
+          await locker.onRemove(removing!.id);
+          toast({ tone: 'success', title: `${removing!.name} removed` });
+          setRemoving(null);
+        }}
+      />
+    </Drawer>
+  );
 }
 
 type LiveDoc = Doc & { src: MyDocSource };
@@ -1806,6 +1890,7 @@ function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {
   const [share, setShare] = useState<LiveDoc | null>(null);
   const [upload, setUpload] = useState<{ typeKey: string | null } | null>(null);
   const [accepting, setAccepting] = useState<LiveLetter | null>(null);
+  const [lockerOpen, setLockerOpen] = useState(false);
   const fail = (e: unknown) => toast({ tone: 'error', title: "That didn't work", description: e instanceof Error ? e.message : undefined });
   const expiring = live.uploads.filter((d) => d.expiresOn && d.status !== 'requested' && d.expiresOn <= soon).sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!));
   const first = expiring[0];
@@ -1825,6 +1910,7 @@ function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {
                 <span className="yx-button__label">Request a certificate</span>
               </a>
             </Button>
+            {live.locker && (live.locker.enabled || live.locker.items.length > 0) && <Button onClick={() => setLockerOpen(true)}>Private locker</Button>}
             {startUpload && (
               <Button variant="primary" icon={Upload} onClick={startUpload}>
                 Upload
@@ -1833,6 +1919,7 @@ function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {
           </>
         }
       />
+      {live.locker && <LockerDrawer locker={live.locker} open={lockerOpen} onOpenChange={setLockerOpen} />}
       {first && (
         <InlineAlert tone="warning" title={`${first.typeName} ${first.expiresOn! < today ? 'expired' : 'expires'} on ${formatDate(onDay(first.expiresOn!))}`}>
           {`Upload the renewed ${first.typeName} so it stays valid.${expiring.length > 1 ? ` ${expiring.length - 1} more ${expiring.length === 2 ? 'document expires' : 'documents expire'} soon.` : ''}`}

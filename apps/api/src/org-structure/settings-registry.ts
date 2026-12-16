@@ -184,6 +184,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'copilot.turns_per_hour': { label: 'Ask YukthiX: questions per person per hour', scopes: ['tenant'], dated: false, values: ['10', '20', '30', '45', '60'], default: '30' },
   'copilot.turns_per_day': { label: 'Ask YukthiX: questions per person per day', scopes: ['tenant'], dated: false, values: ['50', '100', '150', '200', '300'], default: '150' },
   'copilot.keep_days': { label: 'Ask YukthiX: keep conversations for (days after the last message)', scopes: ['tenant'], dated: false, values: ['7', '14', '30', '60', '90'], default: '30' },
+  // Answer 3300 (12): the company's own instructions (tone and house rules, never above the fixed rules) and who may use it.
+  'copilot.instructions': { label: 'Ask YukthiX: company instructions (tone and house rules)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 1000 }, default: '', guard: 'access.role.manage' },
+  'copilot.allowed_roles': { label: 'Ask YukthiX: who may use it (everyone, managers, or chosen roles)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 2000 }, default: 'everyone', guard: 'access.role.manage' },
   'copilot.india_only': { label: 'Ask YukthiX: only AI providers that process in India', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
   // Report builder part 1 (answer 3074): metrics show no number for a group of fewer people than this; never below 5.
   'analytics.min_group': { label: 'Reports: hide groups smaller than (people)', scopes: ['tenant'], dated: false, values: ['5', '6', '7', '8', '9', '10'], default: '5' },
@@ -241,6 +244,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'speakup.categories.ethics': { label: 'Speak-up: topics of a fraud or ethics concern (one a line)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Fraud or theft\nBribery or corruption\nConflict of interest\nMisuse of data\nOther' },
   // YX-ORG-16: employee codes unique per legal entity (default) or across the company.
   'employee_code.scope': { label: 'Employee codes are unique', scopes: ['tenant'], dated: false, values: ['legal_entity', 'tenant'], default: 'legal_entity' },
+  // Answer 3300 (2): a new code's running number width and, when on, the work location's code after the entity's prefix (E-BLR-0001); each location then runs its own series.
+  'employee_code.number_width': { label: 'New employee codes: running number digits', scopes: ['tenant', 'legal_entity'], dated: false, values: ['3', '4', '5', '6', '7'], default: '4' },
+  'employee_code.location_code': { label: 'New employee codes: add the work location code after the prefix', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // YX-ORG-15: whether a new structure master starts shared or entity-only.
   'org.master.default_ownership': { label: 'New masters are', scopes: ['tenant'], dated: false, values: ['shared', 'entity_only'], default: 'shared' },
   // Enterprise E1 (answer 2341): positions are off by default; the switch-on plan turns them on (answer 2642).
@@ -797,6 +803,10 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Answer 3299 (e): with the rule "office hours reach", a mixed day is office when its office hours reach this many.
   'attendance.day_place_office_hours': { label: 'With "office hours reach", a mixed day is office from (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['2', '3', '4', '5', '6'], default: '4' },
   // Answer 3299 (f): late-night hours tracked separately for pay, per location (off: not tracked).
+  // Answer 3300 (3): a night shift counts for the shift allowance only after this many hours worked that day (off: any present day).
+  'attendance.shift_allowance.min_hours': { label: 'Shift allowance: counted only after this many hours worked on the shift', scopes: ['tenant', 'legal_entity', 'location', 'department'], dated: false, values: ['off', '4', '5', '6', '7', '8'], labels: { off: 'Any day worked' }, default: 'off' },
+  // Answer 3300 (4): on the day's first check-in, the shift starting nearest it (within the window) becomes that day's shift; a published roster day is never changed.
+  'attendance.auto_shift': { label: 'Shift picked from the check-in time (that day only)', scopes: ['tenant', 'legal_entity', 'location', 'department'], dated: false, values: ['off', '30', '60', '90', '120'], labels: { off: 'Off', '30': 'Within 30 minutes of a shift start', '60': 'Within 1 hour of a shift start', '90': 'Within 1.5 hours of a shift start', '120': 'Within 2 hours of a shift start' }, default: 'off' },
   'attendance.night_hours': { label: 'Late-night hours tracked for pay', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '21-06', '22-06', '22-05', '23-06'], labels: { off: 'Not tracked', '21-06': '9 pm to 6 am', '22-06': '10 pm to 6 am', '22-05': '10 pm to 5 am', '23-06': '11 pm to 6 am' }, default: 'off' },
   'attendance.wfh_same_day': { label: 'Clock in as work from home on the day (sent for approval)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Extra · My attendance today, ShiftNotStarted: check-in opens this long before the shift starts (any: no limit).
@@ -871,6 +881,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'timesheet.reminder.cutoff_day': { label: 'Timesheet: the week is due on (a reminder goes the day before; off: none)', scopes: ['tenant'], dated: false, values: ['off', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], default: 'fri' },
   'timesheet.reminder.time': { label: 'Timesheet: the reminder before the cut-off goes at', scopes: ['tenant'], dated: false, values: ['08:00', '09:00', '10:00', '11:00', '12:00'], default: '10:00' },
   // Answer 3301 (3): at the cut-off (the due day, at the reminder time) a week still in draft with hours is sent for approval.
+  // Answer 3300 (6): hours on a holiday or a full day of leave: the approver is told (warn), the week is refused (block) or nothing is said (allow).
+  'timesheet.off_day_hours': { label: 'Timesheet: hours on a holiday or a full day of leave', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['warn', 'block', 'allow'], default: 'warn', labels: { warn: 'Allow, and tell the approver', block: 'Refuse the week', allow: 'Allow' } },
+  // Answer 3300 (5): a week's hours under the minimum or over the maximum: off (default), told to the approver, or refused; per location.
+  'timesheet.week_hours.check': { label: 'Timesheet: a week under the minimum or over the maximum hours', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'warn', 'block'], default: 'off', labels: { off: 'Not checked', warn: 'Allow, and tell the approver', block: 'Refuse the week' } },
+  'timesheet.week_hours.min': { label: 'Timesheet: minimum hours a week (a fifth less for each weekday on holiday or leave)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['none', '20', '25', '30', '35', '37.5', '40', '45'], default: 'none', labels: { none: 'No minimum' } },
+  'timesheet.week_hours.max': { label: 'Timesheet: maximum hours a week', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['none', '40', '45', '48', '50', '55', '60', '70'], default: 'none', labels: { none: 'No maximum' } },
   'timesheet.auto_submit': { label: 'Timesheet: send a draft week with hours automatically at the cut-off', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   'timesheet.tool_suggestions': { label: 'People may connect calendars and work tools for timesheet suggestions', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // Founder decision 9 Oct 2026: where the Factories Act / OSH Code covers the place (a factory), approved overtime of the
@@ -898,6 +914,21 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Founder answer 2 (2 Nov 2026): approving PAY-25 "Request access" gives read-only payroll reports for this many days.
   'payroll.reports_access.days': { label: 'Payroll reports access given on request lasts (days)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '30', '60', '90', '180', '365'], default: '90' },
   'payroll.protected_net_percent': { label: 'Recoveries leave at least this share of gross pay (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['0', '10', '20', '25', '30', '40', '50'], default: '0' },
+  // Answer 3300 (7): people may be paid in another currency (pay is always worked out in rupees; the payslip adds the net in that currency).
+  // Answer 3300 (1) / 3247: Pause, a status with a company reason; what pay, leave credits and sign-in do during it.
+  'people.pause.enabled': { label: 'HR can pause an employee (sabbatical, suspension and similar)', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off', labels: { off: 'Off', on: 'On' } },
+  'people.pause.reasons': { label: 'Reasons for a pause (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Sabbatical,Long absence,Suspension,Career break' },
+  'people.pause.pay': { label: 'Days on pause are', scopes: ['tenant'], dated: false, values: ['unpaid', 'paid'], default: 'unpaid', labels: { unpaid: 'Unpaid', paid: 'Paid as usual' } },
+  'people.pause.accrues': { label: 'Leave is earned during a pause', scopes: ['tenant'], dated: false, values: ['no', 'yes'], default: 'no', labels: { no: 'No', yes: 'Yes' } },
+  'people.pause.access': { label: 'Sign-in during a pause', scopes: ['tenant'], dated: false, values: ['keep', 'pause'], default: 'keep', labels: { keep: 'Keeps working', pause: 'Stopped until the day back' } },
+  // Answer 3300 (11): the company's course categories (a comma list HR edits).
+  'learning.categories': { label: 'Course categories (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Compliance,Technical,Leadership,Soft skills,Safety,Onboarding' },
+  // Answer 3300 (10): a private locker for each person's own files (HR sees only the count), and its size cap.
+  'documents.locker.enabled': { label: 'Private locker for personal files', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off', labels: { off: 'Off', on: 'On' } },
+  'documents.locker.max_mb': { label: 'Private locker: space for each person (MB)', scopes: ['tenant'], dated: false, values: ['10', '25', '50', '100'], default: '25' },
+  'payroll.pay_currency.enabled': { label: 'Pay some people in another currency', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3300 (8): the kinds of pay change HR picks from (a comma list; HR edits it).
+  'payroll.revision.reasons': { label: 'Kinds of pay change (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Annual hike,Promotion,Mid-year revision,Adjustment,Correction' },
   'payroll.net_rounding': { label: 'Round net pay', scopes: ['tenant', 'legal_entity'], dated: false, values: ['none', 'rupee'], default: 'rupee' },
   // Founder decisions 5g-D4 / 5g-D5 (M03 §19.9): the daily rate leave encashment is paid at, and whether an unserved
   // resignation notice is recovered in the F&F (HR can still waive it for one person, with a reason).

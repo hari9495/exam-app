@@ -2043,6 +2043,12 @@ function LivePayslipViewer({ live }: { live: LivePayslips }) {
               status={<Badge tone={slip.paymentStatus === 'paid' ? 'success' : held || slip.paymentStatus === 'failed' || slip.paymentStatus === 'returned' ? 'warning' : 'neutral'}>{held ? t('onHold') : PAYMENT_TEXT[slip.paymentStatus] ?? slip.paymentStatus}</Badge>}
               change={prev && netChange != null ? (netChange === 0n ? `Same as ${monthName(prev.month)}` : `${rupees(fromPaise(netChange < 0n ? -netChange : netChange))} ${netChange < 0n ? 'less' : 'more'} than ${monthName(prev.month)}`) : undefined}
             />
+            {/* Answer 3300 (7): paid in another currency: what reaches the bank, at which rate; the rupee figures stand. */}
+            {d?.paidIn && (
+              <InlineAlert tone="info" title={t('paidInTitle', { currency: d.paidIn.currency, amount: Number(d.paidIn.net).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}>
+                {t('paidInText', { currency: d.paidIn.currency, rate: Number(d.paidIn.rupeesPerUnit).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 }), date: dateText(d.paidIn.rateDate) })}
+              </InlineAlert>
+            )}
             {slip && (live.queries ?? []).some((q) => q.mine && q.payslipId === slip.id) && (
               <section className="yx-pay-panel" aria-label={t('queries')}>
                 <SectionTitle>{t('queries')}</SectionTitle>

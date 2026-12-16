@@ -159,3 +159,51 @@ describe('the submit-opens line is shown once', () => {
     expect(screen.getByText(/^Opens Thu 1 Oct/)).toBeInTheDocument();
   });
 });
+
+// Answer 3300 (6): hours on a holiday or a full day of leave: warn (default), block or allow, as the company chose.
+describe('hours on a holiday or a day of leave (3300 (6))', () => {
+  const offWeek = (rule: 'warn' | 'block' | 'allow'): MyTimesheet => ({ ...MY_TIMESHEET, offDayHours: rule, days: MY_TIMESHEET.days.map((x, k) => (k === 0 ? { ...x, holiday: 'Pongal' } : x)) });
+  it('warn: the week shows the days and still goes', async () => {
+    const live = sheet(offWeek('warn'));
+    show(live);
+    expect(screen.getByText('Hours on a holiday or a day of leave')).toBeInTheDocument();
+    expect(screen.getByText(/\(Pongal\): you can send the week/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Submit week' }));
+    await waitFor(() => expect(live.onSubmit).toHaveBeenCalled());
+  });
+  it('block: the week is not sent and says which days to move', async () => {
+    const live = sheet(offWeek('block'));
+    show(live);
+    await ue.click(screen.getByRole('button', { name: 'Submit week' }));
+    expect(await screen.findByText(/does not take hours on a holiday or a day of leave: move the hours on .*\(Pongal\)/)).toBeInTheDocument();
+    expect(live.onSubmit).not.toHaveBeenCalled();
+  });
+  it('allow, or no hours on the holiday: nothing is said', () => {
+    show(sheet(offWeek('allow')));
+    expect(screen.queryByText('Hours on a holiday or a day of leave')).toBeNull();
+  });
+});
+
+// Answer 3300 (5): a week under the minimum or over the maximum hours: off (default), warn or block.
+describe('weekly minimum and maximum hours (3300 (5))', () => {
+  const total = MY_TIMESHEET.lines.reduce((s, l) => s + l.minutes.reduce((a, b) => a + b, 0), 0) / 60;
+  const limits = (check: 'off' | 'warn' | 'block', min: number | null, max: number | null): MyTimesheet => ({ ...MY_TIMESHEET, weekHours: { check, min, max } });
+  it('warn: under the minimum is shown and the week still goes', async () => {
+    const live = sheet(limits('warn', total + 10, null));
+    show(live);
+    expect(screen.getByText(`The week has ${total} h, under the ${total + 10} h minimum`)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Submit week' }));
+    await waitFor(() => expect(live.onSubmit).toHaveBeenCalled());
+  });
+  it('block: over the maximum is refused before sending', async () => {
+    const live = sheet(limits('block', null, total - 1));
+    show(live);
+    await ue.click(screen.getByRole('button', { name: 'Submit week' }));
+    expect(await screen.findByText(new RegExp(`over the ${total - 1} h maximum: change the hours before sending`))).toBeInTheDocument();
+    expect(live.onSubmit).not.toHaveBeenCalled();
+  });
+  it('off, or inside the limits: nothing is said', () => {
+    show(sheet(limits('warn', 1, 100)));
+    expect(screen.queryByText(/The week has/)).toBeNull();
+  });
+});

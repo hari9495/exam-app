@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { LeaveHomeScreen, type ApplyForForm, type HrLeaveHome, type LeaveBalanceRow, type LeavePlan, type LeaveReport, type LongAbsenceCheck, type LongAbsenceRow } from '@yukthix/ui/time';
+import { LeaveHomeScreen, type ApplyForForm, type HrLeaveHome, type LeaveBalanceRow, type LeavePlan, type LeaveReport, type LongAbsenceCheck, type LongAbsenceRow, type PauseSetup } from '@yukthix/ui/time';
 import { timeState, useTime, useTimeRead, useTimeWrite } from '../../../../../lib/yx-time';
 import { useYxPermissions } from '../../../../../lib/yx-org';
 
@@ -20,6 +20,8 @@ export default function YxHrLeaveHomePage() {
   const read = useTimeRead();
   // The buttons show only to people who may use them (leave.balance.adjust); the API checks each person anyway.
   const adjust = useYxPermissions().has('leave.balance.adjust');
+  // Answer 3300 (1): the company's pause reasons and effects for Record long absence.
+  const pause = useTime<PauseSetup>(adjust ? '/hr/long-absences/pause-setup' : null);
   const findPeople = async (q: string) => ((await read<LeaveReport>(`/hr/leave-report?report=balances&pageSize=10${q ? `&q=${id(q)}` : ''}`)).rows ?? []).map((r) => ({ id: r.employeeId, label: r.name, detail: [r.code, r.location].filter(Boolean).join(' · ') || null }));
   return (
     <LeaveHomeScreen
@@ -37,7 +39,8 @@ export default function YxHrLeaveHomePage() {
         record: adjust ? {
           onFindPeople: findPeople,
           onCheck: (q) => read<LongAbsenceCheck>(`/hr/long-absences/check?employeeId=${id(q.employeeId)}&from=${id(q.from)}&to=${id(q.to)}`),
-          onRecord: (input) => write('/hr/long-absences', 'POST', input, true, 'Long absence recorded'),
+          onRecord: (input) => write('/hr/long-absences', 'POST', input, true, input.kind === 'pause' ? 'Pause recorded' : 'Long absence recorded'),
+          pause: pause.data ?? null,
         } : undefined,
         adjust: adjust ? {
           onFindPeople: findPeople,

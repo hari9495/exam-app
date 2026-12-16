@@ -93,6 +93,8 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
   const settings = useApi<{ overrides: { key: string; scopeType: string; value: unknown }[] }>(accessToken, '/org/settings', id === '7.6');
   const copilotState = useApi<{ on: boolean; reason: string | null; provider: { host: string; region: string } | null }>(accessToken, '/copilot', id === '7.6');
   const perms = useYxPermissions();
+  // Answer 3300 (12): the company's roles for "who may use it" (listed to whoever manages users).
+  const roles = useApi<{ id: string; name: string; archivedAt?: string | null }[]>(accessToken, '/organizations/permission-profiles', id === '7.6' && perms.has('org:manage_users'));
   const keys = useApi<{ keys: LiveDevelopers['keys']; legacy: LiveDevelopers['legacy']; scopes: string[]; labels?: Record<string, string>; days: number[] }>(accessToken, '/organizations/integrations/api-keys', id === '7.7');
   // PLT-14: the connected app opened in Integrations, and its delivery log.
   const [appId, setAppId] = useState<string | null>(null);
@@ -110,11 +112,11 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
       const values = Object.fromEntries((settings.data?.overrides ?? []).filter((o) => o.scopeType === 'tenant' && o.key.startsWith('copilot.')).map((o) => [o.key, String(o.value)]));
       const c = copilotState.data;
       const provider = !c ? '—' : c.on && c.provider ? `${c.provider.host} · processes in ${c.provider.region}` : (c.reason ?? 'Off');
-      return aiPage(design, state.data!, settings.data ? { values, provider, canGuard: perms.has('access.role.manage') } : undefined);
+      return aiPage(design, state.data!, settings.data ? { values, provider, canGuard: perms.has('access.role.manage'), roles: (roles.data ?? []).filter((r) => !r.archivedAt).map((r) => ({ id: r.id, name: r.name })) } : undefined);
     }
     if (id === '7.7') return developersPage(design, state.data!, deliveries.data!, usage.data ?? null);
     return calendarPage(design, calendar.data!);
-  }, [id, ready, settings.data, copilotState.data, perms, apps.data, state.data, sms.data, smsProviders.data, wa.data, waProviders.data, deliveries.data, usage.data, calendar.data]);
+  }, [id, ready, settings.data, copilotState.data, roles.data, perms, apps.data, state.data, sms.data, smsProviders.data, wa.data, waProviders.data, deliveries.data, usage.data, calendar.data]);
   const call = async (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => {
     const out = await apiFetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, accessToken ?? undefined);
     await queryClient.invalidateQueries({ queryKey: ['yx', 'integrations'] });

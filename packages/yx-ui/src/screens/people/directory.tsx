@@ -36,7 +36,7 @@ const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 const FIELDS: FilterFieldDef[] = [
   { key: 'department', label: 'Department', type: 'multi', options: opt(['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality', 'Staffing']) },
   { key: 'location', label: 'Location', type: 'multi', options: opt(['Bengaluru head office', 'Chennai office', 'Hosur plant', 'Client site']) },
-  { key: 'status', label: 'Status', type: 'multi', options: opt(['Active', 'Probation', 'On leave', 'Notice period', 'Deployed', 'Deployment ending', 'Active contract', 'On assignment']) },
+  { key: 'status', label: 'Status', type: 'multi', options: opt(['Active', 'Probation', 'On leave', 'Paused', 'Notice period', 'Deployed', 'Deployment ending', 'Active contract', 'On assignment']) },
   { key: 'joined', label: 'Joined', type: 'date' },
   { key: 'manager', label: 'Manager', type: 'text' },
 ];
@@ -85,7 +85,7 @@ function directoryColumns(persona: Persona, filter: WorkforceFilter): TableColum
   const viaHeader = filter === 'Contract worker' ? 'Contractor' : filter === 'Placement' ? 'Client' : filter === 'Consultant' ? 'Firm' : 'Contractor, firm or client';
   return [
     base[0],
-    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (['Probation', 'Notice period', 'Deployment ending'].includes(String(v)) ? 'warning' : v === 'On leave' ? 'neutral' : 'success'), groupable: true, width: 150 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (['Probation', 'Notice period', 'Deployment ending', 'Paused'].includes(String(v)) ? 'warning' : v === 'On leave' ? 'neutral' : 'success'), groupable: true, width: 150 },
     { key: 'code', header: 'ID', type: 'id', value: (r) => r.code, width: 110, optional: true },
     ...(filter === 'All persons' ? [{ key: 'kind', header: 'Type', value: (r: WorkforceRow) => r.kind, groupable: true, width: 150 } as TableColumn<WorkforceRow>] : []),
     ...(filter !== 'Employee' ? [{ key: 'via', header: viaHeader, value: (r: WorkforceRow) => r.via ?? '', groupable: true, width: 220 } as TableColumn<WorkforceRow>] : []),

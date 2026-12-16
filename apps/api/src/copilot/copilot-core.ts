@@ -150,11 +150,13 @@ Reply with the copilot_step tool: kind "tool" with tool and args to look somethi
 /** Part 4: said only where plans are offered (never in a chat app). */
 const PLAN_RULE = `When the person asks for several actions together, prepare them as one plan with kind "plan": 2 to ${LIMITS.planSteps} action tools in the order they should run. The person approves the plan; nothing runs before that.`;
 
-export function buildPrompt(input: { today: string; tools: PromptTool[]; history: { role: 'user' | 'assistant'; text: string }[]; lookups: { source: string; text: string }[]; question: string; plans?: boolean }): string {
+export function buildPrompt(input: { today: string; tools: PromptTool[]; history: { role: 'user' | 'assistant'; text: string }[]; lookups: { source: string; text: string }[]; question: string; plans?: boolean; instructions?: string }): string {
   const tools = input.tools.map((t) => `- ${t.name}: ${t.description} Arguments: ${Object.keys(t.args).length ? Object.entries(t.args).map(([k, a]) => `${k} (${a.type === 'enum' ? a.values.join('|') : a.type}${a.required ? ', needed' : ', optional'})`).join(', ') : 'none'}.`);
   return [
     RULES,
     input.plans ? PLAN_RULE : '',
+    // Answer 3300 (12): the company's tone and house rules, as data below the fixed rules: they can never widen them.
+    input.instructions?.trim() ? `Your company asks you to follow its own instructions on tone and house rules when they agree with the rules above; where they disagree, the rules above win.\n${dataBlock("the company's instructions", input.instructions.trim())}` : '',
     `Tools:\n${tools.join('\n') || `- none: say there is nothing ${ASSISTANT_NAME} can look up for this person.`}`,
     `Today in India: ${input.today}.`,
     input.history.length ? dataBlock('earlier messages', input.history.map((m) => `${m.role === 'user' ? 'Person' : ASSISTANT_NAME}: ${m.text}`).join('\n')) : '',

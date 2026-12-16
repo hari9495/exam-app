@@ -346,6 +346,13 @@ export class CompensationChangeDto extends CompensationInputDto {
   @MaxLength(1000)
   reason!: string;
 
+  /** Answer 3300 (8): the kind of change, one of the company's list (payroll.revision.reasons). */
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(60)
+  revisionReason?: string;
+
   /** YX-HIS-12: required for a date before the company's retro limit. */
   @IsOptional()
   @trim()
@@ -353,6 +360,18 @@ export class CompensationChangeDto extends CompensationInputDto {
   @MinLength(10)
   @MaxLength(1000)
   overrideReason?: string;
+}
+
+/** Answer 3300 (7): the currency a person's net pay is paid in. */
+export class PayCurrencyDto {
+  @Matches(/^[A-Z]{3}$/, { message: 'currency is a three-letter code such as INR or USD' })
+  currency!: string;
+
+  @trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(300)
+  reason!: string;
 }
 
 export class LetterDto {

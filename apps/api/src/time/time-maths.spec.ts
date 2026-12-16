@@ -1,4 +1,4 @@
-import { accrualsDue, applyFloors, breakMinutes, checkInVerdict, netWorked, sessionMs, countLeaveDays, fencesOf, geoPointsOf, evaluateDay, instantAt, ipInRanges, isWeeklyOff, leaveYearOf, minutesInto, roundTo, workOnFor, yearEndSplit, type CountRules, type DayInput, type HolidayOn } from './time-maths';
+import { accrualsDue, nearestShift, applyFloors, breakMinutes, checkInVerdict, netWorked, sessionMs, countLeaveDays, fencesOf, geoPointsOf, evaluateDay, instantAt, ipInRanges, isWeeklyOff, leaveYearOf, minutesInto, roundTo, workOnFor, yearEndSplit, type CountRules, type DayInput, type HolidayOn } from './time-maths';
 
 const SUN = [{ weekday: 7 }];
 const SAT_SUN = [{ weekday: 6 }, { weekday: 7 }];
@@ -368,5 +368,22 @@ describe('leave answers 3253 / 3255 / 3256', () => {
     // A quarter: joined 20 May after the 15th, so June only of Apr-Jun counts.
     const q = accrualsDue({ ...line, frequency: 'quarterly' }, { ...base, joinedOn: '2026-05-20', joinerCutoffDay: 15 });
     expect([q[0].periodKey, q[0].days]).toEqual(['accrual:2026-04', 1]);
+  });
+});
+
+describe('the shift picked from a check-in time (answer 3300 (4))', () => {
+  const S = [
+    { id: 'morning', start: 360 },
+    { id: 'general', start: 570 },
+    { id: 'night', start: 1320 },
+  ];
+  it('the nearest start within the window, around midnight too; none near: null', () => {
+    expect(nearestShift(540, S, 60)).toBe('general');
+    expect(nearestShift(345, S, 60)).toBe('morning');
+    expect(nearestShift(1435, S, 120)).toBe('night'); // 23:55 is 115 minutes after 22:00
+    expect(nearestShift(5, S, 120)).toBeNull(); // 00:05 is 125 minutes from 22:00 and 355 from 06:00
+    expect(nearestShift(780, S, 60)).toBeNull();
+    expect(nearestShift(465, S, 120)).toBe('morning'); // 07:45: 105 to both, the earlier wins
+    expect(nearestShift(540, [], 60)).toBeNull();
   });
 });

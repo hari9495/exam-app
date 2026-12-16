@@ -90,6 +90,31 @@ describe('PPL-30 documents and letters, live', () => {
     expect(await screen.findByText(/Sharing stopped/)).toBeInTheDocument();
   });
 
+  it('3300 (10): the private locker: add, download and remove my files; past the cap nothing is sent; off with nothing kept, not offered', async () => {
+    const locker = { enabled: true, maxMb: 10, usedBytes: 9.5 * 1024 * 1024, items: [{ id: 'k1', name: 'degree.pdf', mime: 'application/pdf', size: 9.5 * 1024 * 1024, addedAt: '2026-11-02T05:00:00Z', scanStatus: 'clean' }], onAdd: vi.fn(async () => ({})), onDownload: vi.fn(async () => ({})), onRemove: vi.fn(async () => ({})) };
+    page({ locker });
+    await ue.click(screen.getByRole('button', { name: 'Private locker' }));
+    const d = screen.getByRole('dialog', { name: /Private locker/ });
+    expect(within(d).getByText(/HR sees how many files you keep here/)).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'Download degree.pdf' }));
+    expect(locker.onDownload).toHaveBeenCalledWith('k1', 'degree.pdf');
+    // Negative: a 1 MB file does not fit the 0.5 MB left; nothing is sent.
+    await ue.upload(d.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array(1024 * 1024)], 'big.pdf', { type: 'application/pdf' }));
+    expect(await within(d).findByText(/holds up to 10 MB/)).toBeInTheDocument();
+    expect(locker.onAdd).not.toHaveBeenCalled();
+    await ue.upload(d.querySelector('input[type="file"]') as HTMLInputElement, new File(['%PDF-1.7'], 'receipt.pdf', { type: 'application/pdf' }));
+    await waitFor(() => expect(locker.onAdd).toHaveBeenCalled());
+    await ue.click(within(d).getByRole('button', { name: 'Remove' }));
+    const confirm = await screen.findByRole('dialog', { name: /Remove degree.pdf/ });
+    await ue.click(within(confirm).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(locker.onRemove).toHaveBeenCalledWith('k1'));
+  });
+
+  it('3300 (10): the locker turned off with nothing kept is not offered', () => {
+    page({ locker: { enabled: false, maxMb: 25, usedBytes: 0, items: [], onAdd: vi.fn(), onDownload: vi.fn(), onRemove: vi.fn() } });
+    expect(screen.queryByRole('button', { name: 'Private locker' })).toBeNull();
+  });
+
   it('accepts a letter with the one-time code', async () => {
     const live = page();
     await menuFor('Promotion letter KF/HR/2026/0418');

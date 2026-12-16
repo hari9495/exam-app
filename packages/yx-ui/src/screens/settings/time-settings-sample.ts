@@ -314,6 +314,14 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "timesheet.off_day_hours": { "label": "Timesheet: hours on a holiday or a full day of leave", "values": ["warn", "block", "allow"], "default": "warn", "labels": { "warn": "Allow, and tell the approver", "block": "Refuse the week", "allow": "Allow" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "timesheet.week_hours.check": { "label": "Timesheet: a week under the minimum or over the maximum hours", "values": ["off", "warn", "block"], "default": "off", "labels": { "off": "Not checked", "warn": "Allow, and tell the approver", "block": "Refuse the week" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "timesheet.week_hours.min": { "label": "Timesheet: minimum hours a week (a fifth less for each weekday on holiday or leave)", "values": ["none", "20", "25", "30", "35", "37.5", "40", "45"], "default": "none", "labels": { "none": "No minimum" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "timesheet.week_hours.max": { "label": "Timesheet: maximum hours a week", "values": ["none", "40", "45", "48", "50", "55", "60", "70"], "default": "none", "labels": { "none": "No maximum" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "attendance.shift_allowance.min_hours": { "label": "Shift allowance: counted only after this many hours worked on the shift", "values": ["off", "4", "5", "6", "7", "8"], "default": "off", "labels": { "off": "Any day worked" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
+  "attendance.auto_shift": { "label": "Shift picked from the check-in time (that day only)", "values": ["off", "30", "60", "90", "120"], "default": "off", "labels": { "off": "Off", "30": "Within 30 minutes of a shift start", "60": "Within 1 hour of a shift start", "90": "Within 1.5 hours of a shift start", "120": "Within 2 hours of a shift start" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
+  "employee_code.number_width": { "label": "New employee codes: running number digits", "values": ["3", "4", "5", "6", "7"], "default": "4", "scopes": ["tenant", "legal_entity"] },
+  "employee_code.location_code": { "label": "New employee codes: add the work location code after the prefix", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },
   "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",
@@ -710,6 +718,18 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "10"
   },
+  // Answer 3300 (1): pause an employee.
+  "people.pause.enabled": { "label": "HR can pause an employee (sabbatical, suspension and similar)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
+  "people.pause.reasons": { "label": "Reasons for a pause (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Sabbatical,Long absence,Suspension,Career break", "scopes": ["tenant"] },
+  "people.pause.pay": { "label": "Days on pause are", "values": ["unpaid", "paid"], "default": "unpaid", "scopes": ["tenant"], "labels": { "unpaid": "Unpaid", "paid": "Paid as usual" } },
+  "people.pause.accrues": { "label": "Leave is earned during a pause", "values": ["no", "yes"], "default": "no", "scopes": ["tenant"], "labels": { "no": "No", "yes": "Yes" } },
+  "people.pause.access": { "label": "Sign-in during a pause", "values": ["keep", "pause"], "default": "keep", "scopes": ["tenant"], "labels": { "keep": "Keeps working", "pause": "Stopped until the day back" } },
+  "learning.categories": { "label": "Course categories (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Compliance,Technical,Leadership,Soft skills,Safety,Onboarding", "scopes": ["tenant"] },
+  "documents.locker.enabled": { "label": "Private locker for personal files", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
+  "documents.locker.max_mb": { "label": "Private locker: space for each person (MB)", "values": ["10", "25", "50", "100"], "default": "25", "scopes": ["tenant"] },
+  "payroll.pay_currency.enabled": { "label": "Pay some people in another currency", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },
+  // Answer 3300 (8): the kinds of pay change.
+  "payroll.revision.reasons": { "label": "Kinds of pay change (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Annual hike,Promotion,Mid-year revision,Adjustment,Correction", "scopes": ["tenant"] },
   "payroll.net_rounding": {
     "label": "Round net pay",
     "values": [

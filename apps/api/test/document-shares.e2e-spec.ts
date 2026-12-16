@@ -35,7 +35,7 @@ describe('PPL-30 document share links', () => {
   const emp = {} as Record<string, string>;
   const ids: Record<string, string> = {};
   const PAY_PDF = Buffer.from('%PDF-1.4\n% payslip for the share test\n%%EOF\n');
-  const api = (who: Who, method: 'get' | 'post', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const api = (who: Who, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
   const open = (path: string) => request(server()).get(`/api/v1${path}`).buffer(true).parse((res, cb) => {
     const chunks: Buffer[] = [];
     res.on('data', (c: Buffer) => chunks.push(c));
@@ -177,6 +177,46 @@ describe('PPL-30 document share links', () => {
     await open(ids.letterPath).expect(404);
     await api('emp1', 'post', `/documents/shares/${ids.letterShare}/revoke`).expect(404);
     expect(((await api('emp1', 'get', '/documents/shares').expect(200)).body as { id: string }[]).map((x) => x.id)).not.toContain(ids.letterShare);
+  });
+
+  // Answer 3300 (10): the private locker. Off by default; only the person opens, adds or removes; HR sees the count only;
+  // the space cap holds; another company sees nothing.
+  it('3300 (10): the private locker: mine only, HR sees the count, the cap holds, off by default, other companies see nothing', async () => {
+    const PDF = (n: number) => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(n, 32), Buffer.from('\n%%EOF\n')]);
+    const add = (who: Who, buf: Buffer, name = 'degree.pdf') => api(who, 'post', '/documents/me/locker').attach('file', buf, { filename: name, contentType: 'application/pdf' });
+    expect((await api('emp1', 'get', '/documents/me/locker').expect(200)).body).toMatchObject({ enabled: false, maxMb: 25, usedBytes: 0, items: [] });
+    await add('emp1', PDF(10)).expect(403);
+    await api('adminA', 'put', '/org/settings').send({ key: 'documents.locker.max_mb', scopeType: 'tenant', value: '12' }).expect(400);
+    await api('emp1', 'put', '/org/settings').send({ key: 'documents.locker.enabled', scopeType: 'tenant', value: 'on' }).expect(403);
+    await api('adminA', 'put', '/org/settings').send({ key: 'documents.locker.enabled', scopeType: 'tenant', value: 'on' }).expect(200);
+    await api('adminA', 'put', '/org/settings').send({ key: 'documents.locker.max_mb', scopeType: 'tenant', value: '10' }).expect(200);
+    const item = (await add('emp1', PDF(6 * 1024 * 1024)).expect(201)).body;
+    expect(item).toMatchObject({ name: 'degree.pdf', mime: 'application/pdf' });
+    // The cap: 6 MB kept, 5 MB more does not fit in 10 MB.
+    expect((await add('emp1', PDF(5 * 1024 * 1024), 'more.pdf').expect(409)).body.code).toBe('LOCKER_FULL');
+    await add('emp1', Buffer.from('MZ not a pdf'), 'x.exe').expect(400);
+    await open(`/documents/me/locker/${item.id}/file`).set('Authorization', `Bearer ${token.emp1}`).expect(200);
+    // Nobody else opens it: a colleague, HR (who sees only the count), another company.
+    await open(`/documents/me/locker/${item.id}/file`).set('Authorization', `Bearer ${token.emp2}`).expect(404);
+    // HR (no locker of their own here) is refused outright.
+    await open(`/documents/me/locker/${item.id}/file`).set('Authorization', `Bearer ${token.adminA}`).expect(403);
+    await api('emp2', 'post', `/documents/me/locker/${item.id}/remove`).expect(404);
+    const person = await inA((tx) => tx.employee.findFirstOrThrow({ where: { id: emp.emp1 }, select: { personId: true } }));
+    expect((await api('adminA', 'get', `/documents/people/${person.personId}/locker-count`).expect(200)).body).toEqual({ count: 1 });
+    await api('emp2', 'get', `/documents/people/${person.personId}/locker-count`).expect(403);
+    await api('adminB', 'get', `/documents/people/${person.personId}/locker-count`).expect(404);
+    await open(`/documents/me/locker/${item.id}/file`).set('Authorization', `Bearer ${token.adminB}`).expect((r) => expect([403, 404]).toContain(r.status));
+    expect(await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.lockerItem.count())).toBe(0);
+    // The audit keeps no file name.
+    const a = await inA((tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'document.locker.added', entityId: item.id } }));
+    expect(JSON.stringify(a.metadataJson)).not.toContain('degree');
+    // Turned off: what I kept stays mine to download and remove; nothing new goes in.
+    await api('adminA', 'put', '/org/settings').send({ key: 'documents.locker.enabled', scopeType: 'tenant', value: 'off' }).expect(200);
+    await add('emp1', PDF(10), 'late.pdf').expect(403);
+    expect((await api('emp1', 'get', '/documents/me/locker').expect(200)).body.items).toHaveLength(1);
+    await api('emp1', 'post', `/documents/me/locker/${item.id}/remove`).expect(204);
+    expect((await api('emp1', 'get', '/documents/me/locker').expect(200)).body).toMatchObject({ usedBytes: 0, items: [] });
+    expect((await api('adminA', 'get', `/documents/people/${person.personId}/locker-count`).expect(200)).body).toEqual({ count: 0 });
   });
 
   it('an expired link opens nothing; a superseded letter stops opening too', async () => {

@@ -80,7 +80,11 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Overtime policy', key: 'standby.call_out_minimum_hours', synonyms: ['on call', 'standby'] },
       // Answer 3299 (f).
       { section: 'Overtime policy', key: 'attendance.night_hours', synonyms: ['night', 'late-night', 'night allowance'] },
+      // Answer 3300 (3): a night shift counts for the shift allowance only after this many hours worked.
+      { section: 'Overtime policy', key: 'attendance.shift_allowance.min_hours', synonyms: ['shift allowance', 'night shift allowance', 'minimum hours'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
+      // Answer 3300 (4): the day's first check-in picks the nearest shift, that day only (a published roster day stays).
+      { section: 'Patterns and roster', key: 'attendance.auto_shift', synonyms: ['automatic shift', 'auto shift', 'shift from check-in'] },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
       // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
       { section: 'Patterns and roster', key: 'roster.availability_notice_days', synonyms: ['availability', 'unavailable', 'cannot work'] },
@@ -108,6 +112,12 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Attendance', key: 'attendance.missing_punch_effect', synonyms: ['missing punch'] },
       { section: 'Attendance', key: 'attendance.factories_act', synonyms: ['factories act'] },
       { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },
+      // Answer 3300 (6): hours booked on a holiday or a full day of leave (per location).
+      { section: 'Timesheets', key: 'timesheet.off_day_hours', synonyms: ['holiday hours', 'leave day hours', 'timesheet on leave'] },
+      // Answer 3300 (5): the week's minimum and maximum hours, off by default (per location).
+      { section: 'Timesheets', key: 'timesheet.week_hours.check', synonyms: ['minimum hours', 'maximum hours', 'weekly hours'] },
+      { section: 'Timesheets', key: 'timesheet.week_hours.min', synonyms: ['minimum hours'] },
+      { section: 'Timesheets', key: 'timesheet.week_hours.max', synonyms: ['maximum hours'] },
     ],
   },
   '3.4': { links: [], settings: [{ section: 'Location defaults', key: 'roster.min_weekly_offs', synonyms: ['weekly holiday', 'day off'] }] },
@@ -198,6 +208,10 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
       { section: 'Recoveries and protected net', key: 'payroll.protected_net_percent', synonyms: ['recovery', 'deduction cap'] },
       { section: 'Recoveries and protected net', key: 'payroll.notice_shortfall', synonyms: ['notice pay', 'notice recovery'] },
       { section: 'One-time pay and holds', key: 'payroll.one_time_review_above', synonyms: ['bonus approval', 'one-time pay'] },
+      // Answer 3300 (7): some people paid in another currency (pay still worked out in rupees).
+      { section: 'Pay in another currency', key: 'payroll.pay_currency.enabled', synonyms: ['foreign currency', 'USD salary', 'currency', 'expat'] },
+      // Answer 3300 (8): the kinds of pay change HR picks from when changing pay.
+      { section: 'Salary changes', key: 'payroll.revision.reasons', synonyms: ['revision reason', 'hike', 'increment type'], list: { columns: ['Kind of pay change'], addLabel: 'Add kind' } },
       { section: 'Mid-month changes', key: 'payroll.mid_period.join', synonyms: ['joiner', 'proration'] },
       { section: 'Mid-month changes', key: 'payroll.mid_period.exit', synonyms: ['leaver', 'proration'] },
       { section: 'Mid-month changes', key: 'payroll.mid_period.revision', synonyms: ['increment', 'arrears'] },
@@ -296,6 +310,9 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     links: [],
     settings: [
       { section: 'Employee records', key: 'employee.personal.required', synonyms: ['required fields'] },
+      // Answer 3300 (2): new codes' running number width and the location code after the entity's prefix (per legal entity).
+      { section: 'Employee codes', key: 'employee_code.number_width', synonyms: ['employee ID', 'employee number', 'code format'] },
+      { section: 'Employee codes', key: 'employee_code.location_code', synonyms: ['employee ID', 'location code', 'code format'] },
       { section: 'Work permits and visas', key: 'work_auth.reminder_days', synonyms: ['visa', 'work permit'] },
     ],
   },
@@ -337,6 +354,8 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Learning', key: 'learning.check_after_days', synonyms: ['training check', 'manager check'] },
       { section: 'Learning', key: 'learning.overdue.manager_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
       { section: 'Learning', key: 'learning.overdue.hr_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
+      // Answer 3300 (11): the course categories HR edits (the catalogue filter and the course form).
+      { section: 'Learning', key: 'learning.categories', synonyms: ['course category', 'catalogue', 'training category'], list: { columns: ['Category'], addLabel: 'Add category' } },
       // Answer 2781: SCORM upload limits.
       { section: 'Learning', key: 'learning.scorm.max_zip_mb', synonyms: ['scorm', 'package', 'upload size'] },
       { section: 'Learning', key: 'learning.scorm.max_unzipped_mb', synonyms: ['scorm', 'package', 'zip'] },
@@ -488,6 +507,12 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Notice and resignation', key: 'exit.resignation.hr_recorded', synonyms: ['resignation by email', 'resignation letter', 'paper resignation'] },
       { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
+      // Answer 3300 (1) / 3247: pause an employee with a company reason; what pay, leave credits and sign-in do.
+      { section: 'Pause', key: 'people.pause.enabled', synonyms: ['pause', 'suspension', 'sabbatical', 'employee status'] },
+      { section: 'Pause', key: 'people.pause.reasons', synonyms: ['pause reason', 'suspension', 'career break'] },
+      { section: 'Pause', key: 'people.pause.pay', synonyms: ['paid pause', 'unpaid pause'] },
+      { section: 'Pause', key: 'people.pause.accrues', synonyms: ['leave credits', 'accrual'] },
+      { section: 'Pause', key: 'people.pause.access', synonyms: ['sign-in', 'login', 'access'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
       { section: 'Company lifecycle policies', key: 'retirement.alert_months' },
       { section: 'Company lifecycle policies', key: 'vrs.benefit_days', synonyms: ['voluntary retirement'] },
@@ -537,6 +562,9 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Privacy', key: 'privacy.retention.personal_years' },
       { section: 'Privacy', key: 'privacy.retention.special_years' },
       { section: 'Privacy', key: 'privacy.erasure.enabled', synonyms: ['erasure', 'delete special data'] },
+      // Answer 3300 (10): each person's private locker (HR sees the count only) and its space.
+      { section: 'Private locker', key: 'documents.locker.enabled', synonyms: ['locker', 'personal files', 'private documents'] },
+      { section: 'Private locker', key: 'documents.locker.max_mb', synonyms: ['locker size', 'storage'] },
       // DSAR part 1 (answers 3164-3173): off until the System Admin switches it on; the clock starts at identity.
       { section: 'Data requests', key: 'privacy.dsar.enabled', synonyms: ['DSAR', 'data subject request', 'right to access'] },
       { section: 'Data requests', key: 'privacy.dsar.due_days', synonyms: ['DSAR due', 'response time'] },
