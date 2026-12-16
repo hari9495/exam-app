@@ -94,7 +94,7 @@ describe('IdentityProvidersScreen', () => {
     await userEvent.click(within(drawer).getByRole('button', { name: 'Add provider' }));
     await waitFor(() =>
       expect(props.onSave).toHaveBeenCalledWith(null, {
-        type: 'oidc_entra', name: 'Kaveri staff', domains: ['kaverifoods.in'], jitEnabled: false, mfaTrusted: false,
+        type: 'oidc_entra', name: 'Kaveri staff', domains: ['kaverifoods.in'], jitEnabled: false,
         entraTenantId: '11111111-2222-3333-4444-555555555555', oidcClientId: 'app-1', oidcClientSecret: 's3cret',
       }),
     );
@@ -109,7 +109,19 @@ describe('IdentityProvidersScreen', () => {
     expect(within(drawer).getByLabelText(/Client secret/)).toHaveValue('');
     expect(within(drawer).getByText(/never shown again; type a new one/)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith('p-1', { name: 'Kaveri Google', domains: ['kaverifoods.in'], jitEnabled: false, mfaTrusted: false, oidcClientId: 'client-1' }));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith('p-1', { name: 'Kaveri Google', domains: ['kaverifoods.in'], jitEnabled: false, oidcClientId: 'client-1' }));
+  });
+
+  // Answer 3226: a company's own sign-on is not the second step yet, so the switch is gone and an old "trusted" value
+  // is never sent back (the API refuses true).
+  it('has no switch to trust the provider\'s own second step, and never sends one, even for a provider saved as trusted', async () => {
+    const props = setup({ providers: [{ ...GOOGLE, mfaTrusted: true }, SAML] });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Kaveri Google' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).queryByText(/second step/i)).toBeNull();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalled());
+    expect(props.onSave.mock.calls[0][1]).not.toHaveProperty('mfaTrusted');
   });
 
   it('shows the no-access state on a 403', () => {

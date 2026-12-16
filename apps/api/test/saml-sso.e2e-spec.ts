@@ -103,10 +103,12 @@ describe('SAML SSO end-to-end flow', () => {
         samlSsoUrl: 'https://test-idp.example.com/sso',
         samlCertificate: testIdp.cert,
         domains: ['ci-saml.test'],
-        mfaTrusted: true,
       })
       .expect(201);
     firstProviderId = created.body.id;
+    // Answer 3226: the API refuses to trust the provider's MFA; store it as trusted (as before 3226) so the tests
+    // below prove the stored value is ignored.
+    await tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: true }, (tx) => tx.identityProvider.update({ where: { id: firstProviderId }, data: { mfaTrusted: true } }));
     await request(app.getHttpServer())
       .patch(`/api/v1/security/identity-providers/${firstProviderId}`)
       .set('Authorization', `Bearer ${orgAdminAccessToken}`)
@@ -218,11 +220,12 @@ describe('SAML SSO end-to-end flow', () => {
     return tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: false }, (tx) => tx.session.findUniqueOrThrow({ where: { id: sid } }));
   };
 
-  it('an IdP trusted for MFA that asserts it (AuthnContextClassRef) opens an AAL2 session; a password-only assertion stays AAL1', async () => {
+  // Answer 3226: the company's own sign-on is not the second step yet.
+  it('an IdP stored as trusted for MFA that asserts it (AuthnContextClassRef) still opens only AAL1; so does a password-only assertion', async () => {
     const mfa = await callback('alice@ci-saml.test', { authnContextClassRef: 'http://schemas.microsoft.com/claims/multipleauthn' });
     const mfaLogin = await exchange(codeOf(mfa)).expect(200);
     const session = await sessionOf(mfaLogin.body.accessToken);
-    expect(session).toEqual(expect.objectContaining({ assuranceLevel: 'aal2', mfaMethod: 'idp', method: 'saml', identityProviderId: firstProviderId }));
+    expect(session).toEqual(expect.objectContaining({ assuranceLevel: 'aal1', mfaMethod: null, method: 'saml', identityProviderId: firstProviderId }));
 
     const plain = await callback('alice@ci-saml.test');
     const plainLogin = await exchange(codeOf(plain)).expect(200);
@@ -284,7 +287,8 @@ describe('SAML SSO end-to-end flow', () => {
       .patch(`/api/v1/security/identity-providers/${firstProviderId}`)
       .set('Authorization', `Bearer ${orgAdminAccessToken}`)
       .send({ mfaTrusted: true })
-      .expect(200);
+      .expect(400);
+    await tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: true }, (tx) => tx.identityProvider.update({ where: { id: firstProviderId }, data: { mfaTrusted: true } }));
   });
 
   it('a response signed with another key is refused, and the failure is a login event', async () => {
