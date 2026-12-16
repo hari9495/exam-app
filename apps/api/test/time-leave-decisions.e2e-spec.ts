@@ -10,6 +10,9 @@ import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { addDays } from '../src/time/time-maths';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { PeriodsService } from '../src/time/periods.service';
+import { LeaveV2Service } from '../src/time/leave-v2.service';
+import { LifeEventsService } from '../src/lifecycle/life-events.service';
 
 // Founder decisions 1, 2 and 3 (29 Oct 2026), end to end against the real database (forced RLS, the app role):
 // recording a long absence (check first, then record) and company block dates by leave type with the people already
@@ -260,6 +263,79 @@ describe('Leave decisions (29 Oct 2026)', () => {
       await check('hrNoPay', { ...body(), to: d(50) }).expect(400);
       await check('hrNoPay', { ...body(), from: 'soon' }).expect(400);
       await api('hrNoPay', 'post', '/time/hr/long-absences').send({ ...body(), kind: 'holiday' }).expect(400);
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------ answer 3300 (1): pause
+
+  describe('pause an employee with a company reason (answer 3300 (1) / 3247)', () => {
+    let pausedEmp = '';
+    let pausedUser = '';
+    const email = `paused@leavedec-${run}.test`;
+    const login = () => request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email, password: PASSWORD });
+    const body = () => ({ employeeId: pausedEmp, kind: 'pause', reason: 'suspension', from: today, to: d(10), note: 'Inquiry into a complaint' });
+    beforeAll(async () => {
+      const passwordHash = await argon2.hash(PASSWORD);
+      pausedUser = (await inA((tx) => tx.user.create({ data: { organizationId: org.A.id, email, name: `paused ${run}`, passwordHash, role: 'panel' } }))).id;
+      (users as Record<string, string>).paused = pausedUser;
+      pausedEmp = (await api('adminA', 'post', '/people/employees').send({ legalEntityId: ids.entityA, status: 'confirmed', reason: 'Joined', givenName: 'Paused', familyName: run, joinedOn: fyStart, userId: pausedUser, workEmail: email, assignment: { locationId: ids.locA, departmentId: ids.deptA, designationId: ids.desigA, employmentTypeId: ids.permA, managerEmployeeId: null } }).expect(201)).body.id;
+      await login().expect(200);
+    });
+
+    it('off by default: the setup says so and a pause is refused', async () => {
+      expect((await api('hrNoPay', 'get', '/time/hr/long-absences/pause-setup').expect(200)).body).toEqual({ enabled: false, reasons: [], paid: false, accrues: false, accessPaused: false });
+      expect((await api('hrNoPay', 'post', '/time/hr/long-absences').send(body()).expect(400)).body.message).toMatch(/Pausing an employee is off/);
+    });
+
+    it('on: a reason from the list is required; records with the settings of the day (unpaid, no credits, sign-in stopped)', async () => {
+      await setting('people.pause.enabled', 'on');
+      await setting('people.pause.access', 'pause');
+      expect((await api('hrNoPay', 'get', '/time/hr/long-absences/pause-setup').expect(200)).body).toEqual({ enabled: true, reasons: ['Sabbatical', 'Long absence', 'Suspension', 'Career break'], paid: false, accrues: false, accessPaused: true });
+      await api('hrNoPay', 'post', '/time/hr/long-absences').send({ ...body(), reason: undefined }).expect(400);
+      expect((await api('hrNoPay', 'post', '/time/hr/long-absences').send({ ...body(), reason: 'Holiday' }).expect(400)).body.message).toMatch(/Choose a reason from the company's list: Sabbatical, Long absence, Suspension, Career break/);
+      const a = (await api('hrNoPay', 'post', '/time/hr/long-absences').send(body()).expect(201)).body;
+      expect(a).toMatchObject({ kind: 'pause', reason: 'Suspension', paid: false, accrues: false, accessPaused: true, from: today, to: d(10) });
+      ids.pause = a.id;
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.long_absence.recorded', entityId: a.id } }))).toBe(1);
+    });
+
+    it('the directory shows Paused; pause days go to payroll as unpaid days (no attendance needed)', async () => {
+      const rows = (await api('adminA', 'get', '/people/workforce').expect(200)).body.rows as { id: string; status?: string }[];
+      expect(rows.find((r) => r.id === pausedEmp)?.status).toBe('Paused');
+      const month = today.slice(0, 7);
+      const monthEnd = addDays(`${addDays(`${month}-28`, 4).slice(0, 7)}-01`, -1);
+      const inMonth = (d(10) < monthEnd ? 11 : Math.round((Date.parse(monthEnd) - Date.parse(today)) / 86_400_000) + 1);
+      const [row] = await inA((tx) => app.get(PeriodsService).feedRows(tx, { organizationId: org.A.id, isSuperAdmin: false }, ids.entityA, month, new Set([pausedEmp])));
+      expect(row.lopDays).toBe(inMonth);
+    });
+
+    it('sign-in stops on the first day with the last day named, and comes back after the pause', async () => {
+      await app.get(LeaveV2Service).applyAccessPauses(org.A.id);
+      expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: pausedUser } }))).status).toBe('paused');
+      expect((await login().expect(401)).body.message).toBe(`Your access is paused until ${fmt(d(10))}. Ask HR if you need access sooner.`);
+      // The pause ended yesterday (set directly: an early return cannot end it before today).
+      await inA((tx) => tx.longAbsence.update({ where: { id: ids.pause }, data: { fromOn: new Date(`${d(-5)}T00:00:00Z`), toOn: new Date(`${d(-1)}T00:00:00Z`) } }));
+      await app.get(LeaveV2Service).applyAccessPauses(org.A.id);
+      expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: pausedUser } }))).status).toBe('active');
+      await login().expect(200);
+    });
+
+    it('the first day back starts the return-to-work tasks when the company has that checklist on', async () => {
+      await inA(async (tx) => {
+        const t = await tx.journeyTemplate.create({ data: { organizationId: org.A.id, kind: 'return_to_work', name: `Back ${run}`, active: true } });
+        await tx.journeyTemplateTask.create({ data: { organizationId: org.A.id, templateId: t.id, key: 'welcome_back', title: 'Welcome back meeting', ownerType: 'hr', kind: 'tick', dueOffsetDays: 0, sortOrder: 1 } });
+      });
+      await app.get(LifeEventsService).sweep(today);
+      const j = await inA((tx) => tx.journey.findMany({ where: { organizationId: org.A.id, subjectType: 'long_absence', subjectId: ids.pause } }));
+      expect(j).toEqual([expect.objectContaining({ kind: 'return_to_work', anchorOn: new Date(`${today}T00:00:00Z`) })]);
+    });
+
+    it('wrong role, another company and a person outside scope are refused', async () => {
+      await api('hrExec', 'get', '/time/hr/long-absences/pause-setup').expect(403);
+      await api('emp', 'get', '/time/hr/long-absences/pause-setup').expect(403);
+      await api('adminB', 'post', '/time/hr/long-absences').send(body()).expect(403);
+      await api('adminB', 'get', '/time/hr/long-absences/pause-setup').expect(403);
+      await api('hrNoPay', 'post', '/time/hr/long-absences').send({ ...body(), employeeId: ids.empBEmp }).expect(404);
     });
   });
 

@@ -21,7 +21,7 @@ import { maskFor } from '../field-access/field-access-rules';
 const MAX = 5000;
 export const EXPORT_COLUMNS = ['name', 'designation', 'department', 'location', 'legalEntity', 'manager', 'email', 'code', 'joined', 'status', 'phone'] as const;
 export type ExportColumn = (typeof EXPORT_COLUMNS)[number];
-type Status = 'Active' | 'Probation' | 'Notice period' | 'On leave';
+type Status = 'Active' | 'Probation' | 'Notice period' | 'On leave' | 'Paused';
 
 export interface WorkforceRow {
   id: string;
@@ -172,7 +172,7 @@ export class WorkforceService {
     const inScope = await this.history.scopeFilter(tx, c, v, 'employee.profile.view', Prisma.sql`e.id`, Prisma.sql`d.day`);
     const personal = await this.history.scopeFilter(tx, c, v, 'employee.personal.view', Prisma.sql`e.id`, Prisma.sql`d.day`);
     const rows = await tx.$queryRaw<
-      { id: string; given_name: string; family_name: string | null; preferred_name: string | null; work_email: string | null; employee_code: string; joined_on: Date; legal_entity_id: string; location_id: string; department_id: string; designation_id: string; manager_employee_id: string | null; in_scope: boolean; phone: string | null; period_status: string | null; notice: boolean; on_leave: boolean }[]
+      { id: string; given_name: string; family_name: string | null; preferred_name: string | null; work_email: string | null; employee_code: string; joined_on: Date; legal_entity_id: string; location_id: string; department_id: string; designation_id: string; manager_employee_id: string | null; in_scope: boolean; phone: string | null; period_status: string | null; notice: boolean; on_leave: boolean; paused: boolean }[]
     >`
       SELECT e.id::text, e.given_name, e.family_name, e.preferred_name, e.work_email::text, m.employee_code::text, m.joined_on, m.legal_entity_id::text,
              a.location_id::text, a.department_id::text, a.designation_id::text, a.manager_employee_id::text,
@@ -182,7 +182,10 @@ export class WorkforceService {
                AND sp.superseded_at IS NULL AND d.day <@ daterange(sp.valid_from, sp.valid_to, '[]') ORDER BY sp.valid_from DESC LIMIT 1) END AS period_status,
              (${inScope}) AND EXISTS (SELECT 1 FROM exit_cases x WHERE x.organization_id = m.organization_id AND x.employment_id = m.id AND x.status IN ('accepted', 'cleared')) AS notice,
              (${inScope}) AND EXISTS (SELECT 1 FROM leave_requests l WHERE l.organization_id = m.organization_id AND l.employee_id = e.id
-               AND l.status IN ('approved', 'cancel_pending') AND d.day BETWEEN l.from_on AND l.to_on) AS on_leave
+               AND l.status IN ('approved', 'cancel_pending') AND d.day BETWEEN l.from_on AND l.to_on) AS on_leave,
+             -- Answer 3300 (1): on a pause that day.
+             (${inScope}) AND EXISTS (SELECT 1 FROM long_absences la WHERE la.organization_id = m.organization_id AND la.employee_id = e.id
+               AND la.kind = 'pause' AND d.day BETWEEN la.from_on AND la.to_on) AS paused
       FROM employees e
       JOIN employments m ON m.organization_id = e.organization_id AND m.employee_id = e.id
       JOIN ${daysTable(days)} ON d.entity_id = m.legal_entity_id AND m.joined_on <= d.day AND (m.exited_on IS NULL OR m.exited_on >= d.day)
@@ -231,7 +234,7 @@ export class WorkforceService {
       manager: ref(M, r.manager_employee_id),
       workEmail: r.work_email,
       ...(r.in_scope
-        ? { employeeCode: r.employee_code, joinedOn: isoDate(r.joined_on), status: (r.notice || r.period_status === 'notice' ? 'Notice period' : r.on_leave ? 'On leave' : r.period_status === 'probation' ? 'Probation' : 'Active') as Status }
+        ? { employeeCode: r.employee_code, joinedOn: isoDate(r.joined_on), status: (r.notice || r.period_status === 'notice' ? 'Notice period' : r.paused ? 'Paused' : r.on_leave ? 'On leave' : r.period_status === 'probation' ? 'Probation' : 'Active') as Status }
         : {}),
       ...(phoneOf(r) !== null ? { phone: phoneOf(r) } : {}),
     }));

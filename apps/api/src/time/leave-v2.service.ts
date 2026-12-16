@@ -33,7 +33,7 @@ type Alias = (typeof ALIASES)[number];
 const fmt = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const ABSENCE_NAME: Record<string, string> = { maternity: 'maternity leave', sabbatical: 'sabbatical', lwp: 'long leave without pay' };
+const ABSENCE_NAME: Record<string, string> = { maternity: 'maternity leave', sabbatical: 'sabbatical', lwp: 'long leave without pay', pause: 'pause' };
 /** The start of today in India (IST), as an instant. */
 const istDayStart = () => new Date(Date.parse(`${todayIn('Asia/Kolkata')}T00:00:00+05:30`));
 const name = (alias: string) => Prisma.raw(`concat_ws(' ', coalesce(${alias}.preferred_name, ${alias}.given_name), ${alias}.family_name)`);
@@ -401,7 +401,7 @@ export class LeaveV2Service implements OnModuleInit {
   // ------------------------------------------------------------------------------------------ TIM-25 long absences
 
   private absenceView(a: Prisma.LongAbsenceGetPayload<object>, nameOf?: string) {
-    return { id: a.id, employeeId: a.employeeId, name: nameOf ?? null, kind: a.kind, from: dateOf(a.fromOn), to: dateOf(a.toOn), plannedTo: dateOf(a.plannedToOn), accrues: a.accrues, linkedRequest: a.requestId, returnAskedOn: a.returnAskedOn ? dateOf(a.returnAskedOn) : null, returnAskedNote: a.returnAskedNote, note: a.note, version: a.version };
+    return { id: a.id, employeeId: a.employeeId, name: nameOf ?? null, kind: a.kind, from: dateOf(a.fromOn), to: dateOf(a.toOn), plannedTo: dateOf(a.plannedToOn), accrues: a.accrues, linkedRequest: a.requestId, returnAskedOn: a.returnAskedOn ? dateOf(a.returnAskedOn) : null, returnAskedNote: a.returnAskedNote, note: a.note, reason: a.reason, paid: a.paid, accessPaused: a.accessPause !== 'none', version: a.version };
   }
 
 
@@ -442,6 +442,18 @@ export class LeaveV2Service implements OnModuleInit {
       const names = new Map(rows.map((r) => [r.id, r.name]));
       return full.map((a) => this.absenceView(a, names.get(a.id)));
     });
+  }
+
+  /** Answer 3300 (1): GET hr/long-absences/pause-setup, the company's pause choices for the Record dialog. */
+  async pauseSetup(ctx: TenantContext) {
+    const p = await inCompany(this.tenantPrisma, ctx, (tx, c) => this.pauseOf(tx, c));
+    return p ? { enabled: true, ...p } : { enabled: false, reasons: [], paid: false, accrues: false, accessPaused: false };
+  }
+
+  private async pauseOf(tx: Tx, c: CompanyContext) {
+    if ((await companySetting(tx, c, 'people.pause.enabled')) !== 'on') return null;
+    const reasons = [...new Set((await companySetting(tx, c, 'people.pause.reasons')).split(',').map((r) => r.trim()).filter((r) => r.length >= 2 && r.length <= 60))];
+    return { reasons, paid: (await companySetting(tx, c, 'people.pause.pay')) === 'paid', accrues: (await companySetting(tx, c, 'people.pause.accrues')) === 'yes', accessPaused: (await companySetting(tx, c, 'people.pause.access')) === 'pause' };
   }
 
   private async hrMayChange(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string) {
@@ -500,11 +512,21 @@ export class LeaveV2Service implements OnModuleInit {
       await this.hrMayChange(tx, c, v, dto.employeeId);
       // One write per person at a time, so two HR admins cannot record overlapping absences together.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave:${c.organizationId}:${dto.employeeId}`}))`;
+      // Answer 3300 (1): a pause needs the company setting on and one of its reasons; pay, credits and sign-in follow its settings now.
+      let pause: { reason: string; paid: boolean; accrues: boolean; accessPaused: boolean } | null = null;
+      if (dto.kind === 'pause') {
+        const p = await this.pauseOf(tx, c);
+        if (!p) throw new BadRequestException('Pausing an employee is off for this company. Turn it on in Settings › Exit & lifecycle policies.');
+        const reason = p.reasons.find((r) => r.toLowerCase() === (dto.reason ?? '').trim().toLowerCase());
+        if (!reason) throw new BadRequestException(`Choose a reason from the company's list: ${p.reasons.join(', ')}.`);
+        pause = { reason, paid: p.paid, accrues: p.accrues, accessPaused: p.accessPaused };
+      }
       const chk = await this.absenceCheck(tx, c, dto);
       const first = chk.problems.find((p) => p.conflict) ?? chk.problems[0];
       if (first) throw first.conflict ? new ConflictException({ statusCode: 409, message: first.text, problems: chk.problems.map((p) => p.text) }) : new BadRequestException({ statusCode: 400, message: first.text, problems: chk.problems.map((p) => p.text) });
-      const a = await tx.longAbsence.create({ data: { organizationId: c.organizationId, employeeId: dto.employeeId, kind: dto.kind, fromOn: asDate(dto.from), toOn: asDate(dto.to), plannedToOn: asDate(dto.to), accrues: chk.accrues, note: dto.note.trim(), createdBy: c.userId ?? null } });
-      await audit(tx, c, 'leave.long_absence.recorded', 'long_absence', a.id, { employeeId: dto.employeeId, kind: dto.kind, from: dto.from, to: dto.to, accrues: chk.accrues, note: dto.note.trim() });
+      const accrues = pause ? pause.accrues : chk.accrues;
+      const a = await tx.longAbsence.create({ data: { organizationId: c.organizationId, employeeId: dto.employeeId, kind: dto.kind, fromOn: asDate(dto.from), toOn: asDate(dto.to), plannedToOn: asDate(dto.to), accrues, note: dto.note.trim(), createdBy: c.userId ?? null, ...(pause ? { reason: pause.reason, paid: pause.paid, accessPause: pause.accessPaused ? 'scheduled' : 'none' } : {}) } });
+      await audit(tx, c, 'leave.long_absence.recorded', 'long_absence', a.id, { employeeId: dto.employeeId, kind: dto.kind, from: dto.from, to: dto.to, accrues, note: dto.note.trim(), ...(pause ?? {}) });
       return this.absenceView(a, chk.name ?? undefined);
     });
   }
@@ -1084,6 +1106,26 @@ export class LeaveV2Service implements OnModuleInit {
         }
         await audit(tx, c, 'leave.block.access_paused', 'block_leave_plan', plan.employeeId, { ...span, paused: paused > 0 });
         n++;
+      }
+      // Answer 3300 (1): a pause that stops sign-in does so from its first day; the day after its last day it comes back.
+      for (const a of await tx.longAbsence.findMany({ where: { organizationId: org, kind: 'pause', accessPause: { in: ['scheduled', 'active'] }, fromOn: { lte: asDate(today) } } })) {
+        const userId = (await tx.employee.findFirst({ where: { organizationId: org, id: a.employeeId }, select: { userId: true } }))?.userId ?? null;
+        const span = { from: dateOf(a.fromOn), to: dateOf(a.toOn) };
+        if (span.to < today) {
+          const restored = userId && a.accessPause === 'active' ? (await tx.user.updateMany({ where: { organizationId: org, id: userId, status: 'paused' }, data: { status: 'active' } })).count : 0;
+          await tx.longAbsence.update({ where: { id: a.id }, data: { accessPause: 'none', version: { increment: 1 }, updatedAt: now } });
+          await audit(tx, c, 'people.pause.access_restored', 'long_absence', a.id, { employeeId: a.employeeId, ...span, restored: restored > 0 });
+          n++;
+        } else if (a.accessPause === 'scheduled') {
+          const paused = userId ? (await tx.user.updateMany({ where: { organizationId: org, id: userId, status: 'active' }, data: { status: 'paused' } })).count : 0;
+          if (paused) {
+            await tx.refreshToken.updateMany({ where: { userId: userId!, revokedAt: null }, data: { revokedAt: now } });
+            await revokeStaffSessions(tx, { userId: userId! }, 'employee_pause');
+          }
+          await tx.longAbsence.update({ where: { id: a.id }, data: { accessPause: 'active', version: { increment: 1 }, updatedAt: now } });
+          await audit(tx, c, 'people.pause.access_paused', 'long_absence', a.id, { employeeId: a.employeeId, ...span, paused: paused > 0 });
+          n++;
+        }
       }
       return n;
     });

@@ -718,6 +718,12 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "10"
   },
+  // Answer 3300 (1): pause an employee.
+  "people.pause.enabled": { "label": "HR can pause an employee (sabbatical, suspension and similar)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
+  "people.pause.reasons": { "label": "Reasons for a pause (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Sabbatical,Long absence,Suspension,Career break", "scopes": ["tenant"] },
+  "people.pause.pay": { "label": "Days on pause are", "values": ["unpaid", "paid"], "default": "unpaid", "scopes": ["tenant"], "labels": { "unpaid": "Unpaid", "paid": "Paid as usual" } },
+  "people.pause.accrues": { "label": "Leave is earned during a pause", "values": ["no", "yes"], "default": "no", "scopes": ["tenant"], "labels": { "no": "No", "yes": "Yes" } },
+  "people.pause.access": { "label": "Sign-in during a pause", "values": ["keep", "pause"], "default": "keep", "scopes": ["tenant"], "labels": { "keep": "Keeps working", "pause": "Stopped until the day back" } },
   "learning.categories": { "label": "Course categories (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Compliance,Technical,Leadership,Soft skills,Safety,Onboarding", "scopes": ["tenant"] },
   "documents.locker.enabled": { "label": "Private locker for personal files", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
   "documents.locker.max_mb": { "label": "Private locker: space for each person (MB)", "values": ["10", "25", "50", "100"], "default": "25", "scopes": ["tenant"] },

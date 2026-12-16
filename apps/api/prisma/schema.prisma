@@ -6684,6 +6684,10 @@ model LongAbsence {
   returnAskedOn   DateTime? @map("return_asked_on") @db.Date
   returnAskedNote String?   @map("return_asked_note") @db.VarChar(500)
   note            String    @db.VarChar(500)
+  /// Answer 3300 (1): a pause's company reason, whether its days are paid, and the sign-in pause (none/scheduled/active).
+  reason          String?   @db.VarChar(60)
+  paid            Boolean?
+  accessPause     String    @default("none") @map("access_pause") @db.VarChar(10)
   version         Int       @default(1)
   createdBy       String?   @map("created_by") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

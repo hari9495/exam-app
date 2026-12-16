@@ -915,6 +915,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'payroll.reports_access.days': { label: 'Payroll reports access given on request lasts (days)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '30', '60', '90', '180', '365'], default: '90' },
   'payroll.protected_net_percent': { label: 'Recoveries leave at least this share of gross pay (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['0', '10', '20', '25', '30', '40', '50'], default: '0' },
   // Answer 3300 (7): people may be paid in another currency (pay is always worked out in rupees; the payslip adds the net in that currency).
+  // Answer 3300 (1) / 3247: Pause, a status with a company reason; what pay, leave credits and sign-in do during it.
+  'people.pause.enabled': { label: 'HR can pause an employee (sabbatical, suspension and similar)', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off', labels: { off: 'Off', on: 'On' } },
+  'people.pause.reasons': { label: 'Reasons for a pause (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Sabbatical,Long absence,Suspension,Career break' },
+  'people.pause.pay': { label: 'Days on pause are', scopes: ['tenant'], dated: false, values: ['unpaid', 'paid'], default: 'unpaid', labels: { unpaid: 'Unpaid', paid: 'Paid as usual' } },
+  'people.pause.accrues': { label: 'Leave is earned during a pause', scopes: ['tenant'], dated: false, values: ['no', 'yes'], default: 'no', labels: { no: 'No', yes: 'Yes' } },
+  'people.pause.access': { label: 'Sign-in during a pause', scopes: ['tenant'], dated: false, values: ['keep', 'pause'], default: 'keep', labels: { keep: 'Keeps working', pause: 'Stopped until the day back' } },
   // Answer 3300 (11): the company's course categories (a comma list HR edits).
   'learning.categories': { label: 'Course categories (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Compliance,Technical,Leadership,Soft skills,Safety,Onboarding' },
   // Answer 3300 (10): a private locker for each person's own files (HR sees only the count), and its size cap.

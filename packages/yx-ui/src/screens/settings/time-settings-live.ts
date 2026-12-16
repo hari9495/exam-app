@@ -507,6 +507,12 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Notice and resignation', key: 'exit.resignation.hr_recorded', synonyms: ['resignation by email', 'resignation letter', 'paper resignation'] },
       { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
+      // Answer 3300 (1) / 3247: pause an employee with a company reason; what pay, leave credits and sign-in do.
+      { section: 'Pause', key: 'people.pause.enabled', synonyms: ['pause', 'suspension', 'sabbatical', 'employee status'] },
+      { section: 'Pause', key: 'people.pause.reasons', synonyms: ['pause reason', 'suspension', 'career break'] },
+      { section: 'Pause', key: 'people.pause.pay', synonyms: ['paid pause', 'unpaid pause'] },
+      { section: 'Pause', key: 'people.pause.accrues', synonyms: ['leave credits', 'accrual'] },
+      { section: 'Pause', key: 'people.pause.access', synonyms: ['sign-in', 'login', 'access'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
       { section: 'Company lifecycle policies', key: 'retirement.alert_months' },
       { section: 'Company lifecycle policies', key: 'vrs.benefit_days', synonyms: ['voluntary retirement'] },

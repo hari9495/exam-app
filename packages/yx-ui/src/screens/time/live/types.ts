@@ -953,10 +953,14 @@ export interface LongAbsenceRow {
   id: string;
   employeeId: string;
   name: string | null;
-  kind: 'maternity' | 'sabbatical' | 'lwp';
+  kind: 'maternity' | 'sabbatical' | 'lwp' | 'pause';
   from: string;
   to: string;
   plannedTo: string;
+  /** Answer 3300 (1): a pause's company reason, whether its days are paid, and whether sign-in stops. */
+  reason?: string | null;
+  paid?: boolean | null;
+  accessPaused?: boolean;
   accrues: boolean;
   linkedRequest: string | null;
   returnAskedOn: string | null;
@@ -1071,7 +1075,16 @@ export interface LongAbsenceCheck {
   /** Why it can't be recorded, in plain English (empty: fine). */
   problems: string[];
 }
-export type LongAbsenceInput = { employeeId: string; kind: 'sabbatical' | 'lwp'; from: string; to: string; note: string };
+export type LongAbsenceInput = { employeeId: string; kind: 'sabbatical' | 'lwp' | 'pause'; from: string; to: string; note: string; reason?: string };
+/** Answer 3300 (1): GET /time/hr/long-absences/pause-setup. */
+export interface PauseSetup {
+  /** Off: the dialog offers Sabbatical and LWP only. */
+  enabled: boolean;
+  reasons: string[];
+  paid: boolean;
+  accrues: boolean;
+  accessPaused: boolean;
+}
 
 /** Founder decision 1: GET /time/setup/block-dates. */
 export interface BlockDates {

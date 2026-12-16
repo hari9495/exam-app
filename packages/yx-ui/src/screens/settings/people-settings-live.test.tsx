@@ -31,7 +31,7 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     // 2.4 (S-6) holds new approval settings, not lifecycle ones that had no screen.
     const S4 = Object.fromEntries(Object.entries(PEOPLE_SETTINGS).filter(([id]) => id !== '2.4'));
     const keys = unmoved(Object.values(S4).flatMap((p) => p.settings.map((s) => s.key)));
-    expect(keys).toHaveLength(41); // 3300 (10) the private locker and its space (2.2), 3300 (2) the code's number width and location code (1.5), 3308 (1) death confirmation, (2) exit reasons, (4) clearance list, (6) HR-recorded resignations, (7) exit notices, 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
+    expect(keys).toHaveLength(44); // 3300 (1) the five pause settings (2.7), 3300 (10) the private locker and its space (2.2), 3300 (2) the code's number width and location code (1.5), 3308 (1) death confirmation, (2) exit reasons, (4) clearance list, (6) HR-recorded resignations, (7) exit notices, 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
     const all = [...keys, ...Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)), ...Object.values(PAY_SETTINGS).flatMap((p) => p.settings.map((s) => s.key))];
     expect(new Set(all).size).toBe(all.length);
     for (const [id, spec] of Object.entries(S4)) {
@@ -46,6 +46,11 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     expect((f as { rows: string[][] }).rows[1]).toEqual(['Accounts closed; devices and data handed back', 'IT', '0']);
     expect(clearanceItemCheck([['Laptop', 'IT', '-2'], ['Keys', 'Security', '0'], ['Advance', 'Finance', 'soon']]).map((c) => [c.ok, c.text])).toEqual([[true, 'Due 2 days before the last working day'], [false, 'Owner team is Manager, IT, Admin, Finance or HR'], [false, 'Due is a whole number of days, -90 to 180']]);
     expect(timeSettingsListChanges({ 'exit.clearance.items': [['Laptop: returned', 'IT', '-2'], ['Keys, card', 'Admin', '0']] }, DATA)).toEqual([{ key: 'exit.clearance.items', value: 'Laptop returned:IT:-2,Keys card:Admin:0' }]);
+  });
+  it('3300 (1): pausing an employee is off by default; reasons, pay, credits and sign-in sit with it on 2.7', () => {
+    const f = (k: string) => allSettings(page('2.7')).find((d) => d.key === k);
+    expect(f('people.pause.enabled')).toMatchObject({ kind: 'toggle', value: false });
+    for (const k of ['people.pause.reasons', 'people.pause.pay', 'people.pause.accrues', 'people.pause.access']) expect(f(k)).toBeDefined();
   });
   it('3308 (7): exit notices are one on/off switch in Notice and resignation, on by default', () => {
     const f = allSettings(page('2.7')).find((d) => d.key === 'exit.notices')!;
@@ -86,7 +91,7 @@ describe('People settings (S-4): every hidden setting has a field', () => {
   it('a change saves with its stored value', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     show('2.7', { onSave });
-    await screen.findByText('Rehire');
+    await screen.findByRole('heading', { name: 'Rehire' });
     await ue.click(screen.getByRole('combobox', { name: /Rehire: leave balance/ }));
     await ue.click(screen.getByRole('option', { name: 'Carry' }));
     await ue.click(screen.getAllByRole('button', { name: 'Save changes' })[0]!);

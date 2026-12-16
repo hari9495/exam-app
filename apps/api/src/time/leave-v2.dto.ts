@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 // Leave v2 inputs (TIM-21…25, 29, 30, 39, 42). Every field is checked here; the rules are checked in the service.
 const DATE = { strict: true } as const;
@@ -64,8 +64,15 @@ export class LongAbsenceDto {
   @IsUUID()
   employeeId!: string;
 
-  @IsIn(['sabbatical', 'lwp'])
-  kind!: 'sabbatical' | 'lwp';
+  @IsIn(['sabbatical', 'lwp', 'pause'])
+  kind!: 'sabbatical' | 'lwp' | 'pause';
+
+  /** Answer 3300 (1): a pause's reason, one of the company's list (people.pause.reasons). */
+  @ValidateIf((o: LongAbsenceDto) => o.kind === 'pause')
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  reason?: string;
 
   @IsDateString(DATE)
   from!: string;
