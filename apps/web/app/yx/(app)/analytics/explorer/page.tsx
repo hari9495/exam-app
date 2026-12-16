@@ -32,7 +32,12 @@ export default function YxMetricExplorerPage() {
         onRetry: () => void cat.refetch(),
         catalogue: cat.data ?? null,
         metric,
-        onMetric: setMetric,
+        // Answer 3317: a split only some figures have falls back to department when the metric changes.
+        onMetric: (k) => {
+          setMetric(k);
+          const d = cat.data?.dims.find((x) => x.key === by);
+          if (d?.metrics && !d.metrics.includes(k)) setBy('department');
+        },
         by,
         onBy: setBy,
         periods,

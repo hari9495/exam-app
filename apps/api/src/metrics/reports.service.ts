@@ -40,7 +40,11 @@ import {
   type Level,
 } from "../field-access/field-access-rules";
 import {
+  AGE_BANDS_DEFAULT,
+  SERVICE_BANDS_DEFAULT,
   ageBand,
+  bandLimits,
+  bandNames,
   metricOf,
   minGroupOf,
   monthCells,
@@ -115,7 +119,6 @@ const GENDERS = [
   "Non binary",
   "Prefer not to say",
 ];
-const AGE_BANDS = ["Under 25", "25–34", "35–44", "45–54", "55 and over"];
 const options = (json: string | null): string[] => {
   try {
     const a: unknown = JSON.parse(json ?? "[]");
@@ -314,8 +317,10 @@ export class ReportsService {
         ...(offered("gender")
           ? { gender: GENDERS.map((g) => ({ value: g, label: g })) }
           : {}),
+        // Answer 3315 (3): the company's own age and length-of-service bands.
+        service: bandNames(bandLimits(await settingFor(tx, c, "analytics.service_bands", { legalEntityId: ZERO }), SERVICE_BANDS_DEFAULT), "service").map((g) => ({ value: g, label: g })),
         ...(offered("age_band")
-          ? { age_band: AGE_BANDS.map((g) => ({ value: g, label: g })) }
+          ? { age_band: bandNames(await this.ageLimits(tx, c), "age").map((g) => ({ value: g, label: g })) }
           : {}),
       };
       for (const d of PLACE)
@@ -406,6 +411,11 @@ export class ReportsService {
     return customField(def);
   }
 
+  /** Answer 3315 (3): the company's age band limits (analytics.age_bands). */
+  private async ageLimits(tx: Tx, c: CompanyContext) {
+    return bandLimits(await settingFor(tx, c, "analytics.age_bands", { legalEntityId: ZERO }), AGE_BANDS_DEFAULT);
+  }
+
   /** The values of the governed columns for the people in the result (read only after the parser and the gate). */
   private async governedValues(
     tx: Tx,
@@ -413,6 +423,7 @@ export class ReportsService {
     keys: readonly string[],
     ids: string[],
     last: string,
+    ages: readonly number[],
   ): Promise<Map<string, Record<string, string | null>>> {
     const out = new Map<string, Record<string, string | null>>(
       ids.map((id) => [id, {}]),
@@ -437,7 +448,7 @@ export class ReportsService {
               r.gender.slice(1).replace(/_/g, " ")
             : null,
           dateOfBirth: dob,
-          age_band: ageBand(dob, last),
+          age_band: ageBand(dob, last, ages),
         });
       }
     }
@@ -594,6 +605,7 @@ export class ReportsService {
       [...fields.keys()],
       ids,
       last,
+      await this.ageLimits(tx, c),
     );
     for (const r of [...heads, ...events])
       for (const k of governedUsed) r.dims[k] = values.get(r.emp)?.[k] ?? null;
@@ -622,7 +634,7 @@ export class ReportsService {
       id === null
         ? "Not set"
         : (names.get(dim)?.get(id) ??
-          (s.choices?.[dim]?.find((o) => o.value === id)?.label ?? (governedOf(dim) || dim.startsWith("objf:") ? id : "Removed")));
+          (s.choices?.[dim]?.find((o) => o.value === id)?.label ?? (governedOf(dim) || dim.startsWith("objf:") || dim === "service" ? id : "Removed")));
     const scope = {
       companyWide: (v.scopes.get(s.scopeKey) ?? []).some(
         (x) => x.type === "tenant",

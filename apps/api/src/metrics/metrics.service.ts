@@ -9,7 +9,8 @@ import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
-import { DIM_WORDS, METRIC_KEYS, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { AGE_BANDS_DEFAULT, DIM_WORDS, EVENT_DIMS, METRIC_KEYS, SERVICE_BANDS_DEFAULT, SERVICE_DIM, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBand, bandLimits, cell, earlyExit, governedFieldOf, isDim, isEventDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, serviceBand, splitCells, wordDim, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { REASON_OF_CODE } from '../lifecycle/exit-rules';
 import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
@@ -45,6 +46,16 @@ async function deskRead<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
     await tx.$executeRaw`SELECT set_config('app.sd_system', ${prev ?? ''}, true)`;
   }
 }
+/** Answer 3317 (1): the exit's HR-only facts, readable for one read under the confidential flag (restored after). */
+async function confidentialRead<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
+  const [{ prev }] = await tx.$queryRaw<{ prev: string | null }[]>`SELECT current_setting('app.lifecycle_confidential', true) AS prev`;
+  await tx.$executeRaw`SELECT set_config('app.lifecycle_confidential', 'on', true)`;
+  try {
+    return await fn();
+  } finally {
+    await tx.$executeRaw`SELECT set_config('app.lifecycle_confidential', ${prev ?? ''}, true)`;
+  }
+}
 /** Answer 3077: runs per person per hour. */
 export const RUNS_PER_HOUR = 60;
 
@@ -58,7 +69,7 @@ export interface SeriesQuery {
   compare?: 'none' | 'last_year';
 }
 
-type Raw = { emp: string; day: Date; entity: string | null; department: string | null; location: string | null; grade: string | null; employment_type: string | null; kind?: string | null; weight?: number | null; base_ok?: boolean | null };
+type Raw = { emp: string; day: Date; entity: string | null; department: string | null; location: string | null; grade: string | null; employment_type: string | null; kind?: string | null; weight?: number | null; base_ok?: boolean | null; joined?: Date | null; reason?: string | null; case_id?: string | null; leave_type?: string | null };
 
 @Injectable()
 export class MetricsService {
@@ -71,7 +82,7 @@ export class MetricsService {
 
   /** The viewer, refused while acting for someone or in a support session (their own session only). */
   private async viewer(user: ScopeUser): Promise<Viewer> {
-    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'desk.desk.create', 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'desk.desk.create', 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view', 'lifecycle.exit.view', 'lifecycle.exit.manage', 'lifecycle.exit.confidential.view']);
     if (v.actingForOther) throw new ForbiddenException('Metrics answer only in your own session, not while acting for someone or in a support session.');
     return v;
   }
@@ -96,9 +107,23 @@ export class MetricsService {
           // Special fields and fields hidden to this viewer are never offered (the run refuses them with a 400 too).
           ...(['gender', 'age_band'] as const).filter((d) => offeredField(fieldOf(governedFieldOf(d)!)!, (k) => has(v, k))).map((d) => ({ key: d, label: DIM_WORDS[d], governed: true })),
           ...custom.filter((d) => offeredField(customField({ ...d, fieldType: 'select' }), (k) => has(v, k))).map((d) => ({ key: `custom:${d.id}`, label: d.label, governed: true })),
+          // Answers 3315 (3) and 3317 (1), (3): length of service, and the splits only some figures have (`metrics`).
+          { key: SERVICE_DIM, label: DIM_WORDS[SERVICE_DIM], governed: false },
+          ...(await this.eventDims(tx, c, v)).map((d) => ({ key: d, label: DIM_WORDS[d], governed: false, metrics: [...EVENT_DIMS[d]] })),
         ],
       };
     });
+  }
+
+  /**
+   * Answer 3317 (1): the event-only splits on offer. Why people left needs a key that opens exit cases; regrettable or
+   * not (HR's tick on the exit's HR-only facts) needs the confidential exit key too, and the company's setting
+   * (exit.regrettable, off unless turned on).
+   */
+  private async eventDims(tx: Tx, c: CompanyContext, v: Viewer): Promise<(keyof typeof EVENT_DIMS)[]> {
+    const exits = has(v, 'lifecycle.exit.view') || has(v, 'lifecycle.exit.manage');
+    const regrettable = exits && has(v, 'lifecycle.exit.confidential.view') && (await settingFor(tx, c, 'exit.regrettable', { legalEntityId: ZERO })) === 'on';
+    return [...(exits ? (['exit_reason'] as const) : []), ...(regrettable ? (['regrettable'] as const) : []), 'leave_type'];
   }
 
   /** (1) The month-end heads and the events of the metric's source, in the viewer's scope for its key. */
@@ -121,13 +146,14 @@ export class MetricsService {
     const live = days.filter((d) => !past.includes(d));
     const snapped = past.length
       ? await db.rows<Raw>(Prisma.sql`
-      SELECT s.employee_id::text AS emp, s.day, ${place('s')}, ${base(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)} AS base_ok
+      SELECT s.employee_id::text AS emp, s.day, ${place('s')}, ${base(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)} AS base_ok, se.joined_on AS joined
       FROM report_snapshots s
+      LEFT JOIN employments se ON se.organization_id = s.organization_id AND se.id = s.employment_id
       WHERE s.organization_id = ${org}::uuid AND s.source = 'heads' AND s.day = ANY(${past}::date[])
         AND ${scope(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)}`)
       : [];
     const heads = !live.length ? snapped : [...snapped, ...(await db.rows<Raw>(Prisma.sql`
-      SELECT DISTINCT ON (m.day, em.id) em.employee_id::text AS emp, m.day, ${place('a')}, ${base(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)} AS base_ok
+      SELECT DISTINCT ON (m.day, em.id) em.employee_id::text AS emp, m.day, ${place('a')}, ${base(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)} AS base_ok, em.joined_on AS joined
       FROM unnest(${live}::date[]) AS m(day)
       JOIN employments em ON em.organization_id = ${org}::uuid AND em.joined_on <= m.day AND (em.exited_on IS NULL OR em.exited_on > m.day)
       JOIN employee_assignments a ON a.organization_id = em.organization_id AND a.employment_id = em.id AND a.superseded_at IS NULL
@@ -137,16 +163,51 @@ export class MetricsService {
     let events: Raw[] = [];
     if (m.source === 'workforce')
       events = await db.rows<Raw>(Prisma.sql`
-        SELECT em.employee_id::text AS emp, em.exited_on AS day, ${place('a')}, ec.initiated_by AS kind, 1::float AS weight, ${base(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)} AS base_ok
+        SELECT em.employee_id::text AS emp, em.exited_on AS day, ${place('a')}, ec.initiated_by AS kind, 1::float AS weight, ${base(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)} AS base_ok,
+          em.joined_on AS joined, ec.reason_code AS reason, ec.id::text AS case_id
         FROM employments em
         LEFT JOIN LATERAL (SELECT * FROM employee_assignments x WHERE x.organization_id = em.organization_id AND x.employment_id = em.id AND x.superseded_at IS NULL
           AND x.valid_from <= em.exited_on ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE
-        LEFT JOIN LATERAL (SELECT ec.initiated_by FROM exit_cases ec WHERE ec.organization_id = em.organization_id AND ec.employment_id = em.id AND ec.status NOT IN ('withdrawn', 'rejected') ORDER BY ec.created_at DESC LIMIT 1) ec ON TRUE
+        LEFT JOIN LATERAL (SELECT ec.id, ec.initiated_by, ec.reason_code FROM exit_cases ec WHERE ec.organization_id = em.organization_id AND ec.employment_id = em.id AND ec.status NOT IN ('withdrawn', 'rejected') ORDER BY ec.created_at DESC LIMIT 1) ec ON TRUE
         WHERE em.organization_id = ${org}::uuid AND em.exited_on BETWEEN ${first}::date AND ${last}::date
           AND ${scope(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)}`);
+    if (m.source === 'workforce' && m.adds?.includes('hire'))
+      // Answer 3315 (1): one row per employment that started in the period, placed where it started.
+      events.push(...(await db.rows<Raw>(Prisma.sql`
+        SELECT em.employee_id::text AS emp, em.joined_on AS day, ${place('a')}, 'hire' AS kind, 1::float AS weight, ${base(Prisma.sql`em.employee_id`, Prisma.sql`em.joined_on`)} AS base_ok, em.joined_on AS joined
+        FROM employments em
+        ${at(Prisma.sql`em.employee_id`, Prisma.sql`em.joined_on`)}
+        WHERE em.organization_id = ${org}::uuid AND em.joined_on BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`em.employee_id`, Prisma.sql`em.joined_on`)}`)));
+    if (m.source === 'workforce' && m.adds?.includes('probation'))
+      // Answer 3317 (3): one row per person on probation on each month-end (started, not past its planned end, no
+      // confirmation recorded by that day).
+      events.push(...(await db.rows<Raw>(Prisma.sql`
+        SELECT DISTINCT ON (m.day, em.id) em.employee_id::text AS emp, m.day, ${place('a')}, 'probation' AS kind, 1::float AS weight, ${base(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)} AS base_ok, em.joined_on AS joined
+        FROM unnest(${days}::date[]) AS m(day)
+        JOIN employments em ON em.organization_id = ${org}::uuid AND em.joined_on <= m.day AND (em.exited_on IS NULL OR em.exited_on > m.day)
+        JOIN probations p ON p.organization_id = em.organization_id AND p.employment_id = em.id AND p.start_on <= m.day AND p.planned_end_on >= m.day
+        JOIN employee_assignments a ON a.organization_id = em.organization_id AND a.employment_id = em.id AND a.superseded_at IS NULL
+          AND a.valid_from <= m.day AND (a.valid_to IS NULL OR a.valid_to >= m.day)
+        WHERE NOT EXISTS (SELECT 1 FROM probation_reviews pr WHERE pr.organization_id = em.organization_id AND pr.employment_id = em.id AND pr.outcome = 'confirm'
+            AND (pr.created_at AT TIME ZONE 'Asia/Kolkata')::date <= m.day)
+          AND ${scope(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)}
+        ORDER BY m.day, em.id, a.valid_from DESC`)));
+    if (m.source === 'workforce') {
+      /* the source's rows are complete */
+    } else if (m.source === 'leave_balance')
+      // Answer 3317 (3): the leave ledger in the period: days given (opening, accrual, carry-forward, comp-off and
+      // adjustments, signed) and days taken (taken less cancelled), by leave type.
+      events = await db.rows<Raw>(Prisma.sql`
+        SELECT l.employee_id::text AS emp, l.entry_on AS day, ${place('a')}, CASE WHEN l.kind IN ('taken', 'cancelled') THEN 'taken' ELSE 'given' END AS kind,
+          (CASE WHEN l.kind IN ('taken', 'cancelled') THEN -l.days ELSE l.days END)::float AS weight, ${base(Prisma.sql`l.employee_id`, Prisma.sql`l.entry_on`)} AS base_ok, l.leave_type_id::text AS leave_type
+        FROM leave_ledger l
+        ${at(Prisma.sql`l.employee_id`, Prisma.sql`l.entry_on`)}
+        WHERE l.organization_id = ${org}::uuid AND l.kind <> 'lapse' AND l.entry_on BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`l.employee_id`, Prisma.sql`l.entry_on`)}`);
     else if (m.source === 'leave')
       events = await db.rows<Raw>(Prisma.sql`
-        SELECT d.employee_id::text AS emp, d.leave_on AS day, ${place('a')}, 'leave' AS kind, d.portion::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)} AS base_ok
+        SELECT d.employee_id::text AS emp, d.leave_on AS day, ${place('a')}, 'leave' AS kind, d.portion::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)} AS base_ok, r.leave_type_id::text AS leave_type
         FROM leave_request_days d
         JOIN leave_requests r ON r.organization_id = d.organization_id AND r.id = d.request_id AND r.status = 'approved'
         ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}
@@ -270,14 +331,14 @@ export class MetricsService {
   }
 
   /** The governed values for the people in the result (read only after the gate allowed it). */
-  private async governedValues(tx: Tx, org: string, key: string, ids: string[], last: string): Promise<Map<string, string | null>> {
+  private async governedValues(tx: Tx, org: string, key: string, ids: string[], last: string, ages: readonly number[]): Promise<Map<string, string | null>> {
     if (!ids.length) return new Map();
     if (key.startsWith(CUSTOM)) {
       const rows = await tx.customFieldValue.findMany({ where: { organizationId: org, definitionId: key.slice(CUSTOM.length), entityType: 'employee', entityId: { in: ids } }, select: { entityId: true, valueText: true } });
       return new Map(rows.map((r) => [r.entityId, r.valueText?.trim() || null]));
     }
     const rows = await tx.employeePersonalDetails.findMany({ where: { organizationId: org, employeeId: { in: ids } }, select: { employeeId: true, gender: true, dateOfBirth: true } });
-    return new Map(rows.map((r) => [r.employeeId, key === 'gender' ? (r.gender ? r.gender.charAt(0).toUpperCase() + r.gender.slice(1).replace(/_/g, ' ') : null) : ageBand(r.dateOfBirth ? r.dateOfBirth.toISOString().slice(0, 10) : null, last)]));
+    return new Map(rows.map((r) => [r.employeeId, key === 'gender' ? (r.gender ? r.gender.charAt(0).toUpperCase() + r.gender.slice(1).replace(/_/g, ' ') : null) : ageBand(r.dateOfBirth ? r.dateOfBirth.toISOString().slice(0, 10) : null, last, ages)]));
   }
 
   async dimNames(tx: Tx, org: string, dim: string): Promise<Map<string, string>> {
@@ -288,6 +349,7 @@ export class MetricsService {
       : dim === 'location' ? await tx.location.findMany({ where, select: { id: true, name: true } })
       : dim === 'grade' ? await tx.grade.findMany({ where, select: { id: true, name: true } })
       : dim === 'employment_type' ? await tx.employmentType.findMany({ where, select: { id: true, name: true } })
+      : dim === 'leave_type' ? await tx.leaveType.findMany({ where, select: { id: true, name: true } })
       : [];
     return new Map(list.map((x) => [x.id, String(x.name)]));
   }
@@ -348,6 +410,12 @@ export class MetricsService {
     const filter = q.where ? ((fDim === 'custom' ? `custom:${rest[0]}` : fDim) as Dim) : null;
     const filterValue = q.where ? (fDim === 'custom' ? rest.slice(1).join(':') : fValue) : null;
     if (filter && (!isDim(filter) || !filterValue)) throw new BadRequestException('Choose a filter from the list.');
+    // Answer 3317: an event-only split works on the figures it belongs to, and is never a filter (it has no headcount).
+    if (filter && isEventDim(filter)) throw new BadRequestException(`${DIM_WORDS[filter]} is a split, not a filter.`);
+    if (isEventDim(by)) {
+      if (!(EVENT_DIMS[by] as readonly string[]).includes(m.key)) throw new BadRequestException(`${DIM_WORDS[by]} splits only ${EVENT_DIMS[by].map((k) => metricOf(k)!.name.toLowerCase()).join(', ')}.`);
+      if (!(await this.eventDims(tx, c, v)).includes(by)) throw new BadRequestException(`You can't split by ${DIM_WORDS[by].toLowerCase()}.`);
+    }
     await this.capRuns(tx, c);
     const org = c.organizationId;
     const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: ZERO }));
@@ -368,9 +436,20 @@ export class MetricsService {
     for (const [g, role] of [[gSplit, 'split by'], [gFilter, 'filter by']] as const) {
       if (!g) continue;
       await this.mayUse(tx, c, v, g, ids, baseOk, role);
-      const values = await this.governedValues(tx, org, g.key, ids, last);
+      const values = await this.governedValues(tx, org, g.key, ids, last, bandLimits(await settingFor(tx, c, 'analytics.age_bands', { legalEntityId: ZERO }), AGE_BANDS_DEFAULT));
       const dim = role === 'split by' ? by : filter!;
       for (const r of [...heads, ...events]) r.dims[dim] = values.get(r.emp) ?? null;
+    }
+    // Answer 3317 (1): HR's regrettable tick lives in the HR-only exit facts; read only for this split, under the
+    // confidential flag, and only for the exits already in the viewer's scope.
+    if (by === 'regrettable') {
+      const cases = [...new Set(events.map((e) => e.dims.exit_case).filter((x): x is string => !!x))];
+      const ticks = await confidentialRead(tx, () => tx.exitCaseHr.findMany({ where: { organizationId: org, exitCaseId: { in: cases } }, select: { exitCaseId: true, regretted: true } }));
+      const tick = new Map(ticks.map((t) => [t.exitCaseId, t.regretted]));
+      for (const e of events) {
+        const t = e.dims.exit_case ? tick.get(e.dims.exit_case) : null;
+        e.dims.regrettable = t == null ? null : t ? 'Regrettable' : 'Not regrettable';
+      }
     }
     // (3) The filter.
     const keep = <T extends { dims: Record<string, string | null> }>(rows: T[]) => (filter ? rows.filter((r) => (r.dims[filter] ?? '') === filterValue) : rows);
@@ -388,7 +467,7 @@ export class MetricsService {
     const monthMin = monthMinFor(companyWide, !!filter, min);
     const names = await this.dimNames(tx, org, by);
     // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
-    const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));
+    const name = (id: string | null) => (id === null ? 'Not set' : wordDim(by) ? id : (names.get(id) ?? 'Removed'));
     const groups = tooFew || !withGroups
       ? []
       : splitCells(m, by, days, H, E, min)

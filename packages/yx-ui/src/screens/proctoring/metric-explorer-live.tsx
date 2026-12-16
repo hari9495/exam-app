@@ -27,7 +27,8 @@ export interface MetricInfo {
 export interface MetricCatalogue {
   minGroup: number;
   metrics: MetricInfo[];
-  dims: { key: string; label: string; governed: boolean }[];
+  /** `metrics`: a split only some figures have (answer 3317: leaving reason, regrettable, leave type). */
+  dims: { key: string; label: string; governed: boolean; metrics?: string[] }[];
 }
 type Point = { month: string; value: number | null; hidden: boolean };
 export interface MetricSeriesView {
@@ -66,6 +67,9 @@ const SENS_TONE = { Internal: 'neutral', Confidential: 'warning' } as const;
 const monthWord = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fmt = (m: MetricInfo, v: number | null | undefined) => (v == null ? '—' : m.unit === 'percent' ? `${v} %` : String(v));
 
+/** The splits a metric offers (answer 3317: an event-only split only for the figures it belongs to). */
+export const splitsFor = (cat: MetricCatalogue, metric: string | null) => cat.dims.filter((x) => !x.metrics || (metric !== null && x.metrics.includes(metric)));
+
 export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
   const [view, setView] = useState<'trend' | 'breakdown' | 'table'>('breakdown');
   const header = <PageHeader title="Metric explorer" description="Any metric by any allowed dimension and period" />;
@@ -99,7 +103,7 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
           <Select value={live.metric} onChange={(v) => v && live.onMetric(v)} options={cat.metrics.map((x) => ({ value: x.key, label: x.name, description: x.key }))} placeholder="Choose" />
         </FormField>
         <FormField label="Split by">
-          <Select value={live.by} onChange={(v) => v && live.onBy(v)} options={cat.dims.map((x) => ({ value: x.key, label: x.label }))} />
+          <Select value={live.by} onChange={(v) => v && live.onBy(v)} options={splitsFor(cat, live.metric).map((x) => ({ value: x.key, label: x.label }))} />
         </FormField>
         <FormField label="Period">
           <Select value={live.period} onChange={(v) => v && live.onPeriod(v)} options={live.periods} />

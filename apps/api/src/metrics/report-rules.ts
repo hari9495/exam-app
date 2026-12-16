@@ -221,6 +221,8 @@ const COMMON = [
   { key: "gender", label: "Gender" },
   { key: "dateOfBirth", label: "Date of birth" },
   { key: "age_band", label: "Age band" },
+  // Answer 3315 (3): length of service on the row's day (from the joining date; not a governed field).
+  { key: "service", label: "Length of service" },
 ];
 /** The governed field (item 106) a column, filter or group reads; null for the plain ones. */
 export const governedOf = (key: string): string | null =>
@@ -246,7 +248,7 @@ export function columnsOf(
   custom: readonly CustomDef[],
 ): ColumnInfo[] {
   if (s.columns) return [...s.columns];
-  const dims = new Set<string>([...PLACE_DIMS, ...Object.keys(RECORD_DIMS)]);
+  const dims = new Set<string>([...PLACE_DIMS, ...Object.keys(RECORD_DIMS), "service"]);
   return [
     ...COMMON.map((c) => ({
       ...c,

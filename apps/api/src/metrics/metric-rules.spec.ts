@@ -2,7 +2,7 @@ import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '.
 import { calcMetric } from './calc-metrics';
 import { objectSource } from './object-sources';
 import type { ObjectDefinition } from '../custom-objects/object-rules';
-import { ageBand, cell, thinEvents, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
+import { ageBand, bandLimits, bandNames, earlyExit, serviceBand, AGE_BANDS_DEFAULT, SERVICE_BANDS_DEFAULT, cell, thinEvents, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
 
 // Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
 const days = monthEnds('2025-04', '2025-06');
@@ -178,6 +178,52 @@ describe('part 5 metrics', () => {
       expect(thinEvents(metricOf('time.late_days')!, ev(1, () => 'late'), 5)).toBe(true);
       // Exits and attrition stay as they are.
       expect(thinEvents(metricOf('workforce.exits')!, ev(1, () => 'employee'), 5)).toBe(false);
+    });
+  });
+
+  describe('answers 3315 and 3317: workforce metrics, bands and exit insight', () => {
+    const d2 = monthEnds('2025-04', '2025-05');
+    const H = (n: number, dept = 'd1', day = d2) => day.flatMap((x) => Array.from({ length: n }, (_, i) => ({ emp: `p${i}`, day: x, dims: { department: dept } })));
+    const ev = (emp: string, kind: string | null, dims: Record<string, string | null> = { department: 'd1' }, early?: boolean): EventRow => ({ emp, day: '2025-05-10', weight: 1, kind, dims, ...(early === undefined ? {} : { early }) });
+
+    it('hires, net growth, retention and early turnover', () => {
+      const heads = [...H(10), ...d2.map((day) => ({ emp: 'gone', day: day === d2[0] ? day : 'x', dims: { department: 'd1' } }))].filter((h) => h.day !== 'x');
+      const events = [ev('h1', 'hire'), ev('h2', 'hire'), ev('h3', 'hire'), ev('gone', 'employee', { department: 'd1' }, true), ev('x2', 'company', { department: 'd1' }, false)];
+      expect(cell(metricOf('workforce.hires')!, d2, heads, events).value).toBe(3);
+      expect(cell(metricOf('workforce.exits')!, d2, heads, events).value).toBe(2); // joiners are never exits
+      // (3 − 2) ÷ 10.5 average heads.
+      expect(cell(metricOf('workforce.net_growth_rate')!, d2, heads, events).value).toBe(9.5);
+      // 11 on the first month-end, 10 of them still there on the last.
+      expect(cell(metricOf('workforce.retention_rate')!, d2, heads, events).value).toBe(90.9);
+      expect(cell(metricOf('workforce.early_turnover')!, d2, heads, events).value).toBe(50);
+      expect(cell(metricOf('workforce.on_probation')!, d2, heads, [ev('a', 'probation'), { ...ev('a', 'probation'), day: '2025-04-30' }, ev('b', 'probation')]).value).toBe(1.5);
+    });
+
+    it('an exit is early when it comes within the first months', () => {
+      expect(earlyExit('2025-01-15', '2025-07-14', 6)).toBe(true);
+      expect(earlyExit('2025-01-15', '2025-07-15', 6)).toBe(false);
+    });
+
+    it('bands come from the company setting, with the defaults kept and bad values refused', () => {
+      expect(bandNames(bandLimits(null, AGE_BANDS_DEFAULT), 'age')).toEqual(['Under 25', '25–34', '35–44', '45–54', '55 and over']);
+      expect(ageBand('2001-06-30', '2026-06-30', bandLimits('30,40,50', AGE_BANDS_DEFAULT))).toBe('Under 30');
+      expect(bandLimits('40,30', AGE_BANDS_DEFAULT)).toEqual([25, 35, 45, 55]);
+      expect(bandNames(bandLimits(null, SERVICE_BANDS_DEFAULT), 'service')).toEqual(['Under 1 year', '1–3 years', '3–5 years', '5–10 years', '10 years and over']);
+      expect(bandNames([0.5, 1, 2, 5], 'service')).toEqual(['Under 6 months', '6 months–1 year', '1–2 years', '2–5 years', '5 years and over']);
+      expect(serviceBand('2023-06-01', '2026-05-31')).toBe('1–3 years');
+      expect(serviceBand('2023-06-01', '2026-06-01')).toBe('3–5 years');
+      expect(serviceBand(null, '2026-06-01')).toBeNull();
+    });
+
+    it('a leaving-reason split: each reason over the whole headcount, hidden under the minimum of leavers, with secondary suppression', () => {
+      const heads = H(40);
+      const reason = (n: number, r: string) => Array.from({ length: n }, (_, i) => ev(`${r}${i}`, 'employee', { department: 'd1', exit_reason: r }));
+      const g = splitCells(metricOf('workforce.attrition_rate')!, 'exit_reason', d2, heads, [...reason(6, 'Pay'), ...reason(5, 'Manager'), ...reason(2, 'Health')], 5);
+      // Health (2 leavers) is hidden, and the smallest shown one with it, so it cannot be worked out from the total.
+      expect(g.find((x) => x.id === 'Health')!.hidden).toBe(true);
+      expect(g.find((x) => x.id === 'Manager')!.hidden).toBe(true);
+      const pay = g.find((x) => x.id === 'Pay')!;
+      expect(pay.hidden ? null : [pay.value, pay.size]).toEqual([15, 6]); // 6 ÷ 40 × 100, sized by its 6 leavers
     });
   });
 });

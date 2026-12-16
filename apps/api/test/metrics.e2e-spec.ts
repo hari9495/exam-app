@@ -31,7 +31,7 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
   let planId: string;
   let staffId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB' | 'entAdmin';
+  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB' | 'entAdmin' | 'hr3' | 'exitAnalyst' | 'analyst2';
   const token: Record<string, string> = {};
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
@@ -415,5 +415,89 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     const now = ((await api('admin', 'get', '/metrics/definitions').expect(200)).body.metrics as { key: string; rowVersion: number }[]).find((m) => m.key === c5.key)!;
     await api('admin', 'patch', `/metrics/definitions/${c5.id}`).send({ name: 'Exit share kept', formula: 'workforce.exits ÷ workforce.headcount', unit: 'number', sensitivity: 'Internal', version: now.rowVersion }).expect(200);
     expect((await act('admin', c5.id, 'publish', { version: now.rowVersion + 1 }).expect(200)).body.status).toBe('waiting');
+  });
+
+  it('answers 3315 (1), (3) and 3317 (1), (3): hires, growth, retention, early turnover, probation, length of service, leaving reasons, regrettable and leave utilisation', async () => {
+    const o = { organizationId: org.A.id };
+    const setting = (key: string, value: string) => api('hr3', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(200);
+    // People with fewer keys: exits but not the confidential exit key; and people analytics alone.
+    const exitRole = await tenantPrisma.forTenant(asA(), (tx) => tx.permissionProfile.create({ data: { ...o, name: `Exit analyst ${run}`, permissionsJson: JSON.stringify(['people.analytics.view', 'lifecycle.exit.view']) } }));
+    // A second HR admin of its own, so the hourly run cap of the earlier checks is not reached.
+    for (const [who, role, profileId] of [['hr3', 'org_admin', null], ['exitAnalyst', 'panel', exitRole.id], ['analyst2', 'panel', ids.analystRole]] as const) {
+      users[who] = (await tenantPrisma.forTenant(asA(), async (tx) => tx.user.create({ data: { ...o, email: `${who}-${run}@rb1.test`, name: `${who} ${run}`, passwordHash: await argon2.hash(PASSWORD), role, permissionProfileId: profileId } }))).id;
+      token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email: `${who}-${run}@rb1.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    }
+    // Exits in March: five in Sales (pay; four regretted) and five in Operations (their manager; none regretted); Quality's
+    // February leaver gave health. Five in Operations on probation all quarter; leave given and taken there in January.
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.lifecycle_confidential', 'on', true)`;
+      const leave = async (e: string, day: string, reasonCode: string, regretted: boolean | null) => {
+        const em = (await tx.employment.findFirst({ where: { ...o, employeeId: e } }))!;
+        await tx.employment.update({ where: { id: em.id }, data: { exitedOn: new Date(`${day}T00:00:00Z`) } });
+        const k = await tx.exitCase.create({ data: { ...o, employmentId: em.id, employeeId: e, personId: (await tx.employee.findUniqueOrThrow({ where: { id: e } })).personId, exitType: 'resignation', initiatedBy: 'employee', submittedOn: new Date('2026-01-05T00:00:00Z'), noticePeriod: '30d', standardLwd: new Date(`${day}T00:00:00Z`), status: 'exited', reasonCode } });
+        if (regretted !== null) await tx.exitCaseHr.create({ data: { ...o, exitCaseId: k.id, regretted } });
+      };
+      for (const [i, e] of people.sales!.slice(0, 5).entries()) await leave(e, '2026-03-10', 'compensation', i < 4);
+      for (const e of people.ops!.slice(7, 12)) await leave(e, '2026-03-20', 'manager', false);
+      const qa0 = (await tx.employment.findFirst({ where: { ...o, employeeId: people.qa![0]! } }))!;
+      await tx.exitCase.create({ data: { ...o, employmentId: qa0.id, employeeId: people.qa![0]!, personId: (await tx.employee.findUniqueOrThrow({ where: { id: people.qa![0]! } })).personId, exitType: 'resignation', initiatedBy: 'employee', submittedOn: new Date('2026-01-05T00:00:00Z'), noticePeriod: '30d', standardLwd: new Date('2026-02-15T00:00:00Z'), status: 'exited', reasonCode: 'health' } });
+      const el = await tx.leaveType.create({ data: { ...o, code: `EL${run}`, name: 'Earned leave', kind: 'earned' } });
+      ids.el = el.id;
+      for (const e of people.ops!.slice(2, 7)) {
+        const em = (await tx.employment.findFirst({ where: { ...o, employeeId: e } }))!;
+        await tx.probation.create({ data: { ...o, employmentId: em.id, startOn: new Date('2025-06-01T00:00:00Z'), originalEndOn: new Date('2026-12-31T00:00:00Z'), plannedEndOn: new Date('2026-12-31T00:00:00Z') } });
+        await tx.leaveLedgerEntry.create({ data: { ...o, employeeId: e, leaveTypeId: el.id, entryOn: new Date('2026-01-01T00:00:00Z'), kind: 'opening', days: 10, reason: 'Opening' } });
+        await tx.leaveLedgerEntry.create({ data: { ...o, employeeId: e, leaveTypeId: el.id, entryOn: new Date('2026-01-20T00:00:00Z'), kind: 'taken', days: -3, reason: 'Taken' } });
+      }
+    });
+    const value = async (metric: string, q: Record<string, string> = {}) => ((await series('hr3', { metric, ...q })).body as Series).total.value;
+    // (1) Joiners: all 21 joined in June 2025. Heads 21, 18 and 8 at the three month-ends; 13 exits.
+    expect(await value('workforce.hires', { from: '2025-06', to: '2025-06' })).toBe(21);
+    expect(await value('workforce.hires')).toBe(0);
+    expect(await value('workforce.exits')).toBe(13); // joiners are never counted as exits
+    expect(await value('workforce.net_growth_rate')).toBe(-83);
+    expect(await value('workforce.retention_rate')).toBe(38.1);
+    // Early turnover follows the company's months: nobody left within 6 months; all within 12.
+    expect(await value('workforce.early_turnover')).toBe(0);
+    await setting('analytics.early_turnover_months', '12');
+    expect(await value('workforce.early_turnover')).toBe(100);
+    await setting('analytics.early_turnover_months', '6');
+    expect(await value('workforce.on_probation')).toBe(5);
+    // (3) Length of service, by the company's bands (8 to 10 months of service in the quarter).
+    const service = (await series('hr3', { metric: 'workforce.headcount', by: 'service' })).body as Series;
+    expect(shown(service)).toEqual({ 'Under 1 year': 15.7 });
+    await setting('analytics.service_bands', '0.5,1,2,5');
+    expect(shown((await series('hr3', { metric: 'workforce.headcount', by: 'service' })).body as Series)).toEqual({ '6 months–1 year': 15.7 });
+    await setting('analytics.service_bands', '1,3,5,10');
+    await api('hr3', 'put', '/org/settings').send({ key: 'analytics.service_bands', scopeType: 'tenant', value: '3,1' }).expect(400);
+    // 3317 (1): leaving reasons, each over the whole headcount; reasons with fewer than 5 leavers show no number.
+    const why = (await series('hr3', { metric: 'workforce.exits', by: 'exit_reason' })).body as Series;
+    expect(shown(why)).toEqual({ 'My manager': 5, 'Pay and benefits': 5 });
+    expect(hidden(why)).toEqual(['Health', 'Not set']);
+    expect(why.groups.find((g) => g.name === 'Pay and benefits')!.size).toBe(5); // sized by its leavers
+    // An exit split is refused on other figures and as a filter; it needs an exit key.
+    expect((await series('hr3', { metric: 'workforce.headcount', by: 'exit_reason' }, 400)).body.message).toMatch(/Leaving reason splits only exits/);
+    expect((await series('hr3', { metric: 'workforce.exits', where: 'exit_reason:Pay and benefits' }, 400)).body.message).toMatch(/a split, not a filter/);
+    const dimsOf = async (who: string) => ((await api(who, 'get', '/metrics').expect(200)).body.dims as { key: string }[]).map((d) => d.key);
+    expect(await dimsOf('analyst2')).not.toContain('exit_reason');
+    await series('analyst2', { metric: 'workforce.exits', by: 'exit_reason' }, 400);
+    // Regrettable: off unless the company turns it on; then only with the confidential exit key.
+    expect(await dimsOf('hr3')).not.toContain('regrettable');
+    await series('hr3', { metric: 'workforce.exits', by: 'regrettable' }, 400);
+    await setting('exit.regrettable', 'on');
+    expect(await dimsOf('hr3')).toContain('regrettable');
+    const reg = (await series('hr3', { metric: 'workforce.exits', by: 'regrettable' })).body as Series;
+    expect(shown(reg)).toEqual({ 'Not regrettable': 6 });
+    expect(hidden(reg)).toEqual(['Not set', 'Regrettable']); // 4 regretted leavers is fewer than 5
+    expect(await dimsOf('exitAnalyst')).toEqual(expect.arrayContaining(['exit_reason']));
+    expect(await dimsOf('exitAnalyst')).not.toContain('regrettable');
+    await series('exitAnalyst', { metric: 'workforce.exits', by: 'regrettable' }, 400);
+    await setting('exit.regrettable', 'off');
+    // 3317 (3): leave utilisation by leave type (15 of 50 days).
+    const used = (await series('hr3', { metric: 'leave.utilisation_rate', by: 'leave_type', from: '2026-01', to: '2026-01' })).body as Series;
+    expect(used.total.value).toBe(30);
+    expect(shown(used)).toEqual({ 'Earned leave': 30 });
+    // Records an exit (and the setting) as company settings: never for someone without the settings key.
+    await api('analyst2', 'put', '/org/settings').send({ key: 'exit.regrettable', scopeType: 'tenant', value: 'on' }).expect(403);
   });
 });
