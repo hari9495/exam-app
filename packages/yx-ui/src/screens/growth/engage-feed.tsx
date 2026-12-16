@@ -6,7 +6,7 @@ import { Button, Link } from '../../components/button';
 import { Badge, PersonLabel } from '../../components/display';
 import { Icon, Text } from '../../components/foundations';
 import { EmptyState, InlineAlert, Meter, Skeleton } from '../../components/feedback';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar, type FilterFieldDef } from '../../components/filters';
 import { Drawer } from '../../components/drawer';
@@ -136,6 +136,7 @@ function FeedDesign({ device = 'desktop', persona = 'emp', posts, spaces, celebr
     );
   return (
     <GrowthFrame area="engage" active="Feed" persona={persona} counts={{ Surveys: openSurvey ? 1 : 0 }}>
+      <FillPage>
       <PageHeader
         title="Feed"
         actions={
@@ -147,7 +148,7 @@ function FeedDesign({ device = 'desktop', persona = 'emp', posts, spaces, celebr
           </>
         }
       />
-      <Tabs defaultValue={tab}>
+      <Tabs defaultValue={tab} className="yx-fill__body">
         <TabsList aria-label="Feed">
           <TabsTrigger value="feed">Feed</TabsTrigger>
           <TabsTrigger value="spaces" count={spaces.length}>
@@ -188,6 +189,7 @@ function FeedDesign({ device = 'desktop', persona = 'emp', posts, spaces, celebr
         </TabsContent>
         <TabsContent value="spaces">{directory}</TabsContent>
       </Tabs>
+      </FillPage>
     </GrowthFrame>
   );
 }

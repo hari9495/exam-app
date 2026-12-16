@@ -7,7 +7,7 @@ import { Button, Link } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Text } from '../../components/foundations';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable } from '../../components/table';
 import { Drawer } from '../../components/drawer';
 import { ConfirmDialog } from '../../components/overlay';
@@ -379,6 +379,7 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
   );
   return (
     <GrowthFrame area="engage" active="Feed" persona={live.persona ?? 'emp'}>
+      <FillPage>
       <PageHeader
         title="Feed"
         actions={
@@ -389,7 +390,8 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
           )
         }
       />
-      <Tabs defaultValue={live.start?.tab ?? 'feed'}>
+      {/* The open tab scrolls inside, so the page fits the laptop (1278 x 635). */}
+      <Tabs defaultValue={live.start?.tab ?? 'feed'} className="yx-fill__body">
         <TabsList aria-label="Feed">
           <TabsTrigger value="feed">Feed</TabsTrigger>
           {live.directory !== undefined && (
@@ -462,6 +464,7 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
           </TabsContent>
         )}
       </Tabs>
+      </FillPage>
       {asking && live.onRequestGroup && <GroupRequestDrawer blockedWords={live.blockedWords ?? []} onRequest={live.onRequestGroup} onClose={() => setAsking(false)} />}
       {declining && live.onDecideGroup && (
         <ConfirmDialog
