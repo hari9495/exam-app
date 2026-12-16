@@ -42,7 +42,7 @@ Read with the queue in `docs/yukthix/reference/competitor-notes/zoho-decisions-s
     - any new download needs the founder's OK.
 - **First debug APK:** built 16 Dec, 28.7 MB.
 
-## 2. Security (3352)
+## 2. Security (3352) and migrations on real data (3357)
 - After the builders' current work, on the first free builder:
   - add CodeQL and Semgrep code scanning, a Trivy scan and an OWASP ZAP attack scan of the running app to CI;
   - serious findings fail the build; every finding is fixed or recorded with the reason.
@@ -138,3 +138,6 @@ Build in parts, with a security review of each part before merge: API, then BI f
 - A staging domain for the phone app (until then: a local dev origin).
 - Job board partner agreements (Naukri, foundit and others).
 - Unchanged: DLT and SMS gateway, e-sign and SpringVerify quotes, Ask YukthiX key, website facts and legal pages, CA list, hosting.
+
+## 7. Migrations on real-looking data (3357)
+With the security scanners: a CI job seeds a database with the full demo data plus sample rows for every table (including company-card expense lines), then applies every migration added since main, so a migration that breaks on existing rows fails the build. Found when 1105 (expense origin check without 'card') failed on the dev database on 16 Dec; 1105 is fixed.
