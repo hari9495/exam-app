@@ -144,3 +144,6 @@ With the security scanners: a CI job seeds a database with the full demo data pl
 
 ## 8. Assess as its own product (3358)
 A0, first on Mon 21 Dec before A1-A13: Assess gets its own left-menu icon, pages and Settings group, separate from Hire (the ATS); old links redirect; Hire keeps Send a test and the results panel (A8). Access by role, as today; the plans work later can sell Assess alone. The kit already designs this (proctoring-shared.tsx): wire its rail icon and menu exactly (names, groups, order, counts), check every designed page live element by element, and add a guard comparing every area's kit menu to the live menu.
+
+## 9. Menu design pass, all 16 areas (3359)
+First job Mon 21 Dec (includes A0 of 3358): design every area's full menu in the kit (all real pages, grouped; Assess own rail icon); build or drop designed items missing live; check access gaps (employee Performance reviews/skills, manager Buddies, HR My time); founder approves screenshots of all 16 menus; then live menus come from the kit definition filtered by role, with a guard that fails on any difference. The 16 Dec audit of differences per area is in docs/yukthix/review/menu-audit-2026-12-16.md.
