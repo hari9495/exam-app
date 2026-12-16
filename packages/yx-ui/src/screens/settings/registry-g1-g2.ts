@@ -545,6 +545,8 @@ export const GROUP_1: SettingsGroupDef = {
             { key: 'wfs.gallery', label: 'Template gallery', kind: 'link', linkScreenId: 'PLT-56', linkLabel: 'Open template gallery', contributedBy: 'P22' },
             // Answer 3332: buttons on record pages that start a workflow (the company switch is live on 1.8).
             { key: 'wfs.custom_buttons', label: 'Custom buttons', kind: 'link', linkScreenId: 'PLT-66', linkLabel: 'Open custom buttons', contributedBy: 'P22', synonyms: ['button', 'record button'] },
+            // Answer 3332 (2): public web forms that send entries for HR to review (the company switch is live on 1.8).
+            { key: 'wfs.web_forms', label: 'Web forms', kind: 'link', linkScreenId: 'PLT-67', linkLabel: 'Open web forms', contributedBy: 'P22', synonyms: ['web form', 'public form', 'embed', 'enquiry form'] },
             { key: 'wfs.builders', label: 'Who may build and publish', kind: 'multiselect', value: ['System Admin', 'HR Admin'], options: ['System Admin', 'HR Admin', 'Payroll Admin', 'Department head'], contributedBy: 'P22' },
             { key: 'wfs.promotion_required', label: 'Promotion required for workflows', kind: 'toggle', value: false, starter: true, contributedBy: 'P22' },
             { key: 'wfs.ai_build', label: 'Let AI draft workflows', kind: 'toggle', value: false, helper: 'AI drafts a workflow from a description; a person always reviews and publishes it.', contributedBy: 'P22', synonyms: ['AI assistant'] },

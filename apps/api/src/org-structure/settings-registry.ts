@@ -180,6 +180,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'workflow.ai_build': { label: 'Workflows: draft workflows with the company\u2019s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // Answer 3332: custom buttons on record pages start a chosen manual workflow; off until a System Admin switches it on.
   'workflow.custom_buttons': { label: 'Workflows: show custom buttons on record pages', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3332 (2): public web forms (a link or a website embed) that send entries for HR to review; off until switched on.
+  'custom.webforms.enabled': { label: 'Web forms: public links and website embeds that send entries for HR to review', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   // Copilot part 1 (answers 3091, 3094, 3096, 3104): off until a System Admin switches it on; the turns per person;
   // how long conversations stay; and "India only" (no copilot until an India-hosted provider is on YukthiX's list).
   'copilot.enabled': { label: 'Ask YukthiX: answers about a person’s own leave, attendance, requests and policies, and prepares actions', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },

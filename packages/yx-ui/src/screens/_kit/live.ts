@@ -106,6 +106,8 @@ export { LiveWorkflowsScreen, type LiveTemplates, type LiveWorkflowStudio, type 
 export type { FlowLayout, ServerDefinition } from '../../lib/workflow-flow';
 // Answer 3332: custom buttons (Settings › Custom buttons, and the bar on record pages).
 export { CustomButtonBar, CustomButtonsScreen, type CustomButton, type CustomButtonInput, type CustomButtonsProps, type RecordButton } from '../platform-b/custom-buttons-screens';
+// Answer 3332 (2): web forms (Settings › Web forms with the review list, and the public form page).
+export { PublicWebFormScreen, WebFormsScreen, embedSnippet, type PublicWebForm, type PublicWebFormSend, type WebFormEntryDetail, type WebFormEntryRow, type WebFormInput, type WebFormRow, type WebFormTarget, type WebFormsProps } from '../platform-b/web-forms-screens';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.

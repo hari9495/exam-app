@@ -157,3 +157,16 @@ describe('retiring /v2: old bookmarks reach the new pages', () => {
       expect(redirects.some((r) => r.source === gap)).toBe(false);
   });
 });
+
+// Answer 3332 (2): only the public web form route may be framed (frame-ancestors); no other route gets that header.
+describe('web form framing', () => {
+  type Rule = { source: string; headers: { key: string; value: string }[] };
+  const matches = (source: string, path: string) => new RegExp(`^${source.replace(/:[a-z]+/g, '[^/]+')}$`).test(path);
+  const headersFor = async (path: string) => ((await config.headers()) as Rule[]).filter((r) => matches(r.source, path)).flatMap((r) => r.headers);
+  it('the public form page may be framed by any site', async () => {
+    expect(await headersFor('/yx/forms/0b6e3f4a-1c2d-4e5f-8a9b-0c1d2e3f4a5b/AbCdEfGhIjKlMnOpQrStUvWxYz012345')).toContainEqual({ key: 'Content-Security-Policy', value: 'frame-ancestors *' });
+  });
+  it.each(['/yx/settings/web-forms', '/yx/home', '/yx/forms', '/yx/forms/x', '/yx/forms/a/b/c', '/yx/sign-in/callback'])('%s gets no frame-ancestors (its headers stay as they were)', async (path) => {
+    expect((await headersFor(path)).some((h) => /frame-ancestors/.test(h.value))).toBe(false);
+  });
+});

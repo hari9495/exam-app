@@ -330,6 +330,7 @@ export const PAGE_FIT_ROUTES: string[] = [
   '/yx/settings/visitors',
   '/yx/settings/workflows',
   '/yx/settings/custom-buttons',
+  '/yx/settings/web-forms',
   '/yx/settings/workflows/ai',
   '/yx/settings/workflows/templates',
   '/yx/staffing/bench',

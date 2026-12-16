@@ -19,6 +19,7 @@ const LINKS: Record<string, string> = {
   'rules.automations': '/yx/settings/automations',
   'wfs.studio': '/yx/settings/workflows',
   'wfs.custom_buttons': '/yx/settings/custom-buttons',
+  'wfs.web_forms': '/yx/settings/web-forms',
 };
 const canEdit = (has: (k: string) => boolean) => has('org.settings.manage');
 

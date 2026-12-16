@@ -42,6 +42,8 @@ import { TimeController } from '../time/time.controller';
 import { TimeOpsController } from '../time/time-ops.controller';
 import { CalendarFeedController, PublicCalendarFeedController } from '../time/calendar-feed.controller';
 import { CustomButtonsController } from '../custom-buttons/custom-buttons.controller';
+import { PublicWebFormsController, WebFormsController, webFormTracker } from '../web-forms/web-forms.controller';
+import { WEB_FORM_POST_THROTTLE } from '../rate-limit-tiers';
 import { PUBLIC_API_THROTTLE } from '../rate-limit-tiers';
 
 // P02 YX-SEC-01: every HR endpoint declares its permission. The only exceptions are the routes open to the
@@ -170,10 +172,12 @@ const IMPLICIT: Record<string, string[]> = {
   // Answer 3332: the buttons on a record page and a press. The service shows and runs only a button of one of the
   // caller's roles, on a record they can open, with every right the workflow needs (404 or 403 otherwise).
   CustomButtonsController: ['forRecord', 'press'],
+  // Answer 3332 (2): setting up and reviewing web forms all need the settings key (none implicit).
+  WebFormsController: [],
 };
 
 describe('every HR endpoint declares a permission (P02 YX-SEC-01)', () => {
-  for (const controller of [CustomButtonsController, PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
+  for (const controller of [WebFormsController, CustomButtonsController, PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
     it(`${controller.name}`, () => {
       const proto = controller.prototype as unknown as Record<string, unknown>;
       const handlers = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor' && typeof proto[m] === 'function' && Reflect.getMetadata(PATH_METADATA, proto[m] as object) !== undefined);
@@ -222,5 +226,28 @@ describe('calendar feed (tier 3 item 90)', () => {
   });
   it("one's own link needs a signed-in session (JWT and permissions guards)", () => {
     expect((Reflect.getMetadata('__guards__', CalendarFeedController) as unknown[]).length).toBe(2);
+  });
+});
+
+describe('web forms (answer 3332 part 2)', () => {
+  const proto = PublicWebFormsController.prototype as unknown as Record<string, object>;
+  it('the public form has no sign-in and no key, only its rate limits (per form and IP, and the app-wide IP limit)', () => {
+    const guards = Reflect.getMetadata('__guards__', PublicWebFormsController) as { name: string }[];
+    expect(guards.map((g) => g.name)).toEqual(['WebFormThrottlerGuard']);
+    expect(Reflect.getMetadata(PATH_METADATA, PublicWebFormsController)).toBe('public/web-forms');
+    for (const m of ['show', 'submit']) expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.show)).toBe(PUBLIC_API_THROTTLE.default.limit);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.submit)).toBe(WEB_FORM_POST_THROTTLE.default.limit);
+  });
+  it('the budget is per form and caller IP: another IP or another form has its own', () => {
+    const a = webFormTracker({ ip: '1.1.1.1', params: { token: 'T1' } });
+    expect(a).toBe('web-form:T1:1.1.1.1');
+    expect(webFormTracker({ ip: '2.2.2.2', params: { token: 'T1' } })).not.toBe(a);
+    expect(webFormTracker({ ip: '1.1.1.1', params: { token: 'T2' } })).not.toBe(a);
+  });
+  it('setting up and reviewing need a signed-in session with the settings key', () => {
+    expect((Reflect.getMetadata('__guards__', WebFormsController) as unknown[]).length).toBe(2);
+    const admin = WebFormsController.prototype as unknown as Record<string, object>;
+    for (const m of ['list', 'create', 'update', 'entries', 'entry', 'file', 'accept', 'reject']) expect(Reflect.getMetadata(PERMISSIONS_KEY, admin[m])).toEqual(['org.settings.manage']);
   });
 });

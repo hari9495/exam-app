@@ -80,6 +80,9 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
         // Answer 3332: a custom button (and the workflow it starts) goes with the company.
         const wf = await tx.workflow.create({ data: { organizationId: org[k], name: `Send ${k}`, recordType: 'person', ownerModule: 'people' } });
         await tx.customButton.create({ data: { organizationId: org[k], label: `Send ${k}`, workflowId: wf.id, profileIds: [randomUUID()], createdBy: users[`admin${k}`]! } });
+        // Answer 3332 (2): a web form and an entry it received go with the company.
+        const form = await tx.webForm.create({ data: { organizationId: org[k], name: `Enquiry ${k}`, targetKind: 'object', targetId: randomUUID(), fieldKeys: ['name'], consentText: 'I agree to be contacted.', privacyText: 'We keep this for 90 days.', responseLimit: 10, token: randomUUID().replace(/-/g, ''), createdBy: users[`admin${k}`]! } });
+        await tx.webFormEntry.create({ data: { organizationId: org[k], formId: form.id, answers: { name: 'A visitor' }, consentAt: new Date(), ipHash: '0'.repeat(64) } });
       });
       await sup((tx) => tx.organizationProduct.create({ data: { organizationId: org[k], productCode: 'hrms' } }));
     }
@@ -191,7 +194,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, custom_buttons: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
+    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, custom_buttons: 1, web_forms: 1, web_form_entries: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));
