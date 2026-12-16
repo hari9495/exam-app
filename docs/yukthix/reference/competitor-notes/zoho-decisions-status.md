@@ -94,3 +94,21 @@ Everything below is added to the build queue (answer 3334). Each item: a default
 
 ### Waiting (not queued)
 3242b payout partner; 3248 e-sign provider and SpringVerify; 3270 filing partner; 3271 partner bank check; 3245d law update service (founder); 3260b report builder (after the build); 3276g gratuity (CA); 3285b custom domain; 3292b full bot; 3293b Jira and Sheets; 3297 lawyer answer 3171; 3243 founder sends the CA list.
+
+## Full check of every other answer (16 Dec 2026)
+Checked: answers 1-106 (97 built), 3100-3232, the 17 Nov gap audit, enterprise-readiness and SHOULD-DECISIONS lists. Answers 2004-3099 were checked against code on 7 Dec (0 built wrong). There are no answers 107-2003 apart from mentions.
+
+### Added to Builder 1 queue, part 2 (platform), in this order
+1. FIRST, security: answer 3226 says a company's own single sign-on must not count as the second sign-in step yet, but `mfaTrusted` (auth/identity-providers.service.ts, saml.strategy.ts:299) lets an admin trust it. Ignore it until the founder changes 3226; keep a YukthiX factor required. Negative test.
+2. AI governance (3187): add copilot to the platform kill switch (platform/features.ts); model register, evals and promotion gate.
+3. Portals (3177, 3178, 3180, 3181, 3184): trainer portal, IC member and audit chair portals (also 3295b), vendor portal on the contractor sign-in, referee questionnaire, candidate request screen live. Retire AnonymousCaseScreen (3179). Automation notice as a consent notice (3183).
+4. Platform console: cost per company screen (3175), status page and developer docs (3185), uptime probes (3186).
+5. Gap audit (17 Nov): leave types "cannot combine with" (Z2), approval desk with archive (K1), project page with burndown and pending actions (K20), negligence cards (K4), employee salary timeline (K16), punctuality board (K3, off unless points 2667), "last used" item (Z11), person search per module (Z4); add several people to a project at once (96).
+6. Enterprise readiness: Form 10E / section 89(1) relief, back-dated recalculation after absence-rule changes, inter-entity charges. (Payroll items go to Builder 2 after its part-2 list.)
+7. SHOULD-DECISIONS (28 Sep): reference checks (T11), appraisal joining cut-off (J11), AI course drafting (T14), integrations directory (S18), payout readiness (J2), incentive scheme (R5).
+
+### Stays parked (founder decision: plans and apps at the end)
+All billing and plans answers 3113-3163, plus roadmap, cancellation flow, referral programme and calculators screens (S5-S8), Assess menu area (3139) and held-products checks (3136).
+
+### Waiting
+WhatsApp provider (52, 93), receipt-reading provider (98), points decision (91), two-way calendar sync with integrations (90), new team reports with the metric layer (92), e-sign provider and SpringVerify (101, 102, 3248), face-match vendor (3182), SMS route for portals (3178), native-app decision (3188), go-live keys (3223), pen test timing (3229), lawyer (3165, 3169, 3171, 3196, 3230 texts), CA (3134, 3146), Razorpay e-NACH (3121), proctor service (3232), right-to-left UI (G1), EOR connector (T17).
