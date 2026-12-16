@@ -294,3 +294,18 @@ export async function purgeDeleted(tx: Tx, c: CompanyContext, limit: number): Pr
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM purge_custom_records(${c.organizationId}::uuid, ${limit}::int)`;
   return rows.map((r) => r.id);
 }
+
+// ------------------------------------------------------------------------------------------ automation (custom buttons)
+
+/** A live record's object and person, inside the scope predicate (the automation engine's record handler). */
+export async function recordRef(tx: Tx, c: CompanyContext, id: string, scope: Prisma.Sql): Promise<{ object_id: string; person_id: string | null } | null> {
+  const [r] = await tx.$queryRaw<{ object_id: string; person_id: string | null }[]>`SELECT cr.object_id, cr.person_id FROM custom_records cr
+    WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.id = ${id}::uuid AND cr.deleted_at IS NULL AND (${scope})`;
+  return r ?? null;
+}
+
+/** The newest live records of one object, inside the scope predicate. */
+export async function recentRecordIds(tx: Tx, c: CompanyContext, objectId: string, scope: Prisma.Sql, limit: number): Promise<string[]> {
+  return (await tx.$queryRaw<{ id: string }[]>`SELECT cr.id FROM custom_records cr
+    WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND (${scope}) ORDER BY cr.created_at DESC LIMIT ${limit}`).map((r) => r.id);
+}
