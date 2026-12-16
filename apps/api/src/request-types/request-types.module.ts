@@ -16,5 +16,6 @@ import { RequestTypesService } from './request-types.service';
   imports: [AuthModule, WorkflowModule, DocumentsModule, NotificationsModule, PayrollModule, ServiceDeskModule],
   controllers: [RequestTypesController, CustomRequestsController],
   providers: [RequestTypesService, CustomRequestsService, RequestEffectsService],
+  exports: [CustomRequestsService],
 })
 export class RequestTypesModule {}

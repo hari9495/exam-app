@@ -10,6 +10,7 @@ import { Segment } from '../../components/segment';
 import { getCountries } from 'libphonenumber-js';
 import { useToastIfAny } from '../../components/notify';
 import { CurrencyField, NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, textAsHtml } from '../../components/editor';
 import { Select } from '../../components/select';
 import { Checkbox, Switch } from '../../components/choice';
 import { DatePicker } from '../../components/date';
@@ -1740,7 +1741,7 @@ export function CreateJobSheet({ open, onOpenChange, choices = SAMPLE_CHOICES, o
     try {
       await onCreate({
         title: title.trim(),
-        description: opt(description.trim()),
+        description: richTextIsEmpty(description) ? undefined : description,
         departmentId: opt(departmentId),
         department: c.departments.length ? undefined : opt(department.trim()),
         locationId: opt(locationId),
@@ -1782,7 +1783,7 @@ export function CreateJobSheet({ open, onOpenChange, choices = SAMPLE_CHOICES, o
     }
     setBusy('draft');
     try {
-      setDescription(await onDraftDescription(title.trim()));
+      setDescription(textAsHtml(await onDraftDescription(title.trim())));
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'The description could not be drafted. Write it yourself or try again.');
     } finally {
@@ -1796,7 +1797,7 @@ export function CreateJobSheet({ open, onOpenChange, choices = SAMPLE_CHOICES, o
       size="lg"
       title="Create job"
       subtitle="Goes for approval first when your company's requisition approval is on."
-      dirty={title.length > 0 || description.length > 0}
+      dirty={title.length > 0 || !richTextIsEmpty(description)}
       notice={failed ? <InlineAlert tone="danger" title={failed} /> : undefined}
       footer={
         <>
@@ -1905,8 +1906,9 @@ export function CreateJobSheet({ open, onOpenChange, choices = SAMPLE_CHOICES, o
             <DatePicker aria-label="Wanted from" value={start} onChange={setStart} />
           </FormField>
         </FieldRow>
-        <FormField label="Description" optional>
-          <TextArea value={description} onChange={setDescription} rows={5} maxLength={5000} />
+        {/* Answer 3328: rich text. It is shown on the public careers page, so no @mentions, pictures or files. */}
+        <FormField label="Description" optional helper="Shown on the careers page and job boards. Up to 5,000 characters.">
+          <RichTextEditor value={description} onChange={setDescription} mergeFields={[]} />
         </FormField>
         {onDraftDescription && (
           <div>

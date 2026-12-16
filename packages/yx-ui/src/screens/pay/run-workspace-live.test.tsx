@@ -42,6 +42,18 @@ const live = (over: Partial<LiveRunWorkspaceData> = {}): LiveRunWorkspaceData =>
 const show = (l: LiveRunWorkspaceData) => render(<RunWorkspaceScreen live={l} />);
 
 describe('PAY-03 run workspace, live', () => {
+  it("answer 3314: past the wage deadline (today), a warning naming the company's day; the run's actions stay", () => {
+    show(live({ run: { ...RUN, status: 'in_review', payOn: '2026-10-05', wageDeadline: { due: '2026-10-03', basis: 'company', citation: { statute: 'IN.WAGEDUE', jurisdiction: 'IN', version: '2025-v1', verify: true }, late: true, reason: 'today' } } }));
+    expect(screen.getByText('Wages are due by 3 Oct 2026')).toBeInTheDocument();
+    expect(screen.getByText(/Today is past the deadline set by your company's pay-by day/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All runs' })).toBeEnabled();
+  });
+
+  it('answer 3314 negative: no deadline (off-cycle or no rule set) shows nothing', () => {
+    show(live({ run: { ...RUN, status: 'in_review', wageDeadline: null } }));
+    expect(screen.queryByText(/Wages are due by/)).toBeNull();
+  });
+
   it('a payslip line becomes a "why this number" line with the rule it cites', () => {
     const pt = DETAIL.lines.findIndex((l) => l.code === 'pt');
     expect(explained(DETAIL.lines[pt], pt)).toMatchObject({ label: 'Professional tax', amount: 200, kind: 'deduction', rule: 'IN.PT IN-KA 2025-v1, verify' });

@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -25,7 +25,8 @@ export class CourseDto {
   @IsOptional() @IsInt() @Min(1) @Max(100) attendancePct?: number;
   /** Answer 2624: completions count in the Internal Committee annual report. */
   @IsOptional() @IsBoolean() poshAwareness?: boolean;
-  @IsOptional() @IsString() @MaxLength(2000) description?: string | null;
+  /** Answer 3328: formatted (cleaned HTML); the 2,000 characters are counted on the words in the service. */
+  @IsOptional() @IsString() @MaxLength(100_000) description?: string | null;
   @IsIn(['company', 'provider', 'partner']) source!: 'company' | 'provider' | 'partner';
   @IsOptional() @IsString() @MaxLength(120) provider?: string | null;
   @IsInt() @Min(0) @Max(100_000) durationMinutes!: number;
@@ -37,6 +38,8 @@ export class CourseDto {
   @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(80, { each: true }) skills!: string[];
   /** Answer 2672: the level each skill gives on completion, in the order of skills. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsInt({ each: true }) @Min(1, { each: true }) @Max(5, { each: true }) skillLevels?: number[];
+  /** Answer 3300 (11): one of the company's categories (Settings › Learning); null: none. */
+  @IsOptional() @IsString() @MaxLength(60) category?: string | null;
 }
 
 export class CourseUpdateDto extends CourseDto {
@@ -68,7 +71,9 @@ export class ItemUpdateDto {
 
 export class RuleDto {
   @IsString() @MinLength(2) @MaxLength(200) name!: string;
-  @IsUUID() courseId!: string;
+  /** One course, or (answer 3300 (11)) a plan: exactly one of the two. */
+  @ValidateIf((o: RuleDto) => !o.planId) @IsUUID() courseId?: string | null;
+  @ValidateIf((o: RuleDto) => !o.courseId) @IsUUID() planId?: string | null;
   @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) legalEntityIds!: string[];
   @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) locationIds!: string[];
   @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) departmentIds!: string[];
@@ -81,6 +86,22 @@ export class RuleDto {
 }
 
 export class RuleUpdateDto extends RuleDto {
+  @IsInt() @Min(1) version!: number;
+}
+
+/** Answer 3300 (11): one step of a learning plan. */
+export class PlanStepDto {
+  @IsUUID() courseId!: string;
+  @IsInt() @Min(1) @Max(365) dueDays!: number;
+}
+
+export class PlanDto {
+  @IsString() @MinLength(2) @MaxLength(200) name!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PlanStepDto) steps!: PlanStepDto[];
+  @IsBoolean() active!: boolean;
+}
+
+export class PlanUpdateDto extends PlanDto {
   @IsInt() @Min(1) version!: number;
 }
 
@@ -169,14 +190,16 @@ export class DecideSkillDto {
   @IsBoolean() confirm!: boolean;
 }
 
+// 3306 (5): both also come as a form with the evidence file, so the level arrives as text.
 export class AssessDto {
   @IsUUID() skillId!: string;
-  @IsInt() @Min(1) @Max(5) level!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(5) level!: number;
+  @IsOptional() @IsString() @MaxLength(200) reason?: string;
 }
 
 export class OwnSkillDto {
   @IsUUID() skillId!: string;
-  @IsInt() @Min(1) @Max(5) level!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(5) level!: number;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }
 
@@ -237,6 +260,7 @@ export class EntityQueryDto {
 }
 
 // Items: PDFs (20 MB), videos (100 MB) and SCORM zips (the company's limit, at most MAX_ZIP_MB); the service checks each.
+const EVIDENCE = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const UPLOAD = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_ZIP_MB * 1024 * 1024, files: 1 } });
 const download = (res: Response, mime: string, name: string, inline = false) =>
   res.set({
@@ -422,6 +446,33 @@ export class LearningController {
     return this.assign.update(ctx, this.user(req), id, dto);
   }
 
+  // Answer 3300 (11): the company's course categories (the catalogue filter and the course form; no key).
+  @Get('categories')
+  categories(@CurrentTenant() ctx: TenantContext) {
+    return this.learning.categories(ctx);
+  }
+
+  // Answer 3300 (11): learning plans (ordered courses with due days), assigned by rules.
+  @Get('plans')
+  @RequirePermissions('learning.manage')
+  plans(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.assign.plans(ctx, this.user(req));
+  }
+
+  @Post('plans')
+  @RequirePermissions('learning.manage')
+  createPlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: PlanDto) {
+    ownSession(req);
+    return this.assign.createPlan(ctx, this.user(req), dto);
+  }
+
+  @Patch('plans/:id')
+  @RequirePermissions('learning.manage')
+  updatePlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PlanUpdateDto) {
+    ownSession(req);
+    return this.assign.updatePlan(ctx, this.user(req), id, dto);
+  }
+
   // ---- sessions, trainers, nominations, attendance (LRN-04, 05, 06)
 
   @Get('trainers')
@@ -525,9 +576,10 @@ export class LearningController {
 
   // Answer 2673: add a skill to my own profile; my manager confirms it.
   @Post('skills/me')
-  addOwnSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: OwnSkillDto) {
+  @UseInterceptors(EVIDENCE)
+  addOwnSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: OwnSkillDto, @UploadedFile() file?: Express.Multer.File) {
     ownSession(req);
-    return this.skills.addOwn(ctx, this.user(req), dto);
+    return this.skills.addOwn(ctx, this.user(req), dto, file);
   }
 
   // Answer 2675: a manager raises a training need for someone in their team (checked per person: 404 or 403 otherwise).
@@ -544,9 +596,18 @@ export class LearningController {
 
   @Post('skills/people/:employeeId/assess')
   @HttpCode(200)
-  assessSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Body() dto: AssessDto) {
+  @UseInterceptors(EVIDENCE)
+  assessSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Body() dto: AssessDto, @UploadedFile() file?: Express.Multer.File) {
     ownSession(req);
-    return this.skills.assess(ctx, this.user(req), employeeId, dto);
+    return this.skills.assess(ctx, this.user(req), employeeId, dto, file);
+  }
+
+  // 3306 (5): the evidence file of a level, for the person and their manager chain (anyone else: 404).
+  @Get('skills/people/:employeeId/evidence/:skillId')
+  async skillEvidence(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Param('skillId', ParseUUIDPipe) skillId: string) {
+    const out = await this.skills.evidenceFile(ctx, this.user(req), employeeId, skillId);
+    res.set({ 'Content-Type': out.contentType, 'Content-Disposition': `inline; filename="${out.name.replace(/[^A-Za-z0-9._-]/g, '_')}"` });
+    return new StreamableFile(out.file);
   }
 
   @Post('skills/suggestions/:id')

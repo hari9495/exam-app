@@ -87,7 +87,9 @@ describe('Recruitment batch AT3', () => {
 
     const one = (await pub('get', `/careers/${org.A.slug}/jobs/${ids.slug}`).expect(200)).body;
     expect(one).toMatchObject({ title: 'Senior Accountant', applyToken: ids.applyToken, orgName: 'ATS3 Org A' });
-    expect(one.description).toContain('<script>'); // stored as typed; the page renders it as text, never HTML
+    // 3331: the job text is cleaned on save; the script is gone from both the words and the formatted copy.
+    expect(one.description).toContain('Keep the books.');
+    expect(JSON.stringify(one)).not.toContain('<script');
     expect((await pub('get', `/careers/${org.A.slug}/sitemap`).expect(200)).body.jobs).toEqual([{ slug: ids.slug, updatedAt: expect.any(String) }]);
 
     await pub('get', `/careers/${org.A.slug}/jobs/not-a-job`).expect(404);

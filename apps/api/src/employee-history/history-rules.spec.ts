@@ -1,4 +1,4 @@
-import { affectedMonths, applyFact, fold, FoldError, fyStart, localToday, payloadProblem, reach, unchangedProblem, promotionRuleProblem, AssignmentValues, CompensationValues } from './history-rules';
+import { affectedMonths, codeStem, applyFact, fold, FoldError, fyStart, localToday, payloadProblem, reach, unchangedProblem, promotionRuleProblem, AssignmentValues, CompensationValues } from './history-rules';
 
 // P06 rules that need no database: change types (M01 §3.3), the fold that turns changes into dated rows
 // (§4.3, §4.4, YX-HIS-06), retro reach (YX-HIS-12) and affected periods (§4.5).
@@ -192,5 +192,17 @@ describe('hours a week (G1, gap pass C1)', () => {
       ['2026-08-01', '24.0'],
       ['2026-10-01', null],
     ]);
+  });
+});
+
+describe('a new employee code’s start (answer 3300 (2))', () => {
+  it('the prefix alone by default; with a location code, between dashes, cleaned to letters and digits', () => {
+    expect(codeStem(null, null)).toBe('E');
+    expect(codeStem('KF-', null)).toBe('KF-');
+    expect(codeStem(null, 'blr')).toBe('E-BLR-');
+    expect(codeStem('KF-', 'BLR')).toBe('KF-BLR-');
+    expect(codeStem('KF/', 'Hosur plant 2')).toBe('KF/HOSURPLA-');
+    // Negative: nothing usable in the location code leaves the prefix alone (never regex characters).
+    expect(codeStem('E', '.*()')).toBe('E');
   });
 });

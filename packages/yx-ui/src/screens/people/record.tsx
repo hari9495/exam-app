@@ -6,6 +6,7 @@ import { AlertTriangle, Download, FileText, History, IdCard, Landmark, Mail, Mes
 import { PhoneFrame } from '../_kit/frames';
 import { Button, IconButton } from '../../components/button';
 import { Breadcrumbs, Card, FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { CustomButtonBar, type RecordButton } from '../platform-b/custom-buttons-screens';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
 import { MenuItem } from '../../components/menu';
@@ -28,6 +29,7 @@ import { SPLITS, ARJUN, ARJUN_ASSETS, ARJUN_SEATS, ARJUN_DOCS, ARJUN_HISTORY, AR
 import { ClassBadge, FactRail, FieldList, ListSkeleton, MeFrame, PeopleFrame, SplitLayout, StatusBadge, useSay } from './people-kit';
 import { FamilyCards, type RecordFamily } from './family';
 import { PayAccessDialog, PayAccessNote, type PayAccessRow } from './pay-access';
+import { richTextPlain } from '../../components/editor';
 
 export type RecordTab = 'overview' | 'job' | 'pay' | 'time' | 'documents' | 'performance' | 'learning' | 'assets' | 'history' | 'work-auth';
 export type RecordPanel = 'activity' | 'identity' | 'roles';
@@ -117,7 +119,8 @@ export interface RecordPerformance {
 export interface SharedFeedback {
   id: string;
   from: string;
-  kind: 'Praise' | 'Suggestion';
+  /** 3306 (3): one of the company's feedback categories. */
+  kind: string;
   text: string;
   at: Date;
   goal?: string | null;
@@ -138,7 +141,7 @@ function SharedFeedbackCard({ items }: { items: SharedFeedback[] }) {
               <span>
                 <Text as="span" weight="medium">{f.from}</Text> · {formatDate(f.at)}
                 {f.goal ? ` · goal: ${f.goal}` : ''}
-                <Text as="p" size="sm">{f.text}</Text>
+                <Text as="p" size="sm">{richTextPlain(f.text)}</Text>
               </span>
               <Badge tone={f.kind === 'Praise' ? 'success' : 'info'}>{f.kind}</Badge>
             </li>
@@ -222,7 +225,7 @@ export interface LiveRecord {
   payAccess?: { latest: PayAccessRow | null; onRequest?: () => void } | null;
   /** null: no Time tab (no leave access). */
   time: { balances: { type: string; used: number; total: number }[]; unpaid: number | null; attendance?: { title: string; rows: [string, string][] } | null } | null;
-  documents: { rows: RecordDoc[]; hidden: number; onUpload?: () => void; onRequest?: () => void; onVerify?: (d: RecordDoc) => void; onReject?: (d: RecordDoc) => void; onDownload?: (d: RecordDoc) => void } | null;
+  documents: { rows: RecordDoc[]; hidden: number; /** Answer 3300 (10): files in the person's private locker (HR sees the count only). */ lockerCount?: number | null; onUpload?: () => void; onRequest?: () => void; onVerify?: (d: RecordDoc) => void; onReject?: (d: RecordDoc) => void; onDownload?: (d: RecordDoc) => void } | null;
   assets: { rows: RecordAsset[]; seats?: RecordSeat[]; onIssue?: () => void } | null;
   /** `company` names the company in the Person roles panel (PPL-35). */
   history: { rows: JobChange[]; roles: RecordRole[]; company?: string } | null;
@@ -231,6 +234,8 @@ export interface LiveRecord {
   onStartChange?: () => void;
   /** Header "Message": writes to the person (their work email). Not on one's own record. */
   onMessage?: () => void;
+  /** Answer 3332: the custom buttons this person sees on this record (the API checks each press again). */
+  customButtons?: { buttons: RecordButton[]; onPress: (id: string) => Promise<unknown> };
   /** PPL-46: the salary account abroad (HR menu, or the person's Pay tab). */
   onBankAbroad?: () => void;
   /** PPL-46 OnPayTab: the account abroad and the split, shown on the Pay tab when either is on file (read only). */
@@ -343,6 +348,7 @@ export function PersonWorkspace({ persona, relation, today, defaultTab = 'overvi
   // Message writes to the person at their work email (there is no in-app chat).
   const actions = live ? (
     <>
+      {live.customButtons && <CustomButtonBar buttons={live.customButtons.buttons} onPress={live.customButtons.onPress} />}
       {live.onMessage && (
         <Button icon={MessageSquare} onClick={live.onMessage}>
           Message
@@ -1048,6 +1054,11 @@ function DocumentsTab({ persona, rows: docs, hidden, actions }: { persona: Perso
       {hidden > 0 && (
         <Text size="sm" tone="secondary" as="p">
           {hidden} documents are Confidential or Special and not shown to you.
+        </Text>
+      )}
+      {actions?.lockerCount != null && actions.lockerCount > 0 && (
+        <Text size="sm" tone="secondary" as="p">
+          {actions.lockerCount === 1 ? '1 file' : `${actions.lockerCount} files`} in their private locker. Only they can open {actions.lockerCount === 1 ? 'it' : 'them'}.
         </Text>
       )}
     </div>

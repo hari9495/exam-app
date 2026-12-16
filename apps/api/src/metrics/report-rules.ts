@@ -221,6 +221,8 @@ const COMMON = [
   { key: "gender", label: "Gender" },
   { key: "dateOfBirth", label: "Date of birth" },
   { key: "age_band", label: "Age band" },
+  // Answer 3315 (3): length of service on the row's day (from the joining date; not a governed field).
+  { key: "service", label: "Length of service" },
 ];
 /** The governed field (item 106) a column, filter or group reads; null for the plain ones. */
 export const governedOf = (key: string): string | null =>
@@ -246,7 +248,7 @@ export function columnsOf(
   custom: readonly CustomDef[],
 ): ColumnInfo[] {
   if (s.columns) return [...s.columns];
-  const dims = new Set<string>([...PLACE_DIMS, ...Object.keys(RECORD_DIMS)]);
+  const dims = new Set<string>([...PLACE_DIMS, ...Object.keys(RECORD_DIMS), "service"]);
   return [
     ...COMMON.map((c) => ({
       ...c,
@@ -288,6 +290,8 @@ export interface ReportPlan {
   period: { from: string; to: string };
   sort: { field: string; dir: "asc" | "desc" } | null;
   chart: "table" | "bar" | "line" | "figure";
+  /** Answer 3315 (2): grouped figures beside the same period last year (absent: no comparison). */
+  compare?: "last_year";
 }
 
 const MONTH = /^20\d\d-(0[1-9]|1[0-2])$/;
@@ -351,6 +355,7 @@ export function parseReport(
       "period",
       "sort",
       "chart",
+      "compare",
     ],
     "The report",
   );
@@ -508,6 +513,11 @@ export function parseReport(
     );
   if (chart === "figure" && groupBy.length)
     throw new ReportError("One figure has no groups; remove them.");
+  const compare = input.compare ?? "none";
+  if (compare !== "none" && compare !== "last_year")
+    throw new ReportError("Compare with the same period last year, or nothing.");
+  if (compare === "last_year" && kind !== "grouped")
+    throw new ReportError("Rows are not compared with last year; choose figures.");
   return {
     v: 1,
     source: s.key,
@@ -519,6 +529,7 @@ export function parseReport(
     period: { from: p.from, to: p.to },
     sort,
     chart,
+    ...(compare === "last_year" ? { compare } : {}),
   };
 }
 

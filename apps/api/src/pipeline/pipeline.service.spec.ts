@@ -131,7 +131,7 @@ describe('PipelineService', () => {
     const out = await service.createJob(context, 'user-1', { title: 'Backend Eng' });
     expect(out).toEqual({ id: 'job-1', title: 'Backend Eng' });
     expect(create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ organizationId: 'org-1', title: 'Backend Eng', description: undefined, createdById: 'user-1', status: 'open' }),
+      data: expect.objectContaining({ organizationId: 'org-1', title: 'Backend Eng', createdById: 'user-1', status: 'open' }),
     });
     // Written in the job's own transaction, after the job.
     expect(auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ organizationId: 'org-1', action: 'job.created', entityType: 'job', entityId: 'job-1' }) });
@@ -2226,7 +2226,7 @@ describe('PipelineService', () => {
       const create = jest.fn().mockResolvedValue({ id: 'fb1', entryId: 'en1', authorUserId: 'user-1', note: null, rating: 5 });
       const tx = {
         pipelineEntry: { findFirst: jest.fn().mockResolvedValue({ id: 'en1', jobId: 'job-1' }) },
-        pipelineFeedback: { create },
+        pipelineFeedback: { create, findMany: jest.fn().mockResolvedValue([]) },
       };
       tenantPrisma.forTenant.mockImplementation((_c, fn) => fn(tx));
 
@@ -2245,7 +2245,7 @@ describe('PipelineService', () => {
       const create = jest.fn().mockResolvedValue({ id: 'fb1', entryId: 'en1' });
       const tx = {
         pipelineEntry: { findFirst: jest.fn().mockResolvedValue({ id: 'en1', candidateId: 'cand-1', candidate: { name: 'Asha Rao' } }) },
-        pipelineFeedback: { create },
+        pipelineFeedback: { create, findMany: jest.fn().mockResolvedValue([]) },
       };
       tenantPrisma.forTenant.mockImplementation((_c, fn) => fn(tx));
 
@@ -2263,13 +2263,68 @@ describe('PipelineService', () => {
       const create = jest.fn().mockResolvedValue({ id: 'fb1' });
       const tx = {
         pipelineEntry: { findFirst: jest.fn().mockResolvedValue({ id: 'en1', candidateId: 'c', candidate: { name: 'X' } }) },
-        pipelineFeedback: { create },
+        pipelineFeedback: { create, findMany: jest.fn().mockResolvedValue([]) },
       };
       tenantPrisma.forTenant.mockImplementation((_c, fn) => fn(tx));
 
       await service.addFeedback(context, 'user-1', 'en1', { rating: 4 });
 
       expect(notifications.createMentions).not.toHaveBeenCalled();
+    });
+
+    describe('rich note (answer 3328)', () => {
+      const T1 = '0b6f5c1e-2d3a-4b5c-8d9e-0f1a2b3c4d5e';
+      const GONE = '3e9c8f4b-5a6d-4e8f-b012-3c4d5e6f7081';
+      const FILE = '1c7a6d2f-3e4b-4c6d-9e0f-1a2b3c4d5e6f';
+      const mention = (id: string, n: string) => `<span data-type="mention" data-id="${id}" data-label="${n}">@${n}</span>`;
+      function richTx(files: { id: string; area: string; uploadedBy: string | null }[] = [], notes: (string | null)[] = []) {
+        const create = jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'fb1', ...data }));
+        const tx = {
+          pipelineEntry: { findFirst: jest.fn().mockResolvedValue({ id: 'en1', candidateId: 'cand-1', candidate: { name: 'Asha Rao' } }) },
+          pipelineFeedback: { create, findMany: jest.fn().mockResolvedValue(notes.map((note) => ({ note }))) },
+          user: { findMany: jest.fn().mockImplementation(({ where }) => Promise.resolve(where.id.in.filter((i: string) => i === T1 || i === 'user-1').map((id: string) => ({ id })))) },
+          file: { findMany: jest.fn().mockResolvedValue(files) },
+          $queryRaw: jest.fn(),
+        };
+        tenantPrisma.forTenant.mockImplementation((_c, fn) => fn(tx));
+        return { tx, create };
+      }
+
+      it('stores the cleaned HTML and sends text.mention only to active teammates mentioned, never the writer', async () => {
+        const { create } = richTx();
+        await service.addFeedback(context, 'user-1', 'en1', { note: `<p><b>Strong</b> ${mention(T1, 'Divya')} ${mention(GONE, 'Old')} ${mention('user-1', 'Me')}<script>alert(1)</script></p>` });
+        const note = create.mock.calls[0][0].data.note as string;
+        expect(note).toContain('<b>Strong</b>');
+        expect(note).toContain(`data-id="${T1}"`);
+        expect(note).toContain(' @Old ');
+        expect(note).not.toContain('script');
+        expect(notifications.notify).toHaveBeenCalledWith(context, 'user-1', [T1], 'text.mention', expect.objectContaining({ entityType: 'pipeline_entry', entityId: 'en1', linkPath: '/candidates/cand-1' }));
+        expect(notifications.createMentions).not.toHaveBeenCalled();
+      });
+
+      it("keeps the writer's own new picture and drops someone else's file", async () => {
+        const OTHER = '5abe016d-7c8f-4a01-9234-5e6f708192a3';
+        const img = (id: string) => `<img src="/api/v1/entries/en1/files/${id}" data-file-id="${id}" alt="x">`;
+        const { create } = richTx([{ id: FILE, area: 'rich-text', uploadedBy: 'user-1' }, { id: OTHER, area: 'rich-text', uploadedBy: 'user-9' }]);
+        await service.addFeedback(context, 'user-1', 'en1', { note: `<p>see</p><p>${img(FILE)}${img(OTHER)}</p>` });
+        const note = create.mock.calls[0][0].data.note as string;
+        expect(note).toContain(FILE);
+        expect(note).not.toContain(OTHER);
+      });
+
+      it('refuses a note that is empty once cleaned, and one over 5,000 characters of words', async () => {
+        const { create } = richTx();
+        await expect(service.addFeedback(context, 'user-1', 'en1', { note: '<p><script>x</script></p>' })).rejects.toThrow(BadRequestException);
+        await expect(service.addFeedback(context, 'user-1', 'en1', { note: `<p>${'a'.repeat(5001)}</p>` })).rejects.toThrow('5,000');
+        expect(create).not.toHaveBeenCalled();
+        expect(notifications.notify).not.toHaveBeenCalled();
+      });
+
+      it('keeps old plain text notes valid', async () => {
+        const { create } = richTx();
+        await service.addFeedback(context, 'user-1', 'en1', { note: 'plain < note', rating: 3 });
+        expect(create.mock.calls[0][0].data.note).toBe('plain < note');
+      });
     });
 
     it('throws BadRequestException when neither note nor rating is given, and never calls create', async () => {

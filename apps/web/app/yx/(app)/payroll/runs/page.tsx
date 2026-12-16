@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { PayrollHomeScreen, groupRuns, type HomeDues, type PayCalendarMonth, type PayGroupRef, type PayRun, type RunReadiness, type SetupEntity } from '@yukthix/ui/pay';
+import { PayrollHomeScreen, groupRuns, type HomeDues, type PayCalendarMonth, type PayGroupRef, type PayNotice, type PayNoticeInput, type PayRun, type RunReadiness, type SetupEntity } from '@yukthix/ui/pay';
 import { useYxPermissions } from '../../../../../lib/yx-org';
 import { payState, usePay, usePays, usePayWrite } from '../../../../../lib/yx-pay';
 import { useApi } from '../../../../../lib/yx-pay-5j';
@@ -34,6 +34,9 @@ export default function YxPayrollHomePage() {
   // Groups are named with their legal entity: two entities may each have a "Monthly staff".
   const named = groups.data?.map((g) => ({ ...g, name: `${g.name} · ${entities.data?.find((e) => e.id === g.legalEntityId)?.shortName ?? ''}` })) ?? null;
   const write = usePayWrite();
+  // Answer 3305 (8): notices to employees on their pay pages (payroll.setup.manage).
+  const canNotices = perms.has('payroll.setup.manage');
+  const notices = usePay<{ notices: PayNotice[]; entities: { id: string; name: string }[]; all: boolean }>(canNotices ? '/notices' : null);
   return (
     <PayrollHomeScreen
       live={{
@@ -51,6 +54,18 @@ export default function YxPayrollHomePage() {
         // Answer 2300: settled first: one click adds it to an off-cycle correction run.
         ...(perms.has('payroll.offcycle.prepare') ? { onAddToOffcycle: (id: string) => write<{ runId: string }>(`/corrections/${encodeURIComponent(id)}/offcycle`, {}) } : {}),
         calendar: month ? { cutOff: month.cutOff, payDate: month.payDate } : null,
+        ...(notices.data
+          ? {
+              notices: {
+                list: notices.data.notices,
+                entities: notices.data.entities,
+                allEntities: notices.data.all,
+                today: todayIndia(),
+                onCreate: (n: PayNoticeInput) => write('/notices', n),
+                onEnd: (n: PayNotice) => write(`/notices/${encodeURIComponent(n.id)}/end`, {}),
+              },
+            }
+          : {}),
         canPrepare: perms.has('payroll.run.prepare'),
         canOffcycle: perms.has('payroll.offcycle.prepare'),
         canApprove: perms.has('payroll.run.approve'),

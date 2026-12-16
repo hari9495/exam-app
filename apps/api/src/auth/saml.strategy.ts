@@ -21,7 +21,7 @@ import passport = require('passport');
 import { createHash } from 'crypto';
 import { PrismaService } from '@exam-platform/shared';
 import { SamlCacheProvider } from './saml-cache.provider';
-import { ProviderWithDomains, SsoService, samlMfaAsserted } from './sso.service';
+import { IDP_MFA_COUNTS, ProviderWithDomains, SsoService, samlMfaAsserted } from './sso.service';
 import { DEVICE_COOKIE } from './sessions.service';
 
 export interface SsoUser {
@@ -295,8 +295,9 @@ export class SamlStrategy implements OnModuleInit {
       return;
     }
     const assertion = typeof profile.getAssertion === 'function' ? profile.getAssertion() : null;
-    // The IdP's MFA claim counts only for a provider an admin has trusted for MFA (YX-IAM-01/04).
-    const mfaAsserted = provider.mfaTrusted && samlMfaAsserted(assertion, (profile.attributes as Record<string, unknown> | undefined) ?? {});
+    // The IdP's MFA claim counts only for a provider an admin has trusted for MFA (YX-IAM-01/04), and not at all
+    // while answer 3226 stands (IDP_MFA_COUNTS).
+    const mfaAsserted = IDP_MFA_COUNTS && provider.mfaTrusted && samlMfaAsserted(assertion, (profile.attributes as Record<string, unknown> | undefined) ?? {});
     done(null, { ...resolved.user, mfaAsserted, identityProviderId: provider.id, deviceIdHash: req.samlDeviceIdHash ?? null });
   }
 }

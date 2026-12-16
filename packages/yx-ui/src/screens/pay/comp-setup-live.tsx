@@ -133,6 +133,8 @@ export interface CompensationHistoryItem {
   annualCtc: string | null;
   previousCtc: string | null;
   reason: string | null;
+  /** Answer 3300 (8): the kind of pay change from the company's list. */
+  revisionReason?: string | null;
   requestedBy: { userId: string; name: string | null } | null;
   requestedAt: string | null;
   decidedBy: { userId: string; name: string | null } | null;
@@ -152,7 +154,7 @@ export function historyItems(items: CompensationHistoryItem[]): TimelineItem[] {
     const ctc = h.annualCtc ? formatINR(Number(h.annualCtc)) : 'the salary';
     const from = h.validFrom ? ` from ${dateText(h.validFrom)}` : '';
     const pct = h.previousCtc && h.annualCtc && Number(h.previousCtc) > 0 ? Math.round(((Number(h.annualCtc) - Number(h.previousCtc)) / Number(h.previousCtc)) * 100) : null;
-    const why = [h.reason, pct != null ? `${pct >= 0 ? '+' : ''}${pct}%` : null].filter(Boolean).join(', ');
+    const why = [h.revisionReason, h.reason, pct != null ? `${pct >= 0 ? '+' : ''}${pct}%` : null].filter(Boolean).join(', ');
     const tpl = h.template?.name ? ` · ${h.template.name} v${h.template.version}` : '';
     const action =
       h.kind === 'salary'
@@ -162,6 +164,77 @@ export function historyItems(items: CompensationHistoryItem[]): TimelineItem[] {
           : `asked for CTC ${ctc}${from}${why ? ` (${why})` : ''}: waiting for approval`;
     return { id: `${h.kind}-${h.changeId}`, actor: { name: h.requestedBy?.name ?? 'Someone' }, action, at: new Date(h.decidedAt ?? h.requestedAt ?? `${h.validFrom}T00:00:00`) };
   });
+}
+
+/** GET payroll/compensation-changes/letters-due (answer 3305 (7)). */
+export interface LetterDue {
+  changeId: string;
+  employeeId: string;
+  name: string;
+  code: string;
+  effectiveFrom: string;
+  newAnnualCtc: string;
+}
+
+/** Answer 3305 (7): every approved change still without its letter, issued at once with one signatory. */
+function BulkLettersDrawer({ due, onClose, onIssue }: { due: LetterDue[]; onClose: () => void; onIssue: NonNullable<LiveCompensation['onLettersBulk']> }) {
+  const { toast } = useToast();
+  const { busy, error, run } = useRun();
+  const [signatory, setSignatory] = useState('');
+  const [failed, setFailed] = useState<{ name: string; message: string }[]>([]);
+  const early = useTooEarly([...(signatory.trim().length < 2 ? [{ fieldId: 'bl-sign', message: 'Give the name of the person who signs the letters.' }] : []), ...(!due.length ? [{ fieldId: 'bl-sign', message: 'No approved change is waiting for its letter.' }] : [])]);
+  return (
+    <Drawer
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Revision letters due"
+      subtitle={`${due.length} approved ${due.length === 1 ? 'change' : 'changes'} without a letter`}
+      size="lg"
+      notice={error ? <InlineAlert tone="danger" title="The letters were not issued">{error}</InlineAlert> : undefined}
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          <Button
+            variant="primary"
+            loading={busy === 'bulk'}
+            onClick={() =>
+              !early.stop() &&
+              void run('bulk', async () => {
+                const r = await onIssue(due.map((d) => d.changeId), signatory.trim());
+                setFailed(r.failed.map((f) => ({ name: due.find((d) => d.changeId === f.changeId)?.name ?? 'Someone', message: f.message })));
+                toast({ tone: 'success', title: `${r.issued} revision ${r.issued === 1 ? 'letter' : 'letters'} issued.` });
+              })
+            }
+          >
+            Issue {due.length} {due.length === 1 ? 'letter' : 'letters'}
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-pay-stack">
+        {failed.length > 0 && (
+          <InlineAlert tone="warning" title={`${failed.length} not issued`}>
+            {failed.map((f) => `${f.name}: ${f.message}`).join(' ')}
+          </InlineAlert>
+        )}
+        <FormField id="bl-sign" label="Letters signed by" required error={early.errorOf('bl-sign')}>
+          <TextField value={signatory} onChange={setSignatory} />
+        </FormField>
+        <DataTable
+          label="Approved changes without a letter"
+          columns={[
+            { key: 'name', header: 'Employee', type: 'person', value: (d) => d.name, person: (d) => ({ name: d.name }), width: 200 },
+            { key: 'code', header: 'Code', value: (d) => d.code, width: 100 },
+            { key: 'from', header: 'From', value: (d) => d.effectiveFrom, render: (d) => dateText(d.effectiveFrom), width: 120 },
+            { key: 'ctc', header: 'New annual CTC', type: 'money', value: (d) => Number(d.newAnnualCtc), render: (d) => rupees(d.newAnnualCtc), width: 150 },
+          ]}
+          rows={due}
+          getRowId={(d) => d.changeId}
+          empty={<EmptyState title="Every approved change has its letter." />}
+        />
+      </div>
+    </Drawer>
+  );
 }
 
 export interface LiveCompensation {
@@ -175,10 +248,17 @@ export interface LiveCompensation {
   today: string;
   onPreview: (c: CompensationInput) => Promise<Breakup>;
   /** Changing pay: HR with the salary grant and the job-change right (founder 21 Oct 2026). Without it, no new salary. */
-  onSubmit?: (c: CompensationInput & { reason: string }) => Promise<{ changeId: string; status: string }>;
+  onSubmit?: (c: CompensationInput & { reason: string; revisionReason?: string }) => Promise<{ changeId: string; status: string }>;
+  /** Answer 3300 (7): change the currency net pay is paid in (HR with the salary grant; absent: not offered). */
+  onPayCurrency?: (currency: string, reason: string) => Promise<unknown>;
+  /** Answer 3300 (8): the company's kinds of pay change (Settings › Payroll); absent: none offered. */
+  revisionReasons?: string[];
   onLetter: (changeId: string, signatory: string) => Promise<{ referenceNo: string }>;
+  /** Answer 3305 (7): approved pay changes still without their revision letter (absent: no bulk issue). */
+  lettersDue?: LetterDue[] | null;
+  onLettersBulk?: (changeIds: string[], signatory: string) => Promise<{ issued: number; failed: { changeId: string; message: string }[] }>;
   profile: StatutoryProfile | null;
-  onSaveProfile: (p: { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent?: string; reason: string }) => Promise<unknown>;
+  onSaveProfile: (p: { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent?: string; ptOff?: boolean; reason: string }) => Promise<unknown>;
   /** PAY-42: the same CTC worked out with every template the person can use (nothing is kept). */
   onSuggest?: (annualCtc: string, effectiveDate: string) => Promise<SplitSuggestion[]>;
   /** PAY-42: whether a law changed after the options were made (checked before an option is used). */
@@ -300,7 +380,7 @@ export function LiveSuggestSplitDrawer({
   );
 }
 
-type ProfileForm = { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent: string; reason: string };
+type ProfileForm = { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent: string; ptOff?: boolean; reason: string };
 
 export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) {
   const { toast } = useToast();
@@ -312,6 +392,12 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   const blankForm = (): CompensationInput => ({ effectiveDate: p.today, templateVersionId: '', entryMode: 'ctc', annualCtc: '' });
   const [form, setForm] = useState<CompensationInput>(blankForm);
   const [reason, setReason] = useState('');
+  const [kind, setKind] = useState<string | null>(null);
+  // Answer 3300 (7): the pay currency dialog.
+  const [curOpen, setCurOpen] = useState(false);
+  const [curPick, setCurPick] = useState<string | null>(null);
+  const [curWhy, setCurWhy] = useState('');
+  const [curTried, setCurTried] = useState(false);
   const [preview, setPreview] = useState<Breakup | null>(null);
   const [signatory, setSignatory] = useState('');
   const [prof, setProf] = useState<ProfileForm>({ validFrom: p.today, pf: 'yes', esi: 'by_wage', vpfPercent: '0', reason: '' });
@@ -347,7 +433,15 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   const grossDiff = preview && cur?.package ? Number(preview.monthlyGross) - Number(cur.package.monthlyGross) : null;
   const profileNow = p.profile?.history.find((h) => !h.validTo) ?? null;
   const workOut = () => run('preview', async () => setPreview(await p.onPreview(form)));
-  const header = <PageHeader title="Compensation" description="A new or revised salary is a dated change that someone else approves. Its breakup is kept with it." />;
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const header = (
+    <PageHeader
+      title="Compensation"
+      description="A new or revised salary is a dated change that someone else approves. Its breakup is kept with it."
+      actions={p.lettersDue && p.onLettersBulk ? <Button onClick={() => setBulkOpen(true)}>Revision letters due ({p.lettersDue.length})</Button> : undefined}
+    />
+  );
+  const bulk = bulkOpen && p.lettersDue && p.onLettersBulk ? <BulkLettersDrawer due={p.lettersDue} onClose={() => setBulkOpen(false)} onIssue={p.onLettersBulk} /> : null;
   // No salary key: say so up front instead of offering a person search that can't show anything.
   if (p.state === 'no-access')
     return (
@@ -359,6 +453,7 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   return (
     <div className="yx-pay-stack">
       {header}
+      {bulk}
       <section className="yx-pay-panel" aria-label="Find a person">
         <FieldRow>
           <FormField id="cp-q" label="Find a person" error={searchEarly.errorOf('cp-q')}>
@@ -403,23 +498,66 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                     { label: 'Pay basis', value: cur.package?.payBasis === 'hourly' ? `Hourly rate${cur.package.rate ? ` · ${rupees(cur.package.rate)} an hour` : ''}` : cur.package?.payBasis === 'daily' ? `Daily rate${cur.package.rate ? ` · ${rupees(cur.package.rate)} a day` : ''}` : cur.package?.entryMode === 'fixed' ? 'Fixed amounts' : 'Annual CTC' },
                     { label: 'Effective', value: dateText(cur.validFrom) },
                     ...(cur.package ? [{ label: 'Monthly gross', value: rupees(cur.package.monthlyGross) }] : []),
+                    // Answer 3300 (7): shown once the company pays in other currencies, or the person is paid in one.
+                    ...(cur.payCurrency && (cur.payCurrency.enabled || cur.payCurrency.currency !== 'INR') ? [{ label: 'Paid in', value: cur.payCurrency.currency === 'INR' ? 'Rupees (INR)' : `${cur.payCurrency.currency}, worked out in rupees` }] : []),
                   ]
                 : []
             }
             actions={
-              p.onSubmit && (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    clearError();
-                    setRevise(true);
-                  }}
-                >
-                  {cur ? 'Revise compensation' : 'Set salary'}
-                </Button>
+              (p.onSubmit || (p.onPayCurrency && cur?.payCurrency?.enabled)) && (
+                <>
+                  {p.onPayCurrency && cur?.payCurrency?.enabled && (
+                    <Button
+                      onClick={() => {
+                        setCurPick(cur.payCurrency!.currency);
+                        setCurWhy('');
+                        setCurTried(false);
+                        setCurOpen(true);
+                      }}
+                    >
+                      Change pay currency
+                    </Button>
+                  )}
+                  {p.onSubmit && (
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        clearError();
+                        setRevise(true);
+                      }}
+                    >
+                      {cur ? 'Revise compensation' : 'Set salary'}
+                    </Button>
+                  )}
+                </>
               )
             }
           />
+          {p.onPayCurrency && cur?.payCurrency?.enabled && (
+            <ConfirmDialog
+              open={curOpen}
+              onOpenChange={setCurOpen}
+              title="Pay currency"
+              consequence="Pay is still worked out in rupees: PF, ESI, professional tax and income tax use only the rupee figures. The payslip adds the net pay in this currency at the latest rate on or before the month's end."
+              confirmLabel="Save"
+              onConfirm={async () => {
+                setCurTried(true);
+                if (!curPick || curWhy.trim().length < 3) return false;
+                await p.onPayCurrency!(curPick, curWhy.trim());
+                toast({ tone: 'success', title: `${p.employee!.name} is paid in ${curPick} from the next calculation.` });
+                return true;
+              }}
+            >
+              <FieldRow>
+                <FormField id="pc-currency" label="Paid in" required error={curTried && !curPick ? 'Choose a currency.' : undefined}>
+                  <Select aria-label="Paid in" value={curPick} onChange={setCurPick} options={(cur.payCurrency.choices ?? ['INR']).map((x) => ({ value: x, label: x }))} />
+                </FormField>
+                <FormField id="pc-reason" label="Reason" required error={curTried && curWhy.trim().length < 3 ? 'Say why (at least 3 letters).' : undefined}>
+                  <TextField value={curWhy} onChange={setCurWhy} placeholder="Posted to the US office" />
+                </FormField>
+              </FieldRow>
+            </ConfirmDialog>
+          )}
           <Tabs defaultValue="comp">
             <TabsList aria-label="Pay">
               <TabsTrigger value="comp">Compensation</TabsTrigger>
@@ -501,6 +639,7 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                         { label: 'PF', value: profileNow.pf === 'yes' ? 'Member' : 'Not a member' },
                         { label: 'Voluntary PF', value: `${profileNow.vpfPercent}%` },
                         { label: 'ESI', value: profileNow.esi === 'by_wage' ? 'By the wage limit' : profileNow.esi === 'yes' ? 'Yes' : 'No' },
+                        ...(profileNow.ptOff ? [{ label: 'Professional tax', value: 'Off' }] : []),
                       ]}
                     />
                   )}
@@ -517,6 +656,10 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                   </FormField>
                   <FormField id="sp-esi" label="ESI">
                     <Segment label="ESI" value={prof.esi} onChange={(v) => setProf({ ...prof, esi: v })} options={[{ value: 'by_wage', label: 'By wage limit' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+                  </FormField>
+                  {/* Answer 3305 (17): professional tax off for this one person, with the reason below (audited). */}
+                  <FormField id="sp-pt" label="Professional tax" helper={prof.ptOff ? 'None is deducted from this date. Say why below, for example an exempt category.' : undefined}>
+                    <Segment label="Professional tax" value={prof.ptOff ? 'off' : 'on'} onChange={(v) => setProf({ ...prof, ptOff: v === 'off' })} options={[{ value: 'on', label: "By the state's rule" }, { value: 'off', label: 'Off for this person' }]} />
                   </FormField>
                   <FormField id="sp-reason" label="Reason" required error={profileEarly.errorOf('sp-reason')}>
                     <TextField value={prof.reason} onChange={(v) => setProf({ ...prof, reason: v })} />
@@ -570,11 +713,12 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                   if (!preview) return void workOut();
                   if (submitEarly.stop()) return;
                   void run('submit', async () => {
-                    await p.onSubmit!({ ...form, reason: reason.trim() });
+                    await p.onSubmit!({ ...form, reason: reason.trim(), ...(kind ? { revisionReason: kind } : {}) });
                     toast({ tone: 'success', title: 'Sent for approval. It takes effect once someone else approves it.' });
                     setRevise(false);
                     setPreview(null);
                     setReason('');
+                    setKind(null);
                     submitEarly.reset();
                   });
                 }}
@@ -598,6 +742,11 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                 <FormField id="cp-reason" label="Reason" required error={submitEarly.errorOf('cp-reason')}>
                   <TextField value={reason} onChange={setReason} placeholder="Promotion, annual review" />
                 </FormField>
+                {p.revisionReasons?.length ? (
+                  <FormField id="cp-kind" label="Kind of change" optional>
+                    <Select aria-label="Kind of change" value={kind} onChange={setKind} options={p.revisionReasons.map((r) => ({ value: r, label: r }))} clearable />
+                  </FormField>
+                ) : null}
               </FieldRow>
               <FormField id="cp-basis" label="Paid by" required helper={(form.payBasis ?? 'monthly') === 'monthly' ? undefined : 'Pay follows approved timesheet hours or days; the breakup below still sets PF, ESI and the other lines.'}>
                 <Segment label="Paid by" value={form.payBasis ?? 'monthly'} onChange={(v) => change({ payBasis: v, ...(v === 'monthly' ? { rate: undefined } : {}) })} options={[{ value: 'monthly', label: 'Monthly' }, { value: 'hourly', label: 'Hourly rate' }, { value: 'daily', label: 'Daily rate' }]} />

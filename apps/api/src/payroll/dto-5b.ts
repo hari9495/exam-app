@@ -100,6 +100,11 @@ export class PayGroupDto {
   @Max(28)
   payDay!: number;
 
+  /** Answer 3305 (1): a pay date on a weekend or holiday: the working day before (default), after, or no change. */
+  @IsOptional()
+  @IsIn(['previous', 'next', 'none'])
+  payDayHoliday?: 'previous' | 'next' | 'none';
+
   /** Enterprise E5 (O17): payslips are shown this many days after the period ends (0: when published). */
   @IsOptional()
   @IsInt()
@@ -341,6 +346,13 @@ export class CompensationChangeDto extends CompensationInputDto {
   @MaxLength(1000)
   reason!: string;
 
+  /** Answer 3300 (8): the kind of change, one of the company's list (payroll.revision.reasons). */
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(60)
+  revisionReason?: string;
+
   /** YX-HIS-12: required for a date before the company's retro limit. */
   @IsOptional()
   @trim()
@@ -348,6 +360,18 @@ export class CompensationChangeDto extends CompensationInputDto {
   @MinLength(10)
   @MaxLength(1000)
   overrideReason?: string;
+}
+
+/** Answer 3300 (7): the currency a person's net pay is paid in. */
+export class PayCurrencyDto {
+  @Matches(/^[A-Z]{3}$/, { message: 'currency is a three-letter code such as INR or USD' })
+  currency!: string;
+
+  @trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(300)
+  reason!: string;
 }
 
 export class LetterDto {
@@ -360,6 +384,15 @@ export class LetterDto {
   @ValidateNested()
   @Type(() => ConfirmationDto)
   confirmation!: ConfirmationDto;
+}
+
+/** Answer 3305 (7): revision letters for these approved changes at once ("ISSUE 12 RL"). */
+export class BulkLetterDto extends LetterDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsUUID('all', { each: true })
+  changeIds!: string[];
 }
 
 export class AsOnDto {
@@ -398,6 +431,9 @@ export class StatutoryProfileDto {
   @IsOptional()
   @Matches(STATE)
   lwfState?: string;
+
+  /** Answer 3305 (17): professional tax off for this person; the reason below says why. */
+  @IsOptional() @IsBoolean() ptOff?: boolean;
 
   @trim()
   @IsString()

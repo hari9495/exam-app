@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import { ReviewAcknowledgeScreen, ReviewWorkspaceScreen, type Nominations, type PeerGroups, type ReviewDetail, PerfNoAccessScreen } from '@yukthix/ui/performance';
 import { loadState } from '../../../../../../lib/yx-org';
-import { perfState, usePerf, usePerfDownload, usePerfWrite, useReviewAssistant, refused } from '../../../../../../lib/yx-performance';
+import { perfState, usePerf, usePerfDownload, usePerfUpload, usePerfWrite, useReviewAssistant, refused } from '../../../../../../lib/yx-performance';
 
 // One review. The employee's released review is PRF-06 (acknowledge, with a disagreement in the same step); every other
 // view is the PRF-05 workspace (self, manager, former manager, skip-level, the chain above and HR). 360° nominations are
@@ -18,6 +18,7 @@ export default function YxReviewPage() {
   const canNominate = Boolean(nominations.data?.can.propose || nominations.data?.can.add);
   const write = usePerfWrite();
   const download = usePerfDownload();
+  const upload = usePerfUpload();
   // PRF-05 / PRF-06: the review as this viewer sees it, as a PDF (the API decides and records the download).
   const onDownload = () => download(`${base}/pdf`, 'review.pdf');
   const r = review.data;
@@ -50,6 +51,10 @@ export default function YxReviewPage() {
         // PRF-07 page (builder 2): nominating 360° reviewers, when the cycle has them and I may nominate.
         nominateHref: peerOn && canNominate ? `/yx/performance/reviews/${encodeURIComponent(id)}/nominations` : null,
         onDownload,
+        // 3306 (7): supporting files on my self review's goal answers.
+        onSelfFile: (itemId, file) => upload(`${base}/self-files`, file, { itemId }),
+        onOpenFile: (fileId) => download(`/supporting-files/${encodeURIComponent(fileId)}`, 'file'),
+        onRemoveFile: (fileId) => write('DELETE', `/supporting-files/${encodeURIComponent(fileId)}`),
       }}
     />
   );

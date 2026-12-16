@@ -10,7 +10,7 @@ import { REQUESTER_FIELDS } from '../rules-engine/forms';
 import { CatalogService } from './catalog.service';
 import { DeskActor, audit, emit, has, requireSetUp } from './desk-access';
 import { profileOf } from './people-facts';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { TicketsService } from './tickets.service';
 
 // SD-2.08 (US-B-127, US-G-049): joiner and leaver journeys. A journey is a list of catalogue items (each a bundle with

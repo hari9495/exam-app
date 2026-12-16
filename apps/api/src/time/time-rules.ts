@@ -94,7 +94,7 @@ function spanOf(base: string, on: string, s: Pick<DayRule, 'shiftStart' | 'shift
 
 export interface Conflict {
   on: string;
-  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night';
+  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night' | 'unavailable';
   message: string;
 }
 
@@ -321,7 +321,9 @@ export function presenceDay(signals: readonly { at: Date; state: 'active' | 'idl
  * (a work-from-home day, or field staff): remote. Nothing restricts the place, or the punch was refused: unknown.
  */
 export type WorkPlace = 'office' | 'remote' | 'unknown';
-export type DayPlaceRule = 'office_wins' | 'remote_wins' | 'first_punch';
+export type DayPlaceRule = 'office_wins' | 'remote_wins' | 'first_punch' | 'last_punch' | 'most_hours' | 'office_hours';
+/** A punch with its place and time, for the rules that weigh hours (answer 3299 (e)). */
+export interface PlacedPunch { place: WorkPlace; at: Date; kind: string }
 
 export function placeOf(p: { source: string; verdict: string; accepted: boolean }): WorkPlace {
   if (!p.accepted) return 'unknown';
@@ -330,11 +332,36 @@ export function placeOf(p: { source: string; verdict: string; accepted: boolean 
   return 'unknown';
 }
 
-/** A day's place from its accepted punches in time order, by the company's rule (attendance.day_place_rule). */
-export function dayPlace(places: readonly WorkPlace[], rule: DayPlaceRule): WorkPlace {
+/** Answer 3299 (e): minutes worked in the office and remotely, each check-in paired with the next check-out. */
+export function placeMinutes(punches: readonly PlacedPunch[]): { office: number; remote: number } {
+  const out = { office: 0, remote: 0 };
+  let open: PlacedPunch | null = null;
+  for (const p of punches) {
+    if (p.kind === 'in') open = p;
+    else if (p.kind === 'out' && open) {
+      if (open.place !== 'unknown') out[open.place] += Math.max(0, Math.round((p.at.getTime() - open.at.getTime()) / 60_000));
+      open = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * A day's place from its accepted punches in time order, by the company's rule (attendance.day_place_rule). Answer
+ * 3299 (e) adds the last punch, the most hours, and office when its hours reach `officeHours`; those two need the punch
+ * times (`punches`), else they fall back to office wins.
+ */
+export function dayPlace(places: readonly WorkPlace[], rule: DayPlaceRule, opts: { punches?: readonly PlacedPunch[]; officeHours?: number } = {}): WorkPlace {
   const known = places.filter((x) => x !== 'unknown');
   if (!known.length) return 'unknown';
   if (rule === 'first_punch') return known[0]!;
+  if (rule === 'last_punch') return known[known.length - 1]!;
+  if ((rule === 'most_hours' || rule === 'office_hours') && opts.punches && known.includes('office') && known.includes('remote')) {
+    const m = placeMinutes(opts.punches);
+    if (rule === 'most_hours') return m.office >= m.remote ? 'office' : 'remote';
+    return m.office >= (opts.officeHours ?? 4) * 60 ? 'office' : 'remote';
+  }
+  if (rule === 'most_hours' || rule === 'office_hours') return known.includes('office') ? 'office' : known[0]!;
   const wins = rule === 'office_wins' ? 'office' : 'remote';
   return known.includes(wins) ? wins : known[0]!;
 }
@@ -419,3 +446,33 @@ export function bradfordScore(dates: readonly string[]): { spells: number; days:
  * calendar year, even when the company does not open a window: December, for earned leave only.
  */
 export const encashByLaw = (law: string, covered: boolean, month: number): boolean => law === 'osh' && covered && month === 12;
+
+/**
+ * Answer 3299 (f): minutes of worked spans (check-in to check-out) inside the location's late-night window, e.g.
+ * '22-06' = 22:00 to 06:00 India time. A span may cross midnight; windows ending and starting around `on` both count.
+ */
+export function nightMinutes(spans: readonly { from: Date; to: Date }[], window: string, on: string): number {
+  const m = /^(\d{2})-(\d{2})$/.exec(window);
+  if (!m) return 0;
+  const [startH, endH] = [Number(m[1]), Number(m[2])];
+  const ist = (day: string, h: number) => new Date(`${day}T${String(h).padStart(2, '0')}:00:00+05:30`).getTime();
+  const shift = (day: string, n: number) => new Date(new Date(`${day}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+  const windows = [-1, 0].map((k) => [ist(shift(on, k), startH), ist(shift(on, k + 1), endH)] as const);
+  let total = 0;
+  for (const s of spans) for (const [a, b] of windows) total += Math.max(0, Math.min(s.to.getTime(), b) - Math.max(s.from.getTime(), a));
+  return Math.round(total / 60_000);
+}
+
+/** Check-in / check-out pairs from a day's punches in time order (a check-in with no check-out makes no span). */
+export function workSpans(punches: readonly { kind: string; at: Date }[]): { from: Date; to: Date }[] {
+  const out: { from: Date; to: Date }[] = [];
+  let open: Date | null = null;
+  for (const p of punches) {
+    if (p.kind === 'in') open = p.at;
+    else if (p.kind === 'out' && open) {
+      out.push({ from: open, to: p.at });
+      open = null;
+    }
+  }
+  return out;
+}

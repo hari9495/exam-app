@@ -4,6 +4,7 @@ import { Drawer } from '../../components/drawer';
 import { InlineAlert } from '../../components/feedback';
 import { ErrorSummary, FormField, useSaveErrors } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength } from '../../components/editor';
 import { useToastIfAny } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
@@ -44,6 +45,7 @@ export function GoalTemplateSheet({ template, departments, designations, onClose
   const lines = agendaLines(krs);
   const errors = [
     ...(title.trim().length >= 3 ? [] : [{ fieldId: 'gt-title', message: 'Say what the goal is, in at least 3 characters.' }]),
+    ...(richTextLength(description) > 1000 ? [{ fieldId: 'gt-desc', message: 'Keep the description to 1,000 characters.' }] : []),
     ...(kind === 'okr' && lines.length === 0 ? [{ fieldId: 'gt-krs', message: 'An objective needs at least one key result.' }] : []),
     ...(kind === 'okr' && lines.length > 10 ? [{ fieldId: 'gt-krs', message: 'Keep it to 10 key results or fewer.' }] : []),
   ];
@@ -53,7 +55,7 @@ export function GoalTemplateSheet({ template, departments, designations, onClose
     setSaving(true);
     setFailed(null);
     try {
-      await onSave({ title: title.trim(), description: description.trim() || null, kind, keyResults: kind === 'okr' ? lines : [], departmentId: dept, designationId: desig });
+      await onSave({ title: title.trim(), description: richTextIsEmpty(description) ? null : description, kind, keyResults: kind === 'okr' ? lines : [], departmentId: dept, designationId: desig });
       toast?.toast({ tone: 'success', title: 'Goal template saved' });
       onClose();
     } catch (e) {
@@ -92,8 +94,8 @@ export function GoalTemplateSheet({ template, departments, designations, onClose
       <FormField id="gt-title" label="Goal" required error={v.errorOf('gt-title')}>
         <TextField value={title} onChange={setTitle} maxLength={200} />
       </FormField>
-      <FormField id="gt-desc" label="Description" optional>
-        <TextArea value={description} onChange={setDescription} rows={3} maxLength={1000} />
+      <FormField id="gt-desc" label="Description" optional helper="Copied into each goal made from it. Up to 1,000 characters." error={v.errorOf('gt-desc')}>
+        <RichTextEditor value={description} onChange={setDescription} mergeFields={[]} />
       </FormField>
       <FormField id="gt-kind" label="Kind">
         <Segment label="Kind" value={kind} onChange={setKind} options={[{ value: 'kpi', label: 'KPI' }, { value: 'okr', label: 'Objective with key results' }]} />

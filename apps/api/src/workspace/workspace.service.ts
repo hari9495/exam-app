@@ -103,7 +103,7 @@ export interface HomeWidgets {
  */
 export interface FinanceHome {
   /** payroll.run.view, prepare or approve: regular runs, never void. */
-  runs?: { id: string; month: string; entity: string; status: string; people: number | null; net: string | null; payOn: string; preparedBy: string; preparedByMe: boolean; requestId: string | null; approveNow: boolean; preparedRole: string | null; submittedOn: string | null; variance: { flagged: number; threshold: string } }[];
+  runs?: { id: string; month: string; entity: string; status: string; people: number | null; net: string | null; payOn: string; preparedBy: string; preparedByMe: boolean; requestId: string | null; approveNow: boolean; preparedRole: string | null; submittedOn: string | null; variance: { flagged: number; threshold: string }; wageDeadline: { due: string; late: boolean } | null }[];
   /** expense.payout.manage: claims approved and not paid (not the person's own), bank files not released. */
   /** previous: claims to pay at the end of last month (rupees), only when on record and covering all the person sees now. */
   claims?: { count: number; amount: string; previous?: number; batches: { id: string; rows: number; total: string; payOn: string; madeBy: string; madeByMe: boolean }[] };
@@ -485,6 +485,12 @@ export class WorkspaceService {
       if (!support) {
         const asked = await this.service(ChangesService).askedIds(tx, org, me);
         if (asked) out.changesAsked = await tx.sdChange.count({ where: { organizationId: org, id: { in: asked }, stage: { in: ['approval', 'scheduled', 'in_progress', 'review'] } } });
+      }
+      // Answer 3303 (7): Petty cash shows once the company turned it on, to finance (top-ups waiting) and to a box's holder.
+      if (!support && (await tx.setting.findFirst({ where: { organizationId: org, key: 'expense.petty_cash', scopeType: 'tenant' }, select: { value: true } }))?.value === 'on') {
+        const holds = own ? await tx.pettyCashBox.count({ where: { organizationId: org, holderEmployeeId: own.id, status: 'open' } }) : 0;
+        if (keys.has('expense.payout.manage')) out.pettyCash = await tx.pettyCashEntry.count({ where: { organizationId: org, kind: 'top_up', status: 'pending' } });
+        else if (holds) out.pettyCash = 0;
       }
       if (keys.has('document.manage')) out.documentsToVerify = await tx.document.count({ where: { organizationId: org, status: 'uploaded' } });
       // People menu (PPL designs): accepted offers not yet onboarded; probations whose review is due or overdue (a manager's

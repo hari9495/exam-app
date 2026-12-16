@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CompensationScreen, type Breakup, type CompensationInForce, type EmployeeHit, type SalaryTemplate, type StatutoryProfile } from '@yukthix/ui/pay';
-import type { CompensationHistoryItem, LiveCompensation, SplitFreshness, SplitSuggestion } from '@yukthix/ui/pay';
+import type { CompensationHistoryItem, LetterDue, LiveCompensation, SplitFreshness, SplitSuggestion } from '@yukthix/ui/pay';
 import { payState, usePay, usePayWrite } from '../../../../../lib/yx-pay';
 import { usePeopleSearch } from '../../../../../lib/yx-pay-5b';
 import { todayIndia } from '../../../../../lib/yx-time';
@@ -23,6 +23,11 @@ export default function YxPayCompensationPage() {
   // the statutory profile.
   const perms = useYxPermissions();
   const changesPay = perms.has('employee.salary.manage') && perms.has('employee.change.manage');
+  // Answer 3305 (7): approved changes still without their revision letter (payroll.document.issue; otherwise no button).
+  const canIssue = perms.has('payroll.document.issue');
+  const lettersDue = usePay<LetterDue[]>(canIssue ? '/compensation-changes/letters-due' : null);
+  // Answer 3300 (8): the company's kinds of pay change.
+  const kinds = usePay<{ reasons: string[] }>(changesPay ? '/compensation-changes/reasons' : null);
   const live: LiveCompensation = {
     onSearch: search,
     employee,
@@ -38,6 +43,9 @@ export default function YxPayCompensationPage() {
     // A failed history read leaves the panel out; the salary in force still shows.
     history: history.isError ? undefined : (history.data ?? null),
     onPreview: (c) => write<Breakup>('/compensations/preview', { ...c, employeeId: employee!.id }),
+    revisionReasons: kinds.data?.reasons,
+    // Answer 3300 (7): the currency net pay is paid in (the salary grant; the API refuses one's own).
+    onPayCurrency: employee && perms.has('employee.salary.manage') ? (currency, reason) => write(`/employees/${id}/pay-currency`, { currency, reason }, 'PUT') : undefined,
     onSubmit: changesPay ? (c) => write<{ changeId: string; status: string }>(`/employees/${id}/compensation-changes`, { ...c, employeeId: employee!.id }) : undefined,
     onLetter: (changeId, signatory) =>
       write<{ referenceNo: string }>(`/compensation-changes/${encodeURIComponent(changeId)}/letter`, {
@@ -47,6 +55,17 @@ export default function YxPayCompensationPage() {
           impact: [{ label: 'Person', value: employee!.name }],
         },
       }),
+    ...(canIssue && lettersDue.data
+      ? {
+          lettersDue: lettersDue.data,
+          onLettersBulk: (changeIds: string[], signatory: string) =>
+            write<{ issued: number; failed: { changeId: string; message: string }[] }>('/compensation-changes/letters', {
+              changeIds,
+              signatory,
+              confirmation: { phrase: `ISSUE ${changeIds.length} RL`, impact: [{ label: 'Letters', value: String(changeIds.length) }] },
+            }),
+        }
+      : {}),
     profile: profile.data ?? null,
     onSaveProfile: (p) => write(`/employees/${id}/statutory-profile`, p, 'PUT'),
   };

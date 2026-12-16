@@ -1,7 +1,7 @@
 'use client';
 
 import { ToastProvider } from '@yukthix/ui';
-import { ResultAppealScreen, type LiveResult } from '@yukthix/ui/assessments';
+import { CandidateAppScreen, ResultAppealScreen, useCandidatePhone, type LiveResult } from '@yukthix/ui/assessments';
 import { fileAsDataUri, useAttemptQuery, useCandidateBrand, useCandidateCertificate, useRunnerActions } from '../../../lib/hooks/useAttempt';
 import { isAttemptStarted } from '../../../lib/types';
 
@@ -13,6 +13,8 @@ export default function CandidateResultPage() {
   const certificate = useCandidateCertificate();
   const brand = useCandidateBrand();
   const actions = useRunnerActions();
+  // Answer 3336 (PRC-31): on a phone, the candidate app view of the same result.
+  const phone = useCandidatePhone();
   const state = current && isAttemptStarted(current) ? current : null;
   const f = state?.feedback ?? null;
   const live: LiveResult = {
@@ -50,7 +52,7 @@ export default function CandidateResultPage() {
   // The kit's toasts need their provider; the candidate layout has only the older one.
   return (
     <ToastProvider>
-      <ResultAppealScreen live={live} />
+      {phone ? <CandidateAppScreen live={{ view: 'result', result: live }} /> : <ResultAppealScreen live={live} />}
     </ToastProvider>
   );
 }

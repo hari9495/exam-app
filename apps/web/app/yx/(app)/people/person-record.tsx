@@ -7,6 +7,7 @@ import { AboutMeDialog, AskDocumentDialog, ChangeActionDrawer, ClearAboutMeDialo
 import { CancelDialog, ChangeDialog, PersonalDialog, type ProfileRequest, type ProfileView, type RevealField } from '@yukthix/ui/access';
 import { draftForm, type AsOfView, type HistoryView, type PersonOption } from '@yukthix/ui/history';
 import type { AssetRow, QueueDocument } from '@yukthix/ui/lifecycle';
+import { feedbackKindLabel } from '@yukthix/ui/performance';
 import { todayIst, useOrg, useYxPermissions, type Reference } from '../../../../lib/yx-org';
 import { useChangeOptions, useMove, usePeople, usePeopleRead, usePeopleWrite, useRaiseChange } from '../../../../lib/yx-people';
 import { liveSplit, type PaySplitView } from '../../../../lib/yx-pay-split';
@@ -18,6 +19,7 @@ import { usePerf } from '../../../../lib/yx-performance';
 import { reportErrors } from './report-errors';
 import { useLearning } from '../../../../lib/yx-learning';
 import { usePhone } from '../../../../lib/yx-phone';
+import { useRecordButtons } from '../../../../lib/yx-custom-buttons';
 
 /** Item 106: the personal form's fields and the governed field each belongs to. */
 const GOVERNED_PERSONAL: Record<string, string> = { dateOfBirth: 'dateOfBirth', gender: 'gender', personalEmail: 'personalEmail', personalPhone: 'personalPhone', addressLine1: 'address', addressLine2: 'address', city: 'address', stateCode: 'address', postalCode: 'address', country: 'address' };
@@ -79,6 +81,8 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
   const today = todayIst();
   const me = usePeople<{ employeeId: string }>('/me');
   const personId = personParam ?? me.data?.employeeId ?? null;
+  // Answer 3332: the custom buttons this person sees here.
+  const customButtons = useRecordButtons('person', personId);
   const asOfParam = params.get('asOf');
   const hr = perms.has('employee.profile.view');
   const canChange = perms.has('employee.change.manage');
@@ -97,6 +101,8 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
   const docs = useLife<PersonDocs>(
     self ? '/documents/me' : person.data && (perms.has('document.view') || perms.has('document.manage')) ? `/documents/people/${id(person.data.id)}` : teamView && profile.data?.personId ? `/documents/team/${id(profile.data.personId)}` : null,
   );
+  // Answer 3300 (10): HR sees how many files the person keeps in their private locker, never the files.
+  const locker = useLife<{ count: number }>(!self && person.data && perms.has('document.view') ? `/documents/people/${id(person.data.id)}/locker-count` : null);
   // PPL-50: a manager's requests to see their team's pay (their own, newest first) and the company's defaults.
   const payAsks = usePeople<{ days: number; scope: 'team' | 'person'; team: { id: string; name: string }[]; requests: PayAccessRow[] }>(teamView ? '/pay-access/mine' : null);
   // PPL-42: "Re-verification due" for the person, HR with document.manage, or the manager (the API decides).
@@ -288,6 +294,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
       ? {
           rows: docRows(docList, today),
           hidden: 0,
+          lockerCount: locker.data?.count ?? null,
           ...(docs.data.canManage && docs.data.askable.length ? { onRequest: () => setDocDialog({ kind: 'request' }) } : {}),
           // HR uploads on the person's behalf (the API checks document.manage in scope and scans the file).
           ...(docs.data.canManage && !self && docs.data.askable.length ? { onUpload: () => setUploading(true) } : {}),
@@ -315,6 +322,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
     ...(!canChange && !self && !hr && perms.has('request.raise_on_behalf') ? { onStartChange: () => router.push(`/yx/people/changes?person=${p}`) } : {}),
     // Message: the person's work email in the viewer's mail app (there is no in-app chat).
     ...(!self && workEmail ? { onMessage: () => window.location.assign(`mailto:${workEmail}`) } : {}),
+    ...(customButtons ? { customButtons } : {}),
     // PPL-46: the salary account abroad goes to approval like any bank change (HR with identity change rights, or the person).
     ...(prof?.can.requestChange ? { onBankAbroad: () => router.push(self ? '/yx/me/bank-abroad' : `/yx/people/directory/${p}/bank-abroad`) } : {}),
     ...(prof?.can.editWork ? { onEditWorkPhone: () => setPhoneOpen(true) } : {}),
@@ -327,7 +335,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
     activity: activity.data ? activity.data.entries.map((e) => ({ id: e.id, kind: e.kind, actor: e.actor ? { name: e.actor } : null, at: new Date(e.at), text: e.text })) : null,
     performance:
       perfAllowed && (goals.data || reviews.data) && personId
-        ? { ...performanceData(periods.data ?? [], periodId, goals.data?.goals ?? [], reviews.data ?? [], meetings.data?.meetings ?? [], personId, name, today), feedback: feedbackCounts.data ? `${feedbackCounts.data.received} received · ${feedbackCounts.data.given} given` : null, onOpenGoals: () => router.push('/yx/performance/goals'), sharedFeedback: shared.data?.items.map((f) => ({ id: f.id, from: f.from, kind: f.kind === 'praise' ? ('Praise' as const) : ('Suggestion' as const), text: f.text, goal: f.goal, at: new Date(f.at) })) }
+        ? { ...performanceData(periods.data ?? [], periodId, goals.data?.goals ?? [], reviews.data ?? [], meetings.data?.meetings ?? [], personId, name, today), feedback: feedbackCounts.data ? `${feedbackCounts.data.received} received · ${feedbackCounts.data.given} given` : null, onOpenGoals: () => router.push('/yx/performance/goals'), sharedFeedback: shared.data?.items.map((f) => ({ id: f.id, from: f.from || 'Anonymous colleague', kind: feedbackKindLabel(f.kind), text: f.text, goal: f.goal, at: new Date(f.at) })) }
         : null,
     workAuth: workAuth.data
       ? {

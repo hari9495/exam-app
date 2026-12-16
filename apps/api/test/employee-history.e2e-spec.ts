@@ -215,6 +215,19 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
         .send(join({ givenName: 'Selvi', legalEntityId: ids.tn, joinedOn: joinOld, assignment: { ...join({}).assignment, locationId: ids.hsr, departmentId: ids.prod, managerEmployeeId: ids.divya, costCentres: [{ costCentreId: ids.ccTn, percent: '100' }] } }))
         .expect(201);
       expect(prefixed.body.employeeCode).toBe('KFT-0001');
+      // Answer 3300 (2): for this entity only, 3 digits and the location's code; that location runs its own series.
+      const entitySetting = (key: string, value: string, who: Who = 'adminA') => api(who, 'put', '/org/settings').send({ key, value, scopeType: 'legal_entity', scopeId: ids.tn });
+      await entitySetting('employee_code.number_width', '2').expect(400);
+      await entitySetting('employee_code.number_width', '3').expect(200);
+      await entitySetting('employee_code.location_code', 'on').expect(200);
+      const located = await api('adminA', 'post', '/people/employees')
+        .send(join({ givenName: 'Meena', legalEntityId: ids.tn, joinedOn: joinOld, assignment: { ...join({}).assignment, locationId: ids.hsr, departmentId: ids.prod, managerEmployeeId: ids.divya, costCentres: [{ costCentreId: ids.ccTn, percent: '100' }] } }))
+        .expect(201);
+      expect(located.body.employeeCode).toBe('KFT-HSR-001');
+      // Negative: someone without the settings right is refused.
+      await entitySetting('employee_code.location_code', 'off', 'outsiderA').expect(403);
+      await entitySetting('employee_code.location_code', 'off').expect(200);
+      await entitySetting('employee_code.number_width', '4').expect(200);
       await api('adminA', 'put', `/org/legal-entities/${ids.tn}`).send({ name: 'Kaveri TN', shortName: 'KFPL-TN', employeeCodePrefix: null }).expect(200);
     });
 
@@ -239,7 +252,7 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
       await api('adminA', 'post', '/people/employees').send(join({ givenName: 'X', joinedOn: addDays(joinArjun, -30), assignment: { ...join({}).assignment, managerEmployeeId: ids.arjun } })).expect(400);
       await api('hrA', 'post', '/people/employees').send(join({ givenName: 'X', joinedOn: today, assignment: { ...join({}).assignment, costCentres: [{ costCentreId: ids.cc1, percent: '50' }] } })).expect(400);
       await api('hrA', 'post', '/people/employees').send(join({ givenName: 'X', joinedOn: today, isAdmin: true })).expect(400); // not whitelisted
-      expect((await auditActions('employee.created')).length).toBe(7); // includes Selvi, hired under the KFT- prefix
+      expect((await auditActions('employee.created')).length).toBe(8); // includes Selvi (KFT- prefix) and Meena (answer 3300 (2) location code)
     });
 
     it('as on a date: the facts in force, nothing before joining, pay only with pay access', async () => {
@@ -527,8 +540,8 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
 
     it('the people list: HR everyone, a manager themselves and their current team', async () => {
       const names = (who: Who) => api(who, 'get', '/people/employees').expect(200).then((r) => r.body.map((p: { name: string }) => p.name).sort());
-      expect(await names('hrA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Kavya', 'Lakshmi Venkatesan', 'Ravi', 'Selvi']);
-      expect(await names('divyaA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Selvi']);
+      expect(await names('hrA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Kavya', 'Lakshmi Venkatesan', 'Meena', 'Ravi', 'Selvi']);
+      expect(await names('divyaA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Meena', 'Selvi']);
       expect(await names('kavyaA')).toEqual(['Kavya', 'Ravi']);
       expect(await names('arjunA')).toEqual(['Arjun Kulkarni']);
     });

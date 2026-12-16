@@ -24,8 +24,13 @@ const nextConfig = {
   // path, which admits the panel role), which resolves the old redirect loop. permanent:false keeps
   // this reversible.
   // The SSO and Google / Microsoft callbacks carry a one-time code in the fragment; nothing about it may leak onward.
+  // Answer 3332 (2): a public web form is the one page a company may put inside its own website (the embed code), so only
+  // its route says any site may frame it; every other route keeps its headers as they are.
   async headers() {
-    return ['/sso/callback', '/yx/sign-in/callback'].map((source) => ({ source, headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] }));
+    return [
+      ...['/sso/callback', '/yx/sign-in/callback'].map((source) => ({ source, headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] })),
+      { source: '/yx/forms/:org/:token', headers: [{ key: 'Content-Security-Policy', value: 'frame-ancestors *' }, { key: 'Referrer-Policy', value: 'no-referrer' }] },
+    ];
   },
   async redirects() {
     const routes = ['/dashboard', '/exams', '/walk-in-groups', '/analytics/hiring', '/message-templates', '/offer-template'];

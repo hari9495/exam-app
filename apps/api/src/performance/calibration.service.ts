@@ -8,7 +8,7 @@ import { ScopeUser, Viewer, buildViewer, tenantWide } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { holdersOf } from '../time/time-core';
 import { bandFor } from './perf-rules';
-import { changeProblem, distribution, guideForScale, guideProblem, parseGuideShares, type Guide } from './calibration-rules';
+import { changeProblem, distribution, guideForScale, guideProblem, parseGuideShares, type Guide, NINE_BOX_DEFAULT, parseNineBoxLabels } from './calibration-rules';
 import type { CalibrationChangeDto, PotentialDto, SessionDto } from './review-dto';
 
 // Performance batch PM6 (M06-BUILD-DESIGN §11; PM-6.01, 6.02): calibration sessions.
@@ -188,6 +188,8 @@ export class PerformanceCalibrationService {
         scale: sc,
         rows,
         distribution: distribution(rows, sc.bands.map((b) => b.label), guide, min),
+        // 3306 (10): the company's names for the 9 boxes (today's names by default; a bad saved value falls back to them).
+        boxLabels: ((x) => ('labels' in x ? x.labels : (parseNineBoxLabels(NINE_BOX_DEFAULT) as { labels: Record<string, string> }).labels))(parseNineBoxLabels(await settingFor(tx, c, 'perf.nine_box.labels', { legalEntityId: '' }))),
         changes: changes.map((x) => ({ reviewId: x.reviewId, employee: rows.find((r) => r.reviewId === x.reviewId)?.employee ?? '', from: num(x.fromScore), to: num(x.toScore), fromBand: x.fromBand, toBand: x.toBand, reason: x.reason, at: x.at.toISOString(), by: x.byUserId ? (users.get(x.byUserId) ?? '') : '' })),
         can: { change: facilitator && s.status === 'open', signOff: facilitator && s.status === 'open', potential: facilitator && s.status === 'open' },
       };

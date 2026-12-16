@@ -399,4 +399,39 @@ describe('Time follow-ups', () => {
       expect(credits).toHaveLength(2);
     });
   });
+
+  // Answer 3300 (4): the day's first check-in picks the shift starting nearest it, for that day only; off by default; a
+  // published roster day is never changed; only settings holders turn it on.
+  describe('Shift picked from the check-in time (answer 3300 (4))', () => {
+    it('off by default; on, the first check-in takes the nearest shift for today only; a rostered day stays', async () => {
+      const at = DateTime.now().setZone(ZONE);
+      const start = at.hour * 60 + at.minute;
+      const end = (start + 480) % 1440;
+      ids.auto = (await api('adminA', 'post', '/time/shifts').send({ code: `AU${run.slice(0, 4).toUpperCase()}`, name: 'Auto test', colour: 'teal', night: end < start, validFrom: today, start, end, graceMinutes: 10, halfDayMinutes: 240, fullDayMinutes: 450, breakMinutes: 30, breakAboveMinutes: 300 }).expect(201)).body.id;
+      const autoRow = (e: string) => inA((tx) => tx.rosterEntry.findFirst({ where: { employeeId: e, workOn: asDate(today), source: 'auto' } }));
+      // The test's requests come from this machine: the office network of these people's sites includes it, so each
+      // check-in is accepted (a refused one never picks a shift, and the negatives below would prove nothing).
+      await inA((tx) => tx.location.updateMany({ where: { id: { in: [ids.locA!, ids.locDepot!] } }, data: { ipRanges: ['127.0.0.0/8', '::1/128'] } }));
+      // Off (default): a check-in changes nothing.
+      expect((await api('ro4', 'post', '/time/me/punch').send({ kind: 'in' }).expect(200)).body.accepted).toBe(true);
+      expect(await autoRow(ids.ro4Emp)).toBeNull();
+      // Negative: the wrong role and a window not offered are refused.
+      await api('emp', 'put', '/org/settings').send({ key: 'attendance.auto_shift', scopeType: 'tenant', value: '30' }).expect(403);
+      await api('adminA', 'put', '/org/settings').send({ key: 'attendance.auto_shift', scopeType: 'tenant', value: '45' }).expect(400);
+      await setting('attendance.auto_shift', '30');
+      // A published roster day stays as the manager set it.
+      await inA((tx) => tx.rosterEntry.create({ data: { organizationId: org.A.id, employeeId: ids.ro3Emp, workOn: asDate(today), shiftId: null, isOff: true, published: true } }));
+      expect((await api('ro3', 'post', '/time/me/punch').send({ kind: 'in' }).expect(200)).body.accepted).toBe(true);
+      expect(await autoRow(ids.ro3Emp)).toBeNull();
+      // On: the first check-in takes the shift starting now, for today only; audited.
+      expect((await api('emp', 'post', '/time/me/punch').send({ kind: 'in' }).expect(200)).body.accepted).toBe(true);
+      const row = await autoRow(ids.empEmp);
+      expect(row).toMatchObject({ shiftId: ids.auto, published: true, changeReason: 'Picked from the check-in time' });
+      expect(await inA((tx) => tx.rosterEntry.findFirst({ where: { employeeId: ids.empEmp, workOn: asDate(d(1)) } }))).toBeNull();
+      expect(await inA((tx) => tx.auditLog.count({ where: { action: 'time.roster.auto_shift', entityId: ids.empEmp } }))).toBe(1);
+      // Company B never sees A's shift picked.
+      expect(await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.rosterEntry.count({ where: { employeeId: ids.empEmp } }))).toBe(0);
+      await setting('attendance.auto_shift', 'off');
+    });
+  });
 });

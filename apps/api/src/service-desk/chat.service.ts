@@ -11,7 +11,7 @@ import { deskReason } from './surveys.service';
 import { maskPii } from './pii';
 import { profileOf } from './people-facts';
 import { Requester, RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { OPEN_STATES, TicketsService, asDeskJob } from './tickets.service';
 
 // SD-2.17 … SD-2.19 (US-B-132, US-B-135, US-G-056, US-G-059): live chat on our own socket.io server (D1) and the

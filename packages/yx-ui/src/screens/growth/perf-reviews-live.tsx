@@ -13,7 +13,8 @@ import { PlainTable } from '../../components/plain-table';
 import { Drawer } from '../../components/drawer';
 import { ConfirmDialog } from '../../components/overlay';
 import { FieldRow, FormField } from '../../components/field';
-import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { NumberField, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { MultiSelect, Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
@@ -26,7 +27,7 @@ import { dayKey } from '../../lib/dates';
 import type { Choice, CycleInput, CycleStage, Disagreement, EligibilityRow, EntryInput, PeerConfig, PeerGroups, Preflight, ReviewCycle, ReviewDetail, ReviewEntry, TemplateKind } from '../performance/live/types';
 import { CalibrationPlan, ConfidentialTag, PotentialChoice, GrowthFrame, RatingScale, ScoreBand, SplitLayout, StageTrack, type PlannedSession } from './growth-kit';
 import { reviewStages, reviewScore } from './growth-logic';
-import { PerfReasonDialog, PERF_LINKS } from './perf-goals-live';
+import { PerfReasonDialog, PERF_LINKS, SupportingFiles } from './perf-goals-live';
 import { day, type LoadState } from './perf-live-data';
 import { ReviewAssistantPanel, type LiveReviewAssistant } from './perf-assistant';
 import { ReviewKudosPanel } from './review-kudos';
@@ -91,6 +92,8 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
   const [depts, setDepts] = useState<string[]>(departmentsOf(x?.population));
   const [cutoff, setCutoff] = useState<number | null>(x?.eligibilityRules.cutoffMonths ?? 3);
   const [rateLeavers, setRateLeavers] = useState(x?.eligibilityRules.rateLeavers ?? false);
+  const [notice, setNotice] = useState<'skip' | 'include'>(x?.eligibilityRules.notice ?? 'skip');
+  const [probation, setProbation] = useState<'skip' | 'include'>(x?.eligibilityRules.probation ?? 'include');
   const [templateId, setTemplateId] = useState<string | null>(x?.templateId ?? null);
   const [withSelf, setWithSelf] = useState(x ? Boolean(stage('self')) : true);
   const [selfDue, setSelfDue] = useState<Date | null>(fromDay(stage('self')?.dueOn));
@@ -136,7 +139,7 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
     templateId: templateId!,
     population: depts.length ? { id: 'root', join: 'and', items: [{ id: 'dept', field: 'department_id', operator: 'one_of', value: depts }] } : null,
     stages: [...(withSelf ? [{ key: 'self' as const, dueOn: toDay(selfDue)! }] : []), { key: 'manager' as const, dueOn: toDay(mgrDue)! }, ...(withSkip ? [{ key: 'skip' as const, dueOn: toDay(skipDue)! }] : [])],
-    eligibilityRules: { cutoffMonths: cutoff ?? 0, rateLeavers },
+    eligibilityRules: { cutoffMonths: cutoff ?? 0, rateLeavers, notice, probation },
     calibration: withCal ? sessions : [],
     ...(version !== null ? { version } : {}),
   });
@@ -263,6 +266,10 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
                 <FormField label="Leavers">
                   <RadioGroup aria-label="Leavers" value={rateLeavers ? 'rate' : 'close'} onChange={(v) => setRateLeavers(v === 'rate')} options={[{ value: 'close', label: 'Closed without a rating' }, { value: 'rate', label: 'Rated like everyone else' }]} />
                 </FormField>
+                <FieldRow>
+                  <Segment<'skip' | 'include'> label="People serving notice" value={notice} onChange={setNotice} options={[{ value: 'skip', label: 'Skip' }, { value: 'include', label: 'Include' }]} />
+                  <Segment<'skip' | 'include'> label="People on probation" value={probation} onChange={setProbation} options={[{ value: 'include', label: 'Include' }, { value: 'skip', label: 'Skip' }]} />
+                </FieldRow>
                 <Text size="sm" tone="secondary">
                   Mid-cycle joiners are reviewed for the months they served, and the increment is prorated. A person who moves team is reviewed by their manager on the day the review starts; the earlier manager can be asked for input.
                 </Text>
@@ -274,9 +281,11 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
                   {preflight ? (
                     <ul>
                       <li>{preflight.reviewed} people reviewed</li>
-                      <li>{preflight.excluded} left out (served fewer than {cutoff} months, or left)</li>
+                      <li>{preflight.excluded} left out (served fewer than {cutoff} months, left, or skipped below)</li>
                       <li>{preflight.protectedLeave} on protected leave (counted as served)</li>
                       <li>{preflight.leavers} leavers {rateLeavers ? 'rated' : 'closed without a rating'}</li>
+                      {preflight.notice ? <li>{preflight.notice} left out while serving notice</li> : null}
+                      {preflight.probation ? <li>{preflight.probation} left out while on probation</li> : null}
                     </ul>
                   ) : (
                     <Text size="sm">Count them once the steps are filled in. The draft is saved to count.</Text>
@@ -400,7 +409,7 @@ export interface LiveControlRoom {
   calibration?: ReactNode;
 }
 
-const RULE: Record<EligibilityRow['rule'], string> = { included: 'Included', excluded_cutoff: 'Joined after the cut-off', leaver: 'Left', transfer_split: 'Moved team', protected_leave: 'Protected leave (counted as served)', override: 'Changed by HR' };
+const RULE: Record<EligibilityRow['rule'], string> = { included: 'Included', excluded_cutoff: 'Joined after the cut-off', leaver: 'Left', transfer_split: 'Moved team', protected_leave: 'Protected leave (counted as served)', override: 'Changed by HR', notice: 'Serving notice', probation: 'On probation' };
 const DISAGREEMENT: Record<Disagreement['status'], { label: string; tone: 'warning' | 'info' | 'success' | 'neutral' }> = { open: { label: 'Waiting for HR', tone: 'warning' }, answered: { label: 'Answered', tone: 'info' }, upheld: { label: 'Upheld', tone: 'success' }, not_upheld: { label: 'Not upheld', tone: 'neutral' } };
 const STAGE_NAME: Record<string, string> = { self: 'Self review', manager: 'Manager review', skip: 'Skip-level review' };
 
@@ -567,8 +576,8 @@ export function LiveCycleControlRoom({ live, defaultTab, defaultStage }: { live:
                 <li key={d.id} className="yx-growth-list__item">
                   <div className="yx-growth-list__main">
                     <span className="yx-growth-list__title">{d.employee}</span>
-                    <p className="yx-growth-p">{d.text}</p>
-                    {d.hrNote && <span className="yx-growth-meta">HR: {d.hrNote}</span>}
+                    <RichTextEditor readOnly value={d.text} aria-label={`Disagreement from ${d.employee}`} />
+                    {d.hrNote && <span className="yx-growth-meta">HR: {richTextPlain(d.hrNote)}</span>}
                   </div>
                   <Badge tone={DISAGREEMENT[d.status].tone}>{DISAGREEMENT[d.status].label}</Badge>
                   <Button size="sm" onClick={() => live.onOpenReview(d.reviewId)}>
@@ -702,20 +711,20 @@ function DecideDialog({ item, onClose, onSave }: { item: Disagreement; onClose: 
       confirmLabel="Send answer"
       onConfirm={async () => {
         setTried(true);
-        if (note.trim().length < 3) {
+        if (richTextLength(note) < 3 || richTextLength(note) > 2000) {
           document.getElementById('dd-note')?.focus();
           return false;
         }
-        await onSave(status, note.trim());
+        await onSave(status, note);
         onClose();
       }}
     >
-      <Text as="p">{item.text}</Text>
+      <RichTextEditor readOnly value={item.text} aria-label={`Disagreement from ${item.employee}`} />
       <FormField id="dd-status" label="Outcome">
         <Segment label="Outcome" value={status} onChange={setStatus} options={[{ value: 'answered', label: 'Answered' }, { value: 'upheld', label: 'Upheld' }, { value: 'not_upheld', label: 'Not upheld' }]} />
       </FormField>
-      <FormField id="dd-note" label="Note to the employee" required error={tried && note.trim().length < 3 ? 'Enter a note of at least 3 characters.' : null} helper="If upheld, reopen the review so the manager can change the rating.">
-        <TextArea value={note} onChange={setNote} rows={3} maxLength={2000} />
+      <FormField id="dd-note" label="Note to the employee" required error={tried && (richTextLength(note) < 3 || richTextLength(note) > 2000) ? 'Enter a note of 3 to 2,000 characters.' : null} helper="If upheld, reopen the review so the manager can change the rating.">
+        <RichTextEditor value={note} onChange={setNote} mergeFields={[]} />
       </FormField>
     </ConfirmDialog>
   );
@@ -741,6 +750,11 @@ export interface LiveReviewWorkspace {
   onDownload?: () => Promise<unknown>;
   /** T2-C 2661: the person hides one kudos from the review (or shows it again) until the manager submits. */
   onHideKudos?: (kudosId: string, hidden: boolean) => Promise<unknown>;
+  /** 3306 (7): a supporting file on an answer of my self review (a goal or a question), and opening one. */
+  onSelfFile?: (itemId: string, file: File) => Promise<unknown>;
+  onOpenFile?: (id: string) => Promise<unknown>;
+  /** 3306 (7): the uploader removes their own file while it is still open. */
+  onRemoveFile?: (id: string) => Promise<unknown>;
 }
 
 type Answers = Record<string, { rating: number | null; text: string | null }>;
@@ -791,7 +805,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
   const label = (v: number | null | undefined) => (v == null ? 'Not given' : `${v} · ${levels.find((l) => l.value === v)?.label ?? ''}`);
   const sections = r.template.sections.filter((s) => (stage ? s.whoAnswers.includes(stage === 'other' ? 'manager' : stage) : true));
   const score = scoreSoFar(r, answers, overall);
-  const input = (): EntryInput => ({ answers: Object.entries(answers).map(([questionId, a]) => ({ questionId, rating: a.rating, text: a.text })), overallRating: overall, comment: summary.trim() || null, ...(stage === 'manager' ? { potential } : {}) });
+  const input = (): EntryInput => ({ answers: Object.entries(answers).map(([questionId, a]) => ({ questionId, rating: a.rating, text: a.text && !richTextIsEmpty(a.text) ? a.text : null })), overallRating: overall, comment: richTextIsEmpty(summary) ? null : summary, ...(stage === 'manager' ? { potential } : {}) });
   const saveDraft = async () => {
     setBusy('save');
     setFailed(null);
@@ -814,7 +828,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
     return (
       <Text size="sm" tone="secondary">
         Self rating: {label(a.rating)}
-        {a.text ? ` · “${a.text}”` : ''}
+        {a.text ? ` · “${richTextPlain(a.text)}”` : ''}
       </Text>
     );
   };
@@ -956,6 +970,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                           <span className="yx-growth-meta">
                             Weight {g.weight}% · progress {Math.round(g.progress)}%
                           </span>
+                          <SupportingFiles label={`Evidence for ${g.title}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === g.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(g.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />
                         </li>
                       ))}
                     </ul>
@@ -966,8 +981,10 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                         <div className="yx-growth-stack yx-growth-grow" data-gap="sm">
                           {!q.wholeSection && <span className="yx-growth-list__title">{q.text}</span>}
                           {selfLine(q.id)}
+                          {s.kind === 'goals' && <SupportingFiles label={`Evidence for ${q.wholeSection ? s.title : q.text}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === q.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(q.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />}
                           {q.answer !== 'text' && <RatingScale label={q.wholeSection ? `Rating for ${s.title}` : `Rating for ${q.text}`} value={answers[q.id]?.rating ?? null} onChange={(v) => set(q.id, { rating: v })} disabled={!editable} levels={levels} />}
-                          {q.answer !== 'rating' && <TextArea aria-label={q.answer === 'text' ? q.text : `Comment on ${q.wholeSection ? s.title : q.text}`} value={answers[q.id]?.text ?? ''} onChange={(t) => set(q.id, { text: t })} rows={2} maxLength={q.maxChars} disabled={!editable} />}
+                          {q.answer !== 'rating' && <RichTextEditor aria-label={q.answer === 'text' ? q.text : `Comment on ${q.wholeSection ? s.title : q.text}`} value={answers[q.id]?.text ?? ''} onChange={(t) => set(q.id, { text: t })} mergeFields={[]} readOnly={!editable} />}
+                          {editable && richTextLength(answers[q.id]?.text ?? '') > q.maxChars && <Text size="sm" tone="danger">{`Keep this answer to ${q.maxChars.toLocaleString('en-IN')} characters.`}</Text>}
                         </div>
                       </li>
                     ))}
@@ -985,7 +1002,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                 {r.template.scoring === 'manager_overall' && (stage === 'manager' || (!editable && shownEntry === r.managerEntry)) && <RatingScale label="Overall rating" value={overall} onChange={setOverall} disabled={!editable} levels={levels} />}
                 {stage === 'manager' ? <PotentialChoice value={potential} onChange={setPotential} /> : r.role !== 'employee' && r.proposedPotential ? <PotentialChoice value={r.proposedPotential as 1 | 2 | 3} readOnly /> : null}
                 <FormField id="rv-summary" label={stage === 'self' || (r.role === 'employee' && !stage) ? 'What went well, and what you’d like to grow in' : 'Summary for the employee'} optional>
-                  <TextArea value={summary} onChange={setSummary} rows={5} maxLength={4000} disabled={!editable} />
+                  <RichTextEditor value={summary} onChange={setSummary} mergeFields={[]} readOnly={!editable} />
                 </FormField>
                 {stage === 'manager' && live.assistant && <ReviewAssistantPanel assistant={{ enabled: true, live: live.assistant }} summary={summary} rating={overall ?? score.score} onSummary={setSummary} />}
               </Card>
@@ -999,11 +1016,11 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                       .filter((q) => o.answers?.[q.id])
                       .map((q) => (
                         <Text as="p" key={q.id}>
-                          {`${q.wholeSection ? s.title : q.text}: ${[o.answers![q.id].rating !== null ? label(o.answers![q.id].rating) : null, o.answers![q.id].text].filter(Boolean).join(' · ')}`}
+                          {`${q.wholeSection ? s.title : q.text}: ${[o.answers![q.id].rating !== null ? label(o.answers![q.id].rating) : null, o.answers![q.id].text ? richTextPlain(o.answers![q.id].text!) : null].filter(Boolean).join(' · ')}`}
                         </Text>
                       )),
                   )}
-                  {o.comment && <Text as="p">{o.comment}</Text>}
+                  {o.comment && <RichTextEditor readOnly value={o.comment} aria-label={`Summary by ${o.name}`} />}
                 </Card>
               ))}
           </>
@@ -1124,17 +1141,18 @@ export function LiveReviewAcknowledgeScreen({ live, defaultDisagree }: { live: L
   const [later, setLater] = useState(false);
   const ackAt = r.released?.acknowledgedAt;
   const score = r.finalScore;
-  const reasonError = disagree && reason.trim().length < 20 ? 'Say which part you disagree with and why (at least 20 characters).' : null;
+  const reasonError = disagree && richTextLength(reason) < 20 ? 'Say which part you disagree with and why (at least 20 characters).' : disagree && richTextLength(reason) > 2000 ? 'Keep it to 2,000 characters.' : null;
+  const commentError = richTextLength(comment) > 2000 ? 'Keep the comment to 2,000 characters.' : null;
   const submit = async () => {
     setTried(true);
-    if (reasonError) {
-      document.getElementById('ack-reason')?.focus();
+    if (reasonError || commentError) {
+      document.getElementById(reasonError ? 'ack-reason' : 'ack-comment')?.focus();
       return;
     }
     setBusy(true);
     setFailed(null);
     try {
-      await live.onAcknowledge(comment.trim() || null, disagree ? reason.trim() : null);
+      await live.onAcknowledge(richTextIsEmpty(comment) ? null : comment, disagree ? reason : null);
       done('Review acknowledged', disagree ? 'Your disagreement went to HR.' : 'You can read it here any time.');
     } catch (e) {
       setFailed(errorOf(e));
@@ -1151,11 +1169,16 @@ export function LiveReviewAcknowledgeScreen({ live, defaultDisagree }: { live: L
           Released {formatDate(new Date(r.released.at))} by HR{r.excludedSections.length ? `. Not scored: ${r.excludedSections.join(', ')}` : ''}.
         </Text>
       )}
+      {r.calibration && (
+        <InlineAlert tone="info" title="Changed in calibration">
+          {`Your rating went from ${r.calibration.fromBand ?? r.calibration.fromScore ?? 'none'} to ${r.calibration.toBand ?? r.calibration.toScore}. Reason: ${r.calibration.reason}${r.can.disagree ? ' If you disagree, use I disagree with this rating.' : ''}`}
+        </InlineAlert>
+      )}
     </Card>
   );
   const managerSummary = r.managerEntry?.comment ? (
     <Card title={`Summary from ${r.manager}`}>
-      <p className="yx-growth-p">{r.managerEntry.comment}</p>
+      <RichTextEditor readOnly value={r.managerEntry.comment} aria-label={`Summary from ${r.manager}`} />
     </Card>
   ) : null;
   const body = ackAt ? (
@@ -1165,8 +1188,8 @@ export function LiveReviewAcknowledgeScreen({ live, defaultDisagree }: { live: L
       </InlineAlert>
       {(r.disagreements ?? []).map((d) => (
         <Card key={d.id} title="Your disagreement" actions={<Badge tone={DISAGREEMENT[d.status].tone}>{DISAGREEMENT[d.status].label}</Badge>}>
-          <p className="yx-growth-p">{d.text}</p>
-          {d.hrNote && <Text tone="secondary">HR: {d.hrNote}</Text>}
+          <RichTextEditor readOnly value={d.text} aria-label="Your disagreement" />
+          {d.hrNote && <RichTextEditor readOnly value={d.hrNote} aria-label="HR’s answer" />}
         </Card>
       ))}
       {live.escalate && (
@@ -1189,13 +1212,13 @@ export function LiveReviewAcknowledgeScreen({ live, defaultDisagree }: { live: L
       )}
       {rating}
       {managerSummary}
-      <FormField id="ack-comment" label="Your comment" optional helper="Your manager and HR see it. It doesn’t change the rating.">
-        <TextArea value={comment} onChange={setComment} rows={3} maxLength={2000} />
+      <FormField id="ack-comment" label="Your comment" optional helper="Your manager and HR see it. It doesn’t change the rating." error={tried ? commentError : null}>
+        <RichTextEditor value={comment} onChange={setComment} mergeFields={[]} />
       </FormField>
       {r.can.disagree && <Checkbox checked={disagree} onChange={setDisagree} label="I disagree with this rating" description={`HR is told and looks at it${r.released?.disagreeBy ? `. You can raise it until ${formatDate(day(r.released.disagreeBy))}` : ''}.`} />}
       {disagree && (
         <FormField id="ack-reason" label="What do you disagree with?" required error={tried ? reasonError : null}>
-          <TextArea value={reason} onChange={setReason} rows={3} maxLength={2000} />
+          <RichTextEditor value={reason} onChange={setReason} mergeFields={[]} />
         </FormField>
       )}
       <div className="yx-growth-effect" aria-live="polite">

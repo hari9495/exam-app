@@ -11,14 +11,14 @@ import { OnDutyDto, PermissionDto, PunchDto, RegulariseDto, WfhDto } from './dto
 import { clockText, minutesText, onDutyProblem, overlaps, permissionProblem } from './on-duty-rules';
 import { TIME_KEYS, asDate, dateOf, factsOn, holdersOf, holidaysFor, hrApprovers, leaveDays, monthRange, mustSee, myEmployeeId, rulesFor, settingOn, todayIn, visibleSql, type Facts } from './time-core';
 import { teamTodayState } from './team-today';
-import { addDays, checkInVerdict, fencesOf, ipInRanges, minutesInto, type Fence } from './time-maths';
+import { addDays, checkInVerdict, fencesOf, ipInRanges, minutesInto, nearestShift, type Fence } from './time-maths';
 import { ScheduleBook, assertOpen, lockedDates } from './schedule';
 import { OvertimeService } from './overtime.service';
 import { PeriodsService } from './periods.service';
 import { grantCovers, inReportingLine } from './time-core';
 import { todayIst } from '../org-structure/org-validation';
 import { settingFor } from '../people/probation';
-import { dayPlace, placeOf, workOnForPunch, type DayPlaceRule, type WorkPlace } from './time-rules';
+import { dayPlace, placeOf, workOnForPunch, type DayPlaceRule, type PlacedPunch, type WorkPlace } from './time-rules';
 import { describeDevice } from '../email/account-emails';
 
 // M02 Part B basics: web punches with the geofence / allowed-network check (Q6, YX-AT-01, every refused attempt
@@ -154,10 +154,11 @@ export class AttendanceService implements OnModuleInit {
   /** A9 (answer 2312): each day's office / remote / unknown from its accepted punches, by the company's rule for mixed days. */
   private async dayPlaces(tx: Tx, c: CompanyContext, f: Facts, from: string, to: string): Promise<Map<string, WorkPlace>> {
     const rule = (await settingOn(tx, c, 'attendance.day_place_rule', f, to)) as DayPlaceRule;
-    const rows = await tx.punch.findMany({ where: { organizationId: c.organizationId, employeeId: f.employeeId, accepted: true, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { workOn: true, workPlace: true, source: true, verdict: true, accepted: true } });
-    const by = new Map<string, WorkPlace[]>();
-    for (const r of rows) by.set(dateOf(r.workOn), [...(by.get(dateOf(r.workOn)) ?? []), this.placeOfRow(r)]);
-    return new Map([...by].map(([on, list]) => [on, dayPlace(list, rule)]));
+    const officeHours = Number(await settingOn(tx, c, 'attendance.day_place_office_hours', f, to));
+    const rows = await tx.punch.findMany({ where: { organizationId: c.organizationId, employeeId: f.employeeId, accepted: true, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { workOn: true, workPlace: true, source: true, verdict: true, accepted: true, punchedAt: true, kind: true } });
+    const by = new Map<string, PlacedPunch[]>();
+    for (const r of rows) by.set(dateOf(r.workOn), [...(by.get(dateOf(r.workOn)) ?? []), { place: this.placeOfRow(r), at: r.punchedAt, kind: r.kind }]);
+    return new Map([...by].map(([on, list]) => [on, dayPlace(list.map((p) => p.place), rule, { punches: list, officeHours })]));
   }
 
   /**
@@ -279,8 +280,21 @@ export class AttendanceService implements OnModuleInit {
     const workOn = workOnForPunch(now, f.zone, p.kind === 'in' ? 'in' : 'out', (d) => shifts.get(d) ?? null);
     if (p.source !== 'web') await assertOpen(tx, org, f.employeeId, workOn);
     const state = last && dateOf(last.workOn) === workOn ? last.kind : null;
+    let own = shifts.get(workOn);
+    // Answer 3300 (4): the day's first check-in picks the shift starting nearest it, for that day only (off by default;
+    // a published roster day is never changed; kept once the punch is accepted; the night-work guard still applies when
+    // the day is read).
+    let autoPick: string | null = null;
+    const autoWindow = p.kind === 'in' && state === null ? await settingOn(tx, c, 'attendance.auto_shift', f, workOn) : 'off';
+    if (autoWindow !== 'off' && !(await tx.rosterEntry.findFirst({ where: { organizationId: org, employeeId: f.employeeId, workOn: asDate(workOn), published: true }, select: { workOn: true } }))) {
+      const times = [...book.shifts.values()].filter((s) => s.active).flatMap((s) => book.shiftOn(s.id, workOn) ?? []);
+      const pick = nearestShift(minutesInto(workOn, f.zone, now), times.map((t) => ({ id: t.shiftId!, start: t.shiftStart })), Number(autoWindow));
+      if (pick && pick !== own?.shiftId) {
+        autoPick = pick;
+        own = book.shiftOn(pick, workOn) ?? own;
+      }
+    }
     // ShiftNotStarted: check-in opens a set time before the shift (setting; "any" never refuses).
-    const own = shifts.get(workOn);
     if (p.kind === 'in' && state === null && own) {
       const opens = await settingOn(tx, c, 'attendance.check_in_opens_minutes', f, workOn);
       if (opens !== 'any' && minutesInto(workOn, f.zone, now) < own.shiftStart - Number(opens)) throw new ConflictException(`Your ${own.name} shift starts at ${clock(own.shiftStart)}. Check-in opens at ${clock(own.shiftStart - Number(opens))}.`);
@@ -326,6 +340,11 @@ export class AttendanceService implements OnModuleInit {
         note: p.note ?? null,
       },
     });
+    if (v.accepted && autoPick) {
+      const data = { shiftId: autoPick, isOff: false, published: true, source: 'auto', publishedAt: now, changeReason: 'Picked from the check-in time', updatedAt: new Date() };
+      await tx.rosterEntry.upsert({ where: { organizationId_employeeId_workOn: { organizationId: org, employeeId: f.employeeId, workOn: asDate(workOn) } }, create: { organizationId: org, employeeId: f.employeeId, workOn: asDate(workOn), ...data }, update: data });
+      await audit(tx, c, 'time.roster.auto_shift', 'employee', f.employeeId, { on: workOn, from: shifts.get(workOn)?.shiftId ?? null, to: autoPick });
+    }
     if (v.accepted) await this.days.evaluate(tx, c, f.employeeId, workOn, workOn, new Date());
     return { accepted: v.accepted, duplicate: false, kind: p.kind, at: now, verdict: v.verdict, message: v.accepted ? `${DONE[p.kind]}. ${v.message}` : v.message, distanceM: v.distanceM, note: row.note, punchId: row.id };
   }

@@ -45,6 +45,9 @@ import { bellText, messagesFor, navLabel } from '../../../lib/yx-i18n';
 const AREA_BY_PATH: [string, AreaId][] = [['/yx/people', 'people'], ['/yx/time', 'time'], ['/yx/payroll', 'pay'], ['/yx/expenses', 'pay'], ['/yx/hiring', 'hire'], ['/yx/projects', 'projects'], ['/yx/performance', 'performance'], ['/yx/engage', 'engage'], ['/yx/learning', 'learning'], ['/yx/analytics', 'analytics'], ['/yx/desk', 'helpdesk'], ['/yx/contract-labour', 'contract'], ['/yx/settings', 'settings'], ['/yx/admin', 'settings'], ['/yx/support', 'settings']];
 const COLLAPSE_KEY = 'yx-panel-collapsed';
 
+/** The employee pay pages payroll's notices show on (answer 3305 (8)). */
+const PAY_PAGES = /^\/yx\/me\/(payslips|salary|tax|tax-declarations|declarations|pay|loans|pay-documents|flexible-benefits)(\/|$)/;
+
 export default function YxAppLayout({ children }: { children: React.ReactNode }) {
   return (
     <ScopeProvider>
@@ -171,6 +174,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         ethicsDesk: counts.data?.ethicsReports !== undefined,
         icMember: counts.data?.icComplaints !== undefined,
         changesAsked: counts.data?.changesAsked !== undefined,
+        pettyCash: counts.data?.pettyCash !== undefined,
         staffing: Boolean(staffingDesk.data?.enabled),
         assessments: Boolean(assessmentsOn.data?.enabled),
         projects: Boolean(projectsOn.data?.canOpen),
@@ -216,6 +220,10 @@ function Frame({ children }: { children: React.ReactNode }) {
   const userId = me.data?.id;
   const [mfaHidden, setMfaHidden] = useState(false);
   useEffect(() => setMfaHidden(Boolean(userId) && hiddenToday(localStore(), 'mfa', userId!, todayIst())), [userId]);
+  // Answer 3305 (8): payroll's notices on the employee pay pages, until their end day (each can be hidden for the day).
+  const onPayPage = PAY_PAGES.test(pathname);
+  const payNotices = useQuery<{ id: string; title: string; body: string; tone: 'info' | 'warning'; endsOn: string }[]>({ queryKey: ['payroll', '/me/notices'], queryFn: () => apiFetch('/payroll/me/notices', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && ownAccount && onPayPage, retry: false });
+  const [hiddenPay, setHiddenPay] = useState<string[]>([]);
 
 
   // T2-F 80 (answer 2885): the rail's "last used" slot: opening a page in an area that is not on this person's rail
@@ -306,6 +314,25 @@ function Frame({ children }: { children: React.ReactNode }) {
           {mfaOverdue ? 'Admin pages are paused until you add a passkey or an authenticator app.' : `Add a passkey or an authenticator app by ${mfaDue}. After that, admin pages pause.`}
         </NoticeBar>
       )}
+      {onPayPage &&
+        (payNotices.data ?? [])
+          .filter((n) => !hiddenPay.includes(n.id) && !(userId && hiddenToday(localStore(), `pay-${n.id}`, userId, todayIst())))
+          .map((n) => (
+            <NoticeBar
+              key={n.id}
+              tone={n.tone}
+              onDismiss={
+                userId
+                  ? () => {
+                      hideForToday(localStore(), `pay-${n.id}`, userId, todayIst());
+                      setHiddenPay((h) => [...h, n.id]);
+                    }
+                  : undefined
+              }
+            >
+              <strong>{n.title}.</strong> {n.body}
+            </NoticeBar>
+          ))}
     </>
   );
 

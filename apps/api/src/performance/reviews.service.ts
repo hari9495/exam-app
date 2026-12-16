@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { escapeHtml } from '../notifications/notification-email-render';
+import { supportingFiles } from './supporting-files';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -12,7 +14,14 @@ import { bandFor, bandsProblem, templateProblem, type SectionIn } from './perf-r
 import { DEFAULT_RULES, STAGE_ORDER, eligibilityFor, kudosForReview, scoreReview, stagesProblem, type EligibilityRules, type KudosRow, type StageIn, type StageKey } from './review-rules';
 import { holdersOf } from '../time/time-core';
 import type { CycleDto, DecideDisagreementDto, EntryDto, OverrideDto } from './review-dto';
+import { DISAGREEMENT_MIN } from './review-dto';
 import { reviewPdf } from './review-pdf';
+import { formatOnly } from '../common/rich-text-scope';
+
+/** Founder 3 Nov 2026 with answer 3328: a disagreement is rich text (formatting only) and its words say what and why. */
+function disagreementText(raw: string): string {
+  return formatOnly(raw, { max: 2000, label: 'the disagreement', min: DISAGREEMENT_MIN })!.html ?? '';
+}
 
 // Performance batch PM4 (M06-BUILD-DESIGN §9; PM-4.01 … 4.04): review cycles and the reviews in them.
 //   cycles     HR with perf.cycle.manage (company-wide) set the period, an active template version (its scale comes
@@ -157,7 +166,7 @@ export class PerformanceReviewsService {
       if (!t) throw new BadRequestException('Choose an active review template.');
       if (t.kind !== dto.kind) throw new BadRequestException(`That template is for ${t.kind.replace('_', '-')} reviews.`);
       const plan = dto.calibration === undefined ? undefined : await this.checkPlan(tx, org, dto.calibration);
-      const data = { name: dto.name, kind: dto.kind, periodFrom: asDate(dto.periodFrom), periodTo: asDate(dto.periodTo), templateId: t.id, scaleId: t.scaleId, population: population ? asJson(population) : Prisma.DbNull, stages: asJson(dto.stages.map((s) => ({ key: s.key, dueOn: s.dueOn, optional: Boolean(s.optional) }))), eligibilityRules: asJson({ cutoffMonths: dto.eligibilityRules.cutoffMonths, rateLeavers: dto.eligibilityRules.rateLeavers }), ...(plan !== undefined ? { calibrationPlan: plan.length ? asJson(plan) : Prisma.DbNull } : {}) };
+      const data = { name: dto.name, kind: dto.kind, periodFrom: asDate(dto.periodFrom), periodTo: asDate(dto.periodTo), templateId: t.id, scaleId: t.scaleId, population: population ? asJson(population) : Prisma.DbNull, stages: asJson(dto.stages.map((s) => ({ key: s.key, dueOn: s.dueOn, optional: Boolean(s.optional) }))), eligibilityRules: asJson({ cutoffMonths: dto.eligibilityRules.cutoffMonths, rateLeavers: dto.eligibilityRules.rateLeavers, notice: dto.eligibilityRules.notice ?? DEFAULT_RULES.notice, probation: dto.eligibilityRules.probation ?? DEFAULT_RULES.probation }), ...(plan !== undefined ? { calibrationPlan: plan.length ? asJson(plan) : Prisma.DbNull } : {}) };
       if (!id) {
         const x = await tx.reviewCycle.create({ data: { organizationId: org, ...data, createdBy: v.userId } });
         await audit(tx, c, 'perf.cycle.created', 'review_cycle', x.id, { name: dto.name });
@@ -217,12 +226,16 @@ export class PerformanceReviewsService {
   /** The people of the company on the period, with today's job facts, joining and leaving dates and protected leave. */
   private async candidates(tx: Tx, org: string, x: Cycle) {
     const today = todayIst();
-    return tx.$queryRaw<{ employee_id: string; employment_id: string; legal_entity_id: string; location_id: string; department_id: string; grade_id: string | null; designation_id: string; employment_type_id: string; manager_employee_id: string | null; joined_on: string; exited_on: string | null; protected_leave: boolean }[]>`
+    return tx.$queryRaw<{ employee_id: string; employment_id: string; legal_entity_id: string; location_id: string; department_id: string; grade_id: string | null; designation_id: string; employment_type_id: string; manager_employee_id: string | null; joined_on: string; exited_on: string | null; protected_leave: boolean; serving_notice: boolean; on_probation: boolean }[]>`
       SELECT DISTINCT ON (m.employee_id) m.employee_id::text, m.id::text AS employment_id, a.legal_entity_id::text, a.location_id::text, a.department_id::text,
              a.grade_id::text, a.designation_id::text, a.employment_type_id::text, a.manager_employee_id::text, m.joined_on::text, m.exited_on::text,
              EXISTS (SELECT 1 FROM leave_requests l JOIN leave_types lt ON lt.organization_id = l.organization_id AND lt.id = l.leave_type_id
                      WHERE l.organization_id = m.organization_id AND l.employee_id = m.employee_id AND l.status = 'approved'
-                       AND lt.kind IN ('maternity', 'paternity') AND l.from_on <= ${x.periodTo} AND l.to_on >= ${x.periodFrom}) AS protected_leave
+                       AND lt.kind IN ('maternity', 'paternity') AND l.from_on <= ${x.periodTo} AND l.to_on >= ${x.periodFrom}) AS protected_leave,
+             EXISTS (SELECT 1 FROM exit_cases x WHERE x.organization_id = m.organization_id AND x.employment_id = m.id AND x.exit_type = 'resignation'
+                       AND x.status IN ('accepted', 'cleared') AND COALESCE(x.approved_lwd, x.standard_lwd) >= ${today}::date) AS serving_notice,
+             EXISTS (SELECT 1 FROM employment_status_periods s WHERE s.organization_id = m.organization_id AND s.employment_id = m.id AND s.superseded_at IS NULL
+                       AND s.status = 'probation' AND s.valid_from <= ${today}::date AND (s.valid_to IS NULL OR s.valid_to >= ${today}::date)) AS on_probation
       FROM employments m
       JOIN employee_assignments a ON a.organization_id = m.organization_id AND a.employment_id = m.id AND a.superseded_at IS NULL
         AND a.valid_from <= LEAST(${today}::date, COALESCE(m.exited_on, ${today}::date)) AND (a.valid_to IS NULL OR a.valid_to >= LEAST(${today}::date, COALESCE(m.exited_on, ${today}::date)))
@@ -238,7 +251,7 @@ export class PerformanceReviewsService {
     const out: { c: Awaited<ReturnType<PerformanceReviewsService['candidates']>>[number]; e: NonNullable<ReturnType<typeof eligibilityFor>> }[] = [];
     for (const c of await this.candidates(tx, org, x)) {
       if (population && !evaluate(population, { legal_entity_id: c.legal_entity_id, location_id: c.location_id, department_id: c.department_id, grade_id: c.grade_id, designation_id: c.designation_id, employment_type_id: c.employment_type_id }, APPLIES_FIELDS).pass) continue;
-      const e = eligibilityFor({ joinedOn: c.joined_on, exitedOn: c.exited_on, periodFrom: iso(x.periodFrom), periodTo: iso(x.periodTo), today, protectedLeave: c.protected_leave }, rules);
+      const e = eligibilityFor({ joinedOn: c.joined_on, exitedOn: c.exited_on, periodFrom: iso(x.periodFrom), periodTo: iso(x.periodTo), today, protectedLeave: c.protected_leave, servingNotice: c.serving_notice, onProbation: c.on_probation }, rules);
       if (e) out.push({ c, e });
     }
     return out;
@@ -293,7 +306,7 @@ export class PerformanceReviewsService {
       if (!x) throw new NotFoundException('No such cycle.');
       const { problems, rows } = await this.problems(tx, c.organizationId, x);
       const count = (rule: string) => rows.filter((r) => r.e.rule === rule).length;
-      return { problems, reviewed: rows.filter((r) => r.e.reviewed).length, excluded: rows.filter((r) => !r.e.reviewed).length, protectedLeave: count('protected_leave'), leavers: count('leaver') };
+      return { problems, reviewed: rows.filter((r) => r.e.reviewed).length, excluded: rows.filter((r) => !r.e.reviewed).length, protectedLeave: count('protected_leave'), leavers: count('leaver'), notice: count('notice'), probation: count('probation') };
     });
   }
 
@@ -599,6 +612,9 @@ export class PerformanceReviewsService {
       const kudos = kudosForReview(await this.periodKudos(tx, c, r, cycle), r.hiddenKudos, lines(await settingFor(tx, c, 'engage.values', { legalEntityId: '' })), a.own);
       const canHideKudos = a.own && !v.actingForOther && r.status === 'open' && mgr?.status !== 'submitted';
       const open = r.status === 'open';
+      // 3306 (6): the released rating's calibration change, with its reason; the person sees it only when the company tells them.
+      const tellPerson = released && a.own && (await settingFor(tx, c, 'perf.calibration.tell_employee', { legalEntityId: r.legalEntityId })) === 'on';
+      const change = showManager && (tellPerson || (!a.own && !onlyOther)) ? await tx.calibrationChange.findFirst({ where: { organizationId: org, reviewId: id }, orderBy: { at: 'desc' } }) : null;
       return {
         id: r.id,
         cycle: { id: cycle.id, name: cycle.name, periodFrom: iso(cycle.periodFrom), periodTo: iso(cycle.periodTo), stages: cycle.stages as StageIn[] },
@@ -616,11 +632,15 @@ export class PerformanceReviewsService {
         },
         goals,
         self: showSelf ? entry(self) : null,
+        // 3306 (7): the files on the self review's goal answers go wherever the self review is shown.
+        selfFiles: showSelf ? (await supportingFiles(tx, org, 'self_review', [id])).map((f) => ({ id: f.id, itemId: f.itemId, name: f.name, canRemove: a.own && open && r.stage === 'self' && self?.status !== 'submitted' && Boolean(c.userId) && f.by === c.userId })) : [],
+        attachSelf: a.own && open && r.stage === 'self' && self?.status !== 'submitted' && (await settingFor(tx, c, 'perf.review.attachments', { legalEntityId: '' })) === 'on',
         selfSubmitted: self?.status === 'submitted',
         managerEntry: showManager ? entry(mgr) : null,
         // After calibration the released score is the calibrated one (YX-PERF-08); the manager's stays visible to them.
         finalScore: showManager ? (num(r.calibratedScore) ?? num(r.finalScore)) : null,
         managerScore: showManager && !a.own ? num(r.finalScore) : null,
+        calibration: change ? { fromScore: num(change.fromScore), toScore: num(change.toScore), fromBand: change.fromBand, toBand: change.toBand, reason: change.reason, at: change.at.toISOString() } : null,
         // The manager's proposed 9-box potential: never shown to the employee.
         proposedPotential: showManager && !a.own ? r.proposedPotential : null,
         band: showManager ? r.band : null,
@@ -730,9 +750,11 @@ export class PerformanceReviewsService {
       const q = byId.get(a.questionId);
       if (!q) throw new BadRequestException('An answer is for a question this stage does not answer.');
       if (a.rating !== null && a.rating !== undefined && (q.answer === 'text' || !values.has(a.rating))) throw new BadRequestException(`"${q.text}" takes a rating on the scale.`);
-      const text = a.text?.trim() || null;
+      // Answer 3328: a written answer is rich text, formatting only (a review is confidential); its words count.
+      const f = formatOnly(a.text ?? null, { max: Number.MAX_SAFE_INTEGER, label: `"${q.text}"` });
+      const text = f?.html ?? null;
       if (text && q.answer === 'rating') throw new BadRequestException(`"${q.text}" takes a rating only.`);
-      if (text && text.length > q.maxChars) throw new BadRequestException(`"${q.text}" is limited to ${q.maxChars} characters.`);
+      if (f && f.text.length > q.maxChars) throw new BadRequestException(`"${q.text}" is limited to ${q.maxChars} characters.`);
       answers[q.id] = { rating: a.rating ?? null, text };
     }
     if (dto.overallRating !== null && dto.overallRating !== undefined && !values.has(dto.overallRating)) throw new BadRequestException('The overall rating is not on the scale.');
@@ -773,7 +795,7 @@ export class PerformanceReviewsService {
         // The manager waits for the self review unless it is optional or its deadline has passed.
         if (!s.optional && todayIst() <= s.dueOn) throw new ConflictException(`Wait for the self review, due ${s.dueOn}, before you submit.`);
       }
-      const data = { answers: asJson(answers), overallRating: dto.overallRating ?? null, comment: dto.comment?.trim() || null, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}) };
+      const data = { answers: asJson(answers), overallRating: dto.overallRating ?? null, comment: formatOnly(dto.comment ?? null, { max: 5000, label: 'the summary' })!.html, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}) };
       if (cur) await tx.reviewEntry.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } });
       else await tx.reviewEntry.create({ data: { organizationId: org, reviewId: id, stage, authorUserId: v.userId!, authorEmployeeId: a.me, relationship: stage, ...data } });
       // PRF-05 (founder 3 Nov 2026): the manager proposes 9-box potential; calibration starts from it.
@@ -815,7 +837,8 @@ export class PerformanceReviewsService {
   // ------------------------------------------------------------------------------------------ skip-level (PM-4.05)
 
   /** The manager's manager agrees, with an optional comment, or sends the review back to the manager with a reason. */
-  async skipDecide(ctx: TenantContext, user: ScopeUser, id: string, agree: boolean, text: string | null) {
+  async skipDecide(ctx: TenantContext, user: ScopeUser, id: string, agree: boolean, raw: string | null) {
+    const text = agree ? formatOnly(raw, { max: 2000, label: 'the comment' })!.html : raw;
     const v = await this.viewer(user);
     const out = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
@@ -865,10 +888,15 @@ export class PerformanceReviewsService {
       await tx.reviewCycle.update({ where: { id: cycleId }, data: { status: 'released', releasedAt: x.releasedAt ?? now, version: { increment: 1 } } });
       const notReady = await tx.review.count({ where: { organizationId: org, cycleId, status: 'open' } });
       await audit(tx, c, 'perf.cycle.released', 'review_cycle', cycleId, { released: ready.length, notReady });
-      const users = (await tx.employee.findMany({ where: { organizationId: org, id: { in: ready.map((r) => r.employeeId) } }, select: { userId: true } })).map((e) => e.userId);
-      return { released: ready.length, notReady, users };
+      // 3306 (6): people whose rating calibration changed are told so, when the company chose to (the reason is on the review).
+      const tellChanged = (await settingFor(tx, c, 'perf.calibration.tell_employee', { legalEntityId: '' })) === 'on';
+      const changed = new Set(tellChanged ? (await tx.calibrationChange.findMany({ where: { organizationId: org, reviewId: { in: ready.map((r) => r.id) } }, select: { reviewId: true } })).map((k) => k.reviewId) : []);
+      const people = await tx.employee.findMany({ where: { organizationId: org, id: { in: ready.map((r) => r.employeeId) } }, select: { id: true, userId: true } });
+      const changedEmp = new Set(ready.filter((r) => changed.has(r.id)).map((r) => r.employeeId));
+      return { released: ready.length, notReady, users: people.filter((e) => !changedEmp.has(e.id)).map((e) => e.userId), changedUsers: people.filter((e) => changedEmp.has(e.id)).map((e) => e.userId) };
     });
     void this.tell(ctx.organizationId!, out.users, 'perf.review.released', 'Your review is ready to read', '/yx/performance');
+    if (out.changedUsers.length) void this.tell(ctx.organizationId!, out.changedUsers, 'perf.review.released', 'Your review is ready to read: calibration changed your rating, and the review says why', '/yx/performance');
     return { released: out.released, notReady: out.notReady };
   }
 
@@ -876,7 +904,9 @@ export class PerformanceReviewsService {
    * The employee acknowledges; the rating does not change. PRF-06: a disagreement may go with it, in the same step
    * (both or neither).
    */
-  async acknowledge(ctx: TenantContext, user: ScopeUser, id: string, comment: string | null, disagreement?: string | null) {
+  async acknowledge(ctx: TenantContext, user: ScopeUser, id: string, rawComment: string | null, rawDisagreement?: string | null) {
+    const comment = formatOnly(rawComment, { max: 2000, label: 'your comment' })!.html;
+    const disagreement = rawDisagreement ? disagreementText(rawDisagreement) : rawDisagreement;
     const v = await this.viewer(user);
     const hr = await this.run(ctx, async (tx, c) => {
       const r = await tx.review.findFirst({ where: { organizationId: c.organizationId, id } });
@@ -907,7 +937,8 @@ export class PerformanceReviewsService {
   }
 
   /** PRF-15: within perf.disagreement.days of release the employee may disagree; HR answers. */
-  async disagree(ctx: TenantContext, user: ScopeUser, id: string, text: string) {
+  async disagree(ctx: TenantContext, user: ScopeUser, id: string, raw: string) {
+    const text = disagreementText(raw);
     const v = await this.viewer(user);
     const hr = await this.run(ctx, async (tx, c) => {
       const r = await tx.review.findFirst({ where: { organizationId: c.organizationId, id } });
@@ -935,7 +966,7 @@ export class PerformanceReviewsService {
     const v = await this.viewer(user);
     this.manager(v);
     return this.run(ctx, async (tx, c) => {
-      const n = await tx.reviewDisagreement.updateMany({ where: { organizationId: c.organizationId, id, status: 'open' }, data: { status: dto.status, hrNote: dto.hrNote, decidedBy: v.userId, decidedAt: new Date() } });
+      const n = await tx.reviewDisagreement.updateMany({ where: { organizationId: c.organizationId, id, status: 'open' }, data: { status: dto.status, hrNote: formatOnly(dto.hrNote, { max: 2000, label: 'the note', min: 3 })!.html, decidedBy: v.userId, decidedAt: new Date() } });
       if (!n.count) throw new ConflictException('This disagreement is already answered, or does not exist.');
       await audit(tx, c, 'perf.disagreement.decided', 'review_disagreement', id, { status: dto.status });
       return { id, status: dto.status };
@@ -1067,7 +1098,7 @@ export class PerformanceReviewsService {
       if (r.status !== 'open') throw new ConflictException('This review is no longer open.');
       const cycle = await tx.reviewCycle.findFirstOrThrow({ where: { id: r.cycleId } });
       const answers = this.checkAnswers('manager', await this.template(tx, org, cycle), { ...dto, overallRating: null }, false);
-      await tx.reviewEntry.update({ where: { id: e.id }, data: { answers: asJson(answers), comment: dto.comment?.trim() || null, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}), version: { increment: 1 } } });
+      await tx.reviewEntry.update({ where: { id: e.id }, data: { answers: asJson(answers), comment: formatOnly(dto.comment ?? null, { max: 5000, label: 'the summary' })!.html, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}), version: { increment: 1 } } });
       if (submit) await audit(tx, c, 'perf.review.other_submitted', 'review', id, {});
     });
     return this.get(ctx, user, id);
@@ -1130,6 +1161,53 @@ export class PerformanceReviewsService {
     });
     await this.tell(org, sends.soon, 'perf.review.stage_due', 'A review you owe is due soon', '/yx/performance');
     await this.tell(org, sends.late, 'perf.review.stage_due', 'A review is overdue', '/yx/performance');
-    return { soon: sends.soon.filter(Boolean).length, late: sends.late.filter(Boolean).length };
+    const digests = await this.digestOrg(org, today);
+    return { soon: sends.soon.filter(Boolean).length, late: sends.late.filter(Boolean).length, digests };
+  }
+
+  /**
+   * 3306 (8): when the company turns perf.notify.reviewer_digest on, each reviewer gets one message a day listing every
+   * review waiting for them: as the manager, the skip-level manager, or a named other reviewer. Returns how many went.
+   * Once a day for real: each send is claimed as a perf_review_digests row (company, user, day) in the transaction that
+   * builds the list, so a re-run or a second server finds the claim taken and sends nothing.
+   */
+  async digestOrg(org: string, today = todayIst()) {
+    const c: CompanyContext = { organizationId: org, isSuperAdmin: false, userId: null };
+    const lists = await this.tenantPrisma.forTenant(c, async (tx) => {
+      if ((await settingFor(tx, c, 'perf.notify.reviewer_digest', { legalEntityId: '' })) !== 'on') return [];
+      const open = await tx.review.findMany({ where: { organizationId: org, status: 'open' } });
+      const cycles = new Map((await tx.reviewCycle.findMany({ where: { organizationId: org, id: { in: [...new Set(open.map((r) => r.cycleId))] } } })).map((x) => [x.id, x]));
+      const others = await tx.reviewEntry.findMany({ where: { organizationId: org, reviewId: { in: open.map((r) => r.id) }, stage: 'other', status: { not: 'submitted' } }, select: { reviewId: true, authorEmployeeId: true } });
+      const waiting = new Map<string, { reviewId: string; employeeId: string; as: string; dueOn: string | null }[]>();
+      const add = (reviewer: string | null, r: Review, as: string) => {
+        if (!reviewer) return;
+        const dueOn = (cycles.get(r.cycleId)?.stages as StageIn[] | undefined)?.find((s) => s.key === r.stage)?.dueOn ?? null;
+        waiting.set(reviewer, [...(waiting.get(reviewer) ?? []), { reviewId: r.id, employeeId: r.employeeId, as, dueOn }]);
+      };
+      for (const r of open) {
+        if (r.stage === 'manager') add(r.managerEmployeeId, r, 'manager');
+        else if (r.stage === 'skip') add(await this.managerOf(tx, org, r.managerEmployeeId, today), r, 'skip-level manager');
+      }
+      for (const e of others) add(e.authorEmployeeId, open.find((r) => r.id === e.reviewId)!, 'other reviewer');
+      if (!waiting.size) return [];
+      const people = await this.names(tx, org, [...[...waiting.values()].flat().map((w) => w.employeeId)]);
+      const users = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: [...waiting.keys()] } }, select: { id: true, userId: true } })).map((e) => [e.id, e.userId]));
+      const due = [...waiting.entries()].flatMap(([reviewer, items]) => (users.get(reviewer) ? [{ userId: users.get(reviewer)!, items: items.map((w) => ({ ...w, name: people.get(w.employeeId) ?? '' })) }] : []));
+      if (!due.length) return [];
+      const claimed = new Set(
+        (
+          await tx.$queryRaw<{ user_id: string }[]>`INSERT INTO perf_review_digests (organization_id, user_id, sent_on, reviews)
+            SELECT ${org}::uuid, u, ${today}::date, n FROM unnest(${due.map((d) => d.userId)}::uuid[], ${due.map((d) => d.items.length)}::int[]) AS t(u, n)
+            ON CONFLICT DO NOTHING RETURNING user_id::text`
+        ).map((x) => x.user_id),
+      );
+      return due.filter((d) => claimed.has(d.userId));
+    });
+    for (const d of lists) {
+      const text = `${d.items.length} ${d.items.length === 1 ? 'review is' : 'reviews are'} waiting for you`;
+      const rows = d.items.map((w) => `<li>${escapeHtml(w.name)} (as ${w.as}${w.dueOn ? `, due ${w.dueOn}` : ''})</li>`).join('');
+      await this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, [d.userId], 'perf.review.digest', { entityType: 'performance', entityId: org, contextText: text, linkPath: '/yx/performance/reviews' }, { subject: text, html: `<p>${text}:</p><ul>${rows}</ul><p>Open YukthiX to write them.</p>` }).catch(() => undefined);
+    }
+    return lists.length;
   }
 }

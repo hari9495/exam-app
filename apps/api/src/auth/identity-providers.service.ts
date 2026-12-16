@@ -201,6 +201,8 @@ export class IdentityProvidersService {
   // Applies `dto` on top of `before` and checks the result: type-specific completeness, the
   // issuer rules, valid certificate, JIT floor, and (on activation) that a generic issuer answers.
   private async prepare(organizationId: string, type: string, before: Settings, beforeDomains: string[], dto: UpdateIdentityProviderDto) {
+    // Answer 3226: the provider's own second step does not count yet, so trusting it cannot be switched on.
+    if (dto.mfaTrusted === true) throw new BadRequestException("A company's own single sign-on can't count as the second sign-in step yet. People still use their YukthiX second step.");
     const next: Settings = { ...before };
     for (const key of ['name', 'status', 'jitEnabled', 'jitRole', 'mfaTrusted'] as const) {
       if (dto[key] !== undefined) (next as Record<string, unknown>)[key] = dto[key];

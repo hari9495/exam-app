@@ -114,3 +114,85 @@
 .yx-editor__swatch:hover { box-shadow: 0 0 0 var(--yx-border-width) var(--yx-color-border-strong); }
 .yx-editor__swatch:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-border-width); }
 .yx-editor__swatch[aria-pressed="true"] { border-color: var(--yx-color-action-primary); }
+
+/* Answers 3328-3329: alignment and fonts are fixed classes (the server keeps only these), shown the same wherever the HTML is. */
+.yx-align-left { text-align: left; }
+.yx-align-center { text-align: center; }
+.yx-align-right { text-align: right; }
+.yx-font-noto { font-family: "Noto Sans", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", var(--yx-font-sans); }
+.yx-font-serif { font-family: Cambria, "Times New Roman", Times, serif; }
+.yx-font-mono { font-family: var(--yx-font-mono); }
+.yx-font-arial { font-family: Arial, Helvetica, sans-serif; }
+.yx-font-georgia { font-family: Georgia, "Times New Roman", serif; }
+.yx-font-verdana { font-family: Verdana, Geneva, sans-serif; }
+
+/* Tables: simple ruled cells; a selected cell (for merge) is tinted. */
+.yx-editor__content table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.yx-editor__content th, .yx-editor__content td {
+  padding: var(--yx-space-1) var(--yx-space-2);
+  border: var(--yx-border-width) solid var(--yx-color-border-strong);
+  vertical-align: top;
+  position: relative;
+}
+.yx-editor__content th { background: var(--yx-color-bg-subtle); font-weight: var(--yx-weight-semibold); text-align: left; }
+.yx-editor__content th p, .yx-editor__content td p { margin: 0; }
+.yx-editor__content .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--yx-color-bg-selected); opacity: 0.6; pointer-events: none; }
+
+/* Pictures (YukthiX files only) and file chips. */
+.yx-editor__content img { display: block; max-width: 100%; height: auto; border-radius: var(--yx-radius-control); }
+.yx-editor__content img.ProseMirror-selectednode { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); }
+.yx-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yx-space-1);
+  padding: 0 var(--yx-space-2);
+  border: var(--yx-border-width) solid var(--yx-color-border-strong);
+  border-radius: var(--yx-radius-badge);
+  background: var(--yx-color-bg-subtle);
+  color: var(--yx-color-link);
+  text-decoration: none;
+  cursor: pointer;
+}
+.yx-editor__content .yx-file-chip { text-decoration: none; }
+.yx-file-chip:hover { border-color: var(--yx-color-link); text-decoration: underline; }
+.yx-file-chip:focus-visible, .yx-file-chip.ProseMirror-selectednode { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-border-width); }
+
+.yx-mention { padding: 0 var(--yx-space-half); border-radius: var(--yx-radius-badge); background: var(--yx-color-bg-selected); color: var(--yx-color-link); font-weight: var(--yx-weight-medium); }
+
+/* The @mention list, under the caret. */
+.yx-editor__mentions {
+  position: fixed;
+  z-index: var(--yx-z-popover);
+  margin-top: var(--yx-space-1);
+  min-width: calc(var(--yx-space-16) * 4);
+  max-width: calc(var(--yx-space-16) * 6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--yx-space-1); /* the bordered options never touch */
+  padding: var(--yx-space-1);
+  border: var(--yx-border-width) solid var(--yx-color-border);
+  border-radius: var(--yx-radius-control);
+  background: var(--yx-color-bg-surface);
+  box-shadow: var(--yx-shadow-popover);
+}
+/* A list option that looks pressable at rest (a bordered row), a fill on hover, the keyboard pick tinted and ringed. */
+.yx-editor__mention-option {
+  padding: var(--yx-space-1) var(--yx-space-2);
+  border: var(--yx-border-width) solid var(--yx-color-border);
+  border-radius: var(--yx-radius-control);
+  background: var(--yx-color-bg-surface);
+  cursor: pointer;
+}
+.yx-editor__mention-option:hover { background: var(--yx-color-bg-subtle); }
+.yx-editor__mention-option[aria-selected="true"] { border-color: var(--yx-color-action-primary); background: var(--yx-color-bg-selected); outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(-1 * var(--yx-focus-width)); }
+.yx-editor__mentions-empty { margin: 0; padding: var(--yx-space-1) var(--yx-space-2); color: var(--yx-color-text-muted); }
+
+/* Upload and scan progress, and why a file was not added. */
+.yx-editor__status { display: flex; flex-direction: column; gap: var(--yx-space-1); padding: var(--yx-space-2) var(--yx-space-4); border-top: var(--yx-border-width) solid var(--yx-color-border); }
+.yx-editor__status-line { display: flex; align-items: center; gap: var(--yx-space-2); margin: 0; font-size: var(--yx-text-sm); color: var(--yx-color-text-muted); }
+.yx-editor__status-line--error { color: var(--yx-color-danger-text); }
+
+.yx-editor__emoji { display: grid; grid-template-columns: repeat(6, var(--yx-control-sm)); gap: var(--yx-space-1); }
+.yx-editor__emoji-button { background: var(--yx-color-bg-surface); font-size: var(--yx-text-lg); line-height: 1; }
+.yx-editor__emoji-button:hover { background: var(--yx-color-bg-selected); }
+.yx-editor__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--yx-space-2); }

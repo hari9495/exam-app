@@ -49,6 +49,7 @@ import { SpecialPayService } from './special-pay.service';
 import { Payroll5iController } from './payroll-5i.controller';
 import { Payroll5iMoreController } from './payroll-5i-more.controller';
 import { PayrollBonusController } from './payroll-bonus.controller';
+import { PayNoticesController, PayNoticesService } from './pay-notices';
 import { BonusService } from './bonus.service';
 import { PayrollReportsController } from './payroll-reports.controller';
 import { PayReportsService } from './reports.service';
@@ -64,8 +65,8 @@ import { ServiceDeskModule } from '../service-desk/service-desk.module';
 // reopen request (the step-4 unlock became it) and nothing here depends on time's services.
 @Module({
   imports: [AuditModule, CryptoModule, StorageModule, WorkflowModule, NotificationsModule, EmailModule, AuthModule, EmployeeHistoryModule, RulesEngineModule, DocumentsModule, ServiceDeskModule],
-  controllers: [PayrollController, PublicPayController, Payroll5bController, Payroll5cController, Payroll5dController, TaxController, StatutoryController, Payroll5gController, Payroll5jController, Payroll5hController, PublicConsultantController, Payroll5iController, Payroll5iMoreController, PayrollBonusController, PayrollReportsController, FlexBenefitsController],
-  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, { provide: DSC_ROOTS, useClass: PublishedCcaRoots }, { provide: DSC_REVOCATION, useClass: OnlineRevocationChecker }, PayFileStore, PayPeriodsService, PayAuditService, PayDocumentsService, ExchangeFilesService, PaySetupService, PayStructuresService, PayImportsService, PayRunsService, PayInputsService, PayoutService, PayslipsService, TaxService, LedgerService, StatutoryFilingsService, StatutoryRegistersService, FvuRunner, ArrearsService, ArrearsJobs, FnfService, GoLiveService, PayrollIntakeService, PayrollJobs, ConsultantsService, SpecialPayService, EwaService, EquityService, ActuarialService, CountryPackService, BonusService, PayReportsService, FlexBenefitsService],
+  controllers: [PayrollController, PublicPayController, Payroll5bController, Payroll5cController, Payroll5dController, TaxController, StatutoryController, Payroll5gController, Payroll5jController, Payroll5hController, PublicConsultantController, Payroll5iController, Payroll5iMoreController, PayrollBonusController, PayrollReportsController, FlexBenefitsController, PayNoticesController],
+  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, { provide: DSC_ROOTS, useClass: PublishedCcaRoots }, { provide: DSC_REVOCATION, useClass: OnlineRevocationChecker }, PayFileStore, PayPeriodsService, PayAuditService, PayDocumentsService, ExchangeFilesService, PaySetupService, PayStructuresService, PayImportsService, PayRunsService, PayInputsService, PayoutService, PayslipsService, TaxService, LedgerService, StatutoryFilingsService, StatutoryRegistersService, FvuRunner, ArrearsService, ArrearsJobs, FnfService, GoLiveService, PayrollIntakeService, PayrollJobs, ConsultantsService, SpecialPayService, EwaService, EquityService, ActuarialService, CountryPackService, BonusService, PayReportsService, FlexBenefitsService, PayNoticesService],
   exports: [StatutoryRegistersService, PayPeriodsService, PayDocumentsService, ExchangeFilesService, PayrollIntakeService, SpecialPayService, PayStructuresService, ConsultantsService],
 })
 export class PayrollModule {}

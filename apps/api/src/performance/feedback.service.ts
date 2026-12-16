@@ -1,12 +1,21 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AuditService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
+
 import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, covers, grantPeriods, implicitPeriods, implicitSql, inScopeSql, started, tenantWide } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { settingFor } from '../people/probation';
 import type { ActionDto, AgendaDto, AgendaTemplateDto, FeedbackDto, FeedbackRequestDto, OneOnOneDto, OneOnOneUpdateDto } from './dto';
+import { formatOnly } from '../common/rich-text-scope';
+
+/** 3306 (2): the Monday of the week (India time) an anonymous item was given; never the day or the time. */
+const weekOf = (at: Date) => {
+  const d = new Date(at.getTime() + 330 * 60_000);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
 
 // Performance batch PM3 (M06-BUILD-DESIGN §8, §15.3; PM-3.01 … 3.03): anytime feedback and requests for it, 1:1s, and
 // HR sealing of a feedback item that reports a concern.
@@ -117,13 +126,39 @@ export class PerformanceFeedbackService {
 
   // ------------------------------------------------------------------------------------------ feedback (PM-3.01)
 
-  private itemView(x: Item, people: Map<string, string>, me: string | null, sealer: boolean) {
+  /**
+   * 3306 (2): an anonymous item is shown only when it falls in a stretch of perf.feedback.anonymous_window_days (default
+   * 90) in which at least the company's minimum of different people (never below 3) gave that person anonymous
+   * feedback; a lone new item, or three spread thinly over the year, cannot be traced to its author by the week shown.
+   * Returns the ids of the items that may be shown.
+   */
+  private async anonymousShown(tx: Tx, c: CompanyContext, rows: Item[]) {
+    const to = [...new Set(rows.filter((x) => x.anonymous).map((x) => x.toEmployeeId))];
+    if (!to.length) return new Set<string>();
+    const min = Math.max(3, Number(await settingFor(tx, c, 'perf.anonymity.min_responses', { legalEntityId: '' })) || 3);
+    const days = Number(await settingFor(tx, c, 'perf.feedback.anonymous_window_days', { legalEntityId: '' })) || 90;
+    const ids = await tx.$queryRaw<{ id: string }[]>`
+      WITH a AS (
+        SELECT id, to_employee_id, from_employee_id, created_at FROM feedback_items
+        WHERE organization_id = ${c.organizationId}::uuid AND anonymous AND withdrawn_at IS NULL AND sealed_at IS NULL AND to_employee_id = ANY(${to}::uuid[])
+      ), w AS (
+        SELECT s.to_employee_id, s.created_at AS start FROM a s
+        WHERE (SELECT count(DISTINCT b.from_employee_id) FROM a b WHERE b.to_employee_id = s.to_employee_id AND b.created_at >= s.created_at AND b.created_at <= s.created_at + make_interval(days => ${days}::int)) >= ${min}::int
+      )
+      SELECT DISTINCT a.id::text FROM a JOIN w ON a.to_employee_id = w.to_employee_id AND a.created_at >= w.start AND a.created_at <= w.start + make_interval(days => ${days}::int)`;
+    return new Set(ids.map((r) => r.id));
+  }
+
+  private itemView(x: Item, people: Map<string, string>, me: string | null, sealer: boolean, shown?: Set<string>) {
     const sealed = Boolean(x.sealedAt);
     const now = Date.now();
+    // 3306 (2): nobody but the author sees who gave anonymous feedback, nor the time: only the week it was given.
+    const hidden = x.anonymous && me !== x.fromEmployeeId;
     return {
       id: x.id,
-      from: people.get(x.fromEmployeeId) ?? '',
-      fromEmployeeId: x.fromEmployeeId,
+      from: hidden ? '' : (people.get(x.fromEmployeeId) ?? ''),
+      fromEmployeeId: hidden ? null : x.fromEmployeeId,
+      anonymous: x.anonymous,
       to: people.get(x.toEmployeeId) ?? '',
       toEmployeeId: x.toEmployeeId,
       kind: x.kind,
@@ -132,11 +167,19 @@ export class PerformanceFeedbackService {
       visibility: x.visibility,
       goalId: x.goalId,
       fromRequest: Boolean(x.requestId),
-      at: x.createdAt.toISOString(),
+      at: hidden ? weekOf(x.createdAt) : x.createdAt.toISOString(),
       sealed,
+      // 3306 (2): the author's own anonymous item that nobody else sees yet ("More feedback is needed before this can be shown").
+      held: x.anonymous && me === x.fromEmployeeId && Boolean(shown) && !shown!.has(x.id),
       sealReason: sealer ? x.sealReason : null,
       can: { withdraw: me === x.fromEmployeeId && !sealed && !x.withdrawnAt && now - x.createdAt.getTime() < WITHDRAW_MS, seal: sealer && !sealed },
     };
+  }
+
+  /** 3306 (3): the company's feedback categories, as people see them (default Praise and Suggestion). */
+  private async kinds(tx: Tx, c: CompanyContext) {
+    const list = [...new Set((await settingFor(tx, c, 'perf.feedback.kinds', { legalEntityId: '' })).split(',').map((k) => k.trim()).filter((k) => k.length >= 2 && k.length <= 40))];
+    return list.length ? list : ['Praise', 'Suggestion'];
   }
 
   async give(ctx: TenantContext, user: ScopeUser, dto: FeedbackDto) {
@@ -144,6 +187,14 @@ export class PerformanceFeedbackService {
     const out = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
       const me = await this.mustBeEmployee(tx, org, v);
+      const kinds = await this.kinds(tx, c);
+      const kind = dto.kind.toLowerCase();
+      if (dto.anonymous) {
+        if ((await settingFor(tx, c, 'perf.feedback.anonymous', { legalEntityId: '' })) !== 'on') throw new ConflictException('Anonymous feedback is off for this company.');
+        if (dto.requestId) throw new BadRequestException('An answer to a request goes with your name: the person who asked knows who they asked.');
+        if (v.actingForOther) throw new ForbiddenException('Anonymous feedback is given by the person themself.');
+      }
+      if (!kinds.some((k) => k.toLowerCase() === kind)) throw new BadRequestException(`Choose one of the company's feedback types: ${kinds.join(', ')}.`);
       if (dto.toEmployeeId === me) throw new BadRequestException('Feedback goes to a colleague, not yourself.');
       if (!(await tx.employee.findFirst({ where: { organizationId: org, id: dto.toEmployeeId }, select: { id: true } }))) throw new BadRequestException('Choose a colleague of this company.');
       if (dto.goalId && !(await this.seesGoalsOf(tx, c, v, me, dto.toEmployeeId))) throw new BadRequestException('You can link only goals you can see.');
@@ -153,12 +204,16 @@ export class PerformanceFeedbackService {
         if (!n.count) throw new BadRequestException('That request is not open for you.');
       }
       const visibility = dto.visibility ?? (await settingFor(tx, c, 'perf.feedback.default_visibility', { legalEntityId: '' }));
-      const x = await tx.feedbackItem.create({ data: { organizationId: org, fromEmployeeId: me, toEmployeeId: dto.toEmployeeId, kind: dto.kind, text: dto.text, visibility, goalId: dto.goalId ?? null, requestId: dto.requestId ?? null } });
-      await audit(tx, c, 'perf.feedback.given', 'feedback_item', x.id, { to: dto.toEmployeeId, kind: dto.kind, visibility });
+      const anonymous = Boolean(dto.anonymous);
+      const x = await tx.feedbackItem.create({ data: { organizationId: org, fromEmployeeId: me, toEmployeeId: dto.toEmployeeId, kind, text: formatOnly(dto.text, { max: 2000, min: 3, label: 'the feedback' })!.html!, visibility, goalId: dto.goalId ?? null, requestId: dto.requestId ?? null, anonymous } });
+      // 3306 (2): the audit row of anonymous feedback carries no actor; the author is found only through the audited reveal.
+      if (anonymous) await AuditService.recordIn(tx, c, { actorUserId: null, action: 'perf.feedback.given', entityType: 'feedback_item', entityId: x.id, metadata: { to: dto.toEmployeeId, kind, visibility, anonymous: true } });
+      else await audit(tx, c, 'perf.feedback.given', 'feedback_item', x.id, { to: dto.toEmployeeId, kind, visibility });
       const people = await this.names(tx, org, [me, dto.toEmployeeId]);
-      return { view: this.itemView(x, people, me, false), to: await this.userOf(tx, org, dto.toEmployeeId) };
+      return { view: this.itemView(x, people, me, false, anonymous ? await this.anonymousShown(tx, c, [x]) : undefined), to: anonymous ? null : await this.userOf(tx, org, dto.toEmployeeId) };
     });
-    void this.tell(ctx.organizationId!, [out.to], 'perf.feedback.received', 'You received feedback', '/yx/performance/feedback');
+    // An anonymous item is held until enough people gave; telling the person now would point at the moment it was given.
+    if (out.to) void this.tell(ctx.organizationId!, [out.to], 'perf.feedback.received', 'You received feedback', '/yx/performance/feedback');
     return out.view;
   }
 
@@ -199,12 +254,15 @@ export class PerformanceFeedbackService {
           ORDER BY f.created_at DESC LIMIT 300`;
         rows = await tx.feedbackItem.findMany({ where: { organizationId: org, id: { in: ids.map((r) => r.id) } }, orderBy: { createdAt: 'desc' } });
       }
-      const people = await this.names(tx, org, rows.flatMap((x) => [x.fromEmployeeId, x.toEmployeeId]));
+      const shown = await this.anonymousShown(tx, c, rows);
+      if (view !== 'given') rows = rows.filter((x) => !x.anonymous || shown.has(x.id));
+      const people = await this.names(tx, org, rows.flatMap((x) => [x.anonymous ? null : x.fromEmployeeId, x.toEmployeeId]));
       // Sealed items leave every list but the recipient's and giver's own, where they show as removed (§15.3).
       // PRF-08: a linked goal shows by its title; whoever reads the item already sees that person's goals or wrote it.
       const goals = new Map((await tx.goal.findMany({ where: { organizationId: org, id: { in: rows.map((x) => x.goalId).filter((g): g is string => Boolean(g)) } }, select: { id: true, title: true } })).map((g) => [g.id, g.title]));
       const defaultVisibility = await settingFor(tx, c, 'perf.feedback.default_visibility', { legalEntityId: '' });
-      return { items: rows.filter((x) => !x.sealedAt || view !== 'team').map((x) => ({ ...this.itemView(x, people, me, sealer && view === 'employee'), goal: x.goalId ? (goals.get(x.goalId) ?? null) : null })), defaultVisibility };
+      const anonymousAllowed = (await settingFor(tx, c, 'perf.feedback.anonymous', { legalEntityId: '' })) === 'on';
+      return { items: rows.filter((x) => !x.sealedAt || view !== 'team').map((x) => ({ ...this.itemView(x, people, me, sealer && view === 'employee', shown), goal: x.goalId ? (goals.get(x.goalId) ?? null) : null })), defaultVisibility, kinds: await this.kinds(tx, c), anonymousAllowed };
     });
   }
 
@@ -248,11 +306,13 @@ export class PerformanceFeedbackService {
       const me = (await this.me(tx, org, v))?.id ?? null;
       if (!(await tx.employee.findFirst({ where: { organizationId: org, id: employeeId }, select: { id: true } }))) throw new NotFoundException('Not found');
       if (!covers(started(await grantPeriods(tx, c, v, 'perf.review.view', employeeId, me), today), today)) throw new NotFoundException('Not found');
-      const rows = await tx.feedbackItem.findMany({ where: { organizationId: org, toEmployeeId: employeeId, visibility: 'with_hr', withdrawnAt: null, sealedAt: null }, orderBy: { createdAt: 'desc' }, take: 100 });
-      const people = await this.names(tx, org, rows.map((x) => x.fromEmployeeId));
+      const all = await tx.feedbackItem.findMany({ where: { organizationId: org, toEmployeeId: employeeId, visibility: 'with_hr', withdrawnAt: null, sealedAt: null }, orderBy: { createdAt: 'desc' }, take: 100 });
+      const shown = await this.anonymousShown(tx, c, all);
+      const rows = all.filter((x) => !x.anonymous || shown.has(x.id));
+      const people = await this.names(tx, org, rows.map((x) => (x.anonymous ? null : x.fromEmployeeId)));
       const goals = new Map((await tx.goal.findMany({ where: { organizationId: org, id: { in: rows.map((x) => x.goalId).filter((g): g is string => Boolean(g)) } }, select: { id: true, title: true } })).map((g) => [g.id, g.title]));
       await audit(tx, c, 'perf.feedback.hr_viewed', 'employee', employeeId, { items: rows.length });
-      return { items: rows.map((x) => ({ id: x.id, from: people.get(x.fromEmployeeId) ?? '', kind: x.kind, text: x.text, goal: x.goalId ? (goals.get(x.goalId) ?? null) : null, at: x.createdAt.toISOString() })) };
+      return { items: rows.map((x) => ({ id: x.id, from: x.anonymous ? '' : (people.get(x.fromEmployeeId) ?? ''), anonymous: x.anonymous, kind: x.kind, text: x.text, goal: x.goalId ? (goals.get(x.goalId) ?? null) : null, at: x.anonymous ? weekOf(x.createdAt) : x.createdAt.toISOString() })) };
     });
   }
 
@@ -435,7 +495,7 @@ export class PerformanceFeedbackService {
       const { m: before, me } = await this.meetingOr404(tx, org, v, id);
       if (dto.on && dto.on !== iso(before.on) && dto.on < todayIst()) throw new BadRequestException('Choose today or a later date.');
       if (dto.status === 'held' && before.status !== 'planned') throw new ConflictException('Only a planned 1:1 can be marked as held.');
-      const n = await tx.oneOnOne.updateMany({ where: { organizationId: org, id, version: dto.version }, data: { ...(dto.sharedNotes !== undefined ? { sharedNotes: dto.sharedNotes } : {}), ...(dto.status ? { status: dto.status } : {}), ...(dto.on ? { on: asDate(dto.on), remindedOn: null } : {}), version: { increment: 1 } } });
+      const n = await tx.oneOnOne.updateMany({ where: { organizationId: org, id, version: dto.version }, data: { ...(dto.sharedNotes !== undefined ? { sharedNotes: formatOnly(dto.sharedNotes, { max: 10000, label: 'the shared notes' })!.html } : {}), ...(dto.status ? { status: dto.status } : {}), ...(dto.on ? { on: asDate(dto.on), remindedOn: null } : {}), version: { increment: 1 } } });
       if (!n.count) throw new ConflictException('Someone else changed this 1:1. Reload it.');
       if (dto.status || dto.on) await audit(tx, c, dto.status ? `perf.one_on_one.${dto.status}` : 'perf.one_on_one.rescheduled', 'one_on_one', id, { before: { status: before.status, on: iso(before.on) }, after: { status: dto.status ?? before.status, on: dto.on ?? iso(before.on) } });
       // PRF-11: held and it repeats: plan the next one on its rhythm (never in the past) unless one is already planned.
@@ -560,7 +620,8 @@ export class PerformanceFeedbackService {
     });
   }
 
-  async privateNote(ctx: TenantContext, user: ScopeUser, id: string, text: string) {
+  async privateNote(ctx: TenantContext, user: ScopeUser, id: string, raw: string) {
+    const text = formatOnly(raw, { max: 10000, label: 'your private notes' })!.html ?? '';
     const v = await this.viewer(user);
     return this.run(ctx, async (tx, c) => {
       const { m, me } = await this.meetingOr404(tx, c.organizationId, v, id);

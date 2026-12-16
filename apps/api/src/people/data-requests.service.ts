@@ -13,6 +13,7 @@ import { ErasureService } from './erasure.service';
 import { settingFor } from './probation';
 import { ProfileService } from './profile.service';
 import { ANSWERED_KINDS, ASKABLE_KINDS, BOARD_LINE, ON_BEHALF_KINDS, WHILE_EMPLOYED, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, nomineeMatches, refFor } from './data-request-rules';
+import { formatOnly } from '../common/rich-text-scope';
 import { portalCandidate } from '../public-applications/public-applications.service';
 import { type DsarSubject, dsarFound, dsarPack } from './data-request-modules';
 
@@ -607,7 +608,6 @@ export class DataRequestsService {
   /** Every checklist row done or blocked: the answer is ready and the person is told to sign in for it. */
   async ready(ctx: TenantContext, v: Viewer, id: string, version: number, reply?: string) {
     this.handler(v);
-    const text = reply?.trim() ?? '';
     const done = await this.history.run(ctx, async (tx, c) => {
       const r = await this.load(tx, c, v, id);
       if (r.version !== version) throw new ConflictException('Someone changed this request. Reload and try again.');
@@ -615,7 +615,8 @@ export class DataRequestsService {
       const open = await tx.dataRequestItem.count({ where: { organizationId: c.organizationId, requestId: r.id, state: 'todo' } });
       if (open) throw new ConflictException(`${open} ${open === 1 ? 'module is' : 'modules are'} still to do. Mark each done, or blocked with the reason.`);
       // Part 4: a grievance is answered in words; the person reads it with the Data Protection Board line.
-      if (r.kind === 'grievance' && text.length < 10) throw new BadRequestException('Write the answer to the complaint (at least 10 characters).');
+      // Answer 3328: the answer is written in the editor, formatting only (legal and confidential); plain text stays as written.
+      const text = r.kind === 'grievance' ? formatOnly(reply ?? '', { label: 'the answer to the complaint', min: 10, max: 4000 })!.html!.trim() : '';
       await this.move(tx, c.organizationId, r, { status: 'response_ready', responseReadyAt: new Date(), ...(r.kind === 'grievance' ? { replySealed: this.crypto.encrypt(text) } : {}) });
       await audit(tx, c, 'privacy.request.response_ready', ENTITY, r.id, { ref: r.ref });
       return { r, c, user: await this.signIn(tx, c, r) };

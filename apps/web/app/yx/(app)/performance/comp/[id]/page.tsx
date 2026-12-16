@@ -55,6 +55,7 @@ export default function YxCompSheetPage() {
         promotionToDesignationId: p.promotionToDesignationId,
         promotionAmount: p.promotionAmount ?? 0,
         bonusAmount: p.bonusAmount ?? 0,
+        amountEntry: Boolean(p.amountEntry),
       },
     };
   });
@@ -78,7 +79,8 @@ export default function YxCompSheetPage() {
         designations: choices(designations.data),
         equityDimension: dimension,
         onEquity: setDimension,
-        onPropose: (rowId, input) => write('PUT', `/comp-proposals/${encodeURIComponent(rowId)}`, { ...input, version: byId.get(rowId)?.version }),
+        // 3306 (9): an amount goes on its own; the API works the % out from the current pay.
+        onPropose: (rowId, { meritPct, ...input }) => write('PUT', `/comp-proposals/${encodeURIComponent(rowId)}`, { ...(input.meritAmount === undefined ? { meritPct } : {}), ...input, version: byId.get(rowId)?.version }),
         onSubmit: () => write('POST', `${base}/submit`),
         onDecide: (decision, reason) => write('POST', `${base}/decide`, { decision, reason }),
         onBudgets: ({ departmentId, merit, bonus }) => write('PUT', `${base}/budgets`, { budgets: [...(merit !== null ? [{ departmentId, kind: 'merit', amount: merit }] : []), ...(bonus !== null ? [{ departmentId, kind: 'bonus', amount: bonus }] : [])] }),

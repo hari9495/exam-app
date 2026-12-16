@@ -159,6 +159,13 @@ export class LeaveV2Controller {
     return this.v2.hrAbsences(ctx, this.user(req));
   }
 
+  /** Answer 3300 (1): the company's pause reasons and what a pause does (null: pausing is off). */
+  @Get('hr/long-absences/pause-setup')
+  @RequirePermissions('leave.balance.adjust')
+  pauseSetup(@CurrentTenant() ctx: TenantContext) {
+    return this.v2.pauseSetup(ctx);
+  }
+
   @Get('hr/long-absences/check')
   @RequirePermissions('leave.balance.adjust')
   checkAbsence(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: LongAbsenceCheckDto) {

@@ -860,7 +860,7 @@ describe('/yx/settings/identity-providers', () => {
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith(
         '/security/identity-providers',
-        { method: 'POST', body: JSON.stringify({ name: 'Kaveri Google', domains: [], jitEnabled: false, mfaTrusted: false, type: 'oidc_google', oidcClientId: 'client-1', oidcClientSecret: 's3cret' }) },
+        { method: 'POST', body: JSON.stringify({ name: 'Kaveri Google', domains: [], jitEnabled: false, type: 'oidc_google', oidcClientId: 'client-1', oidcClientSecret: 's3cret' }) },
         'tok',
       ),
     );
@@ -997,6 +997,28 @@ describe('/yx layout', () => {
     expect(screen.queryByText(/by 21 Oct 2099/)).toBeNull();
     expect(Object.keys(window.localStorage).some((k) => k.includes('mfa:u-divya'))).toBe(true);
     window.localStorage.clear();
+  });
+
+  it('answer 3305 (8): payroll notices show on the employee pay pages and hide until tomorrow; not on other pages', async () => {
+    const NOTICE = { id: 'pn1', title: 'Proof window closes', body: 'Send your tax proofs by the 31st.', tone: 'warning', endsOn: '2099-01-31' };
+    (usePathname as jest.Mock).mockReturnValue('/yx/me/payslips');
+    route({ ...PLAIN, 'GET /payroll/me/notices': [NOTICE] });
+    const { unmount } = wrap(<YxAppLayout><p>page</p></YxAppLayout>);
+    expect(await screen.findByText('Send your tax proofs by the 31st.')).toBeInTheDocument();
+    expect(screen.getByText('page')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide until tomorrow' }));
+    expect(screen.queryByText('Send your tax proofs by the 31st.')).toBeNull();
+    expect(Object.keys(window.localStorage).some((k) => k.includes('pay-pn1:u-divya'))).toBe(true);
+    unmount();
+    window.localStorage.clear();
+    // Negative: another page never asks for them, so nothing shows.
+    api.mockClear();
+    (usePathname as jest.Mock).mockReturnValue('/yx/home');
+    route({ ...PLAIN, 'GET /payroll/me/notices': [NOTICE] });
+    wrap(<YxAppLayout><p>page</p></YxAppLayout>);
+    await screen.findByText('page');
+    expect(screen.queryByText('Send your tax proofs by the 31st.')).toBeNull();
+    expect(api.mock.calls.some(([path]) => String(path).startsWith('/payroll/me/notices'))).toBe(false);
   });
 
   it('sends a signed-out visitor to the sign-in page', () => {

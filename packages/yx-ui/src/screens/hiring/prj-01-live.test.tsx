@@ -233,6 +233,16 @@ describe('Settings 3.11 and Shifts set-up (Projects P-1)', () => {
     expect(projectSettingsPage(design, data).sections.flatMap((x) => x.settings).some((x) => x.key === 'prj.nudge_from')).toBe(false);
   });
 
+  it('answer 3301 (3): sending a draft week at the cut-off is a toggle, off by default, saved as on or off', () => {
+    const vals = { ...data.values, 'timesheet.auto_submit': 'off' };
+    const all = projectSettingsPage(design, { ...data, values: vals, defaults: { ...data.defaults, 'timesheet.auto_submit': 'off' } }).sections.flatMap((x) => x.settings);
+    expect(all.find((x) => x.key === 'prj.auto_submit')).toMatchObject({ kind: 'toggle', value: false, starter: true });
+    expect(projectSettingsChanges({ 'prj.auto_submit': true })).toEqual([{ key: 'timesheet.auto_submit', value: 'on' }]);
+    expect(projectSettingsChanges({ 'prj.auto_submit': false })).toEqual([{ key: 'timesheet.auto_submit', value: 'off' }]);
+    // Negative: an older API without the setting never shows it.
+    expect(projectSettingsPage(design, data).sections.flatMap((x) => x.settings).some((x) => x.key === 'prj.auto_submit')).toBe(false);
+  });
+
   it("Shifts set-up's projects tab says where projects went and has no editor", () => {
     render(<ProjectsTab />);
     expect(screen.getByText('Timesheet projects moved to Projects')).toBeInTheDocument();

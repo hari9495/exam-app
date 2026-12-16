@@ -20,6 +20,12 @@ export interface ExpenseCategory {
   taxable: Taxable;
   ledgerCode: string | null;
   active: boolean;
+  /** Answer 3303 (9): every bill in the category needs a description. */
+  descriptionRequired?: boolean;
+  /** Answer 3303 (8): lines may name who attended. */
+  askAttendees?: boolean;
+  /** Answer 3303 (12): the per diem covers this category on trips. */
+  perDiemCovers?: boolean;
   version: number;
 }
 
@@ -92,6 +98,8 @@ export interface PerDiemRate {
   ratePerDay: string;
   currency: string;
   partialDayRule: 'full' | 'half_after_hours';
+  /** Answer 3303 (12): a percent of the day rate or an amount per day, under a name. */
+  supplement?: { label: string; pct?: number; amount?: string } | null;
   validFrom: string;
   validTo: string | null;
 }
@@ -187,6 +195,9 @@ export interface ClaimLine {
   id: string;
   lineNo: number;
   categoryCode: string;
+  /** Answer 3313 (2): the parts of one itemized bill share the first line's id and the bill's total. */
+  billGroupId?: string | null;
+  billTotal?: string | null;
   /** Projects P-5 (answer 1419): the project the spend is for, and whether it is re-billed to the client. */
   projectId?: string | null;
   rebill?: boolean;
@@ -197,6 +208,8 @@ export interface ClaimLine {
   tierId: string | null;
   payMode: 'personal' | 'company_card' | 'company_paid';
   description: string | null;
+  /** Answer 3303 (8): who attended. */
+  attendees?: string[];
   hasReceipt: boolean;
   /** Round 2: what the receipt thumbnail shows: the photo itself, or a PDF tile (no PDF page is drawn). */
   receiptType?: 'image' | 'pdf' | null;
@@ -208,13 +221,15 @@ export interface ClaimLine {
   policy: { outcome: 'ok' | 'over_justify' | 'blocked' | 'not_allowed'; overBy: string; limit: { kind: string; amount: string } | null; receipt: 'required' | 'declaration' | 'none'; policy: string | null; reason?: string } | null;
   flags: string[];
   mileage: { vehicle: string; km: number; from: string | null; to: string | null; ratePerKm: string } | null;
-  perDiem: { fullDays: number; partialDays: number; meals: Record<string, number>; ratePerDay: string } | null;
+  /** maxDays (answer 3303 (3)): a per diem made from the trip can be lowered to it, not raised. */
+  perDiem: { fullDays: number; partialDays: number; meals: Record<string, number>; ratePerDay: string; maxDays?: number; supplement?: { label: string; amount: string } } | null;
   ocr: { adapter: string | null; fields: Partial<Record<'amount' | 'date' | 'merchant' | 'gstin' | 'invoiceNo' | 'taxableValue' | 'cgst' | 'sgst' | 'igst', Suggested>>; lowConfidence: string[]; confirmed: boolean; einvoice: string | null } | null;
   gst: { supplierGstin: string | null; invoiceNo: string | null; invoiceDate: string | null; placeOfSupply: string | null; taxableValue: string | null; cgst: string | null; sgst: string | null; igst: string | null; cess: string | null; billedToGstin: string | null; itcStatus: string | null; einvoiceVerified: boolean } | null;
   /** E5: a bill in another currency, and how it became the pay-currency amount. */
-  fx?: { currency: string; amount: string | null; rate: string; source: string | null; rateDate: string | null; variancePct: string | null; hasProof: boolean } | null;
+  /** markupPct (answer 3303 (11)): the company's forex mark-up added on top of the company rate. */
+  fx?: { currency: string; amount: string | null; rate: string; source: string | null; rateDate: string | null; variancePct: string | null; markupPct?: string | null; hasProof: boolean } | null;
   /** E5: 'field_day' lines are drafts from a field-force duty day, paid only once confirmed. */
-  origin?: 'employee' | 'field_day';
+  origin?: 'employee' | 'field_day' | 'trip';
   confirmed?: boolean;
   version: number;
 }
@@ -230,7 +245,11 @@ export interface ClaimFlag {
 
 export interface ClaimDetail extends ClaimSummary {
   decisionNote: string | null;
+  /** Answer 3305 (6): finance who added the claim for someone without a login (null: the person's own). */
+  addedBy?: string | null;
   lines: ClaimLine[];
+  /** Answer 3303 (12): the per diem supplements the employee may add (names). */
+  perDiemSupplements?: string[];
   /** Answer 1419: the projects a line can name (absent or null: the company has it off). */
   projects?: { id: string; code: string; name: string; client: boolean }[] | null;
   changes: { lineId: string; from: string; to: string; reason: string; at: string }[];
@@ -238,7 +257,8 @@ export interface ClaimDetail extends ClaimSummary {
   route: { status: string; currentStep: number; steps: { name: string; state: string; approvers?: string[]; decidedAt?: string | null }[] } | null;
   /** E3: how and when an approved claim is paid. */
   payment?: { route: 'payroll' | 'payout'; month: string | null; paidOn: string | null } | null;
-  can: { own?: boolean; edit: boolean; withdraw: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
+  /** Answer 3303 (1): withdrawLocked: an approver has approved and the company stops withdrawing after that. */
+  can: { own?: boolean; edit: boolean; perDiemFromTrip?: boolean; /** Answer 3303 (10): may download the claim PDF. */ pdf?: boolean; /** Answer 3313 (2): may split a bill into parts. */ itemize?: boolean; /** Answer 3313 (3): may add several lines from a grid. */ bulk?: boolean; withdraw: boolean; withdrawLocked?: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
 }
 
 /** What a line save sends (the API works out mileage and per diem). */
@@ -252,11 +272,12 @@ export interface LineInput {
   city: string | null;
   payMode: 'personal' | 'company_card' | 'company_paid';
   description: string | null;
+  attendees?: string[];
   amount?: string;
   selfDeclared?: boolean;
   justification: string | null;
   mileage?: { vehicle: string; km: number; from?: string; to?: string };
-  perDiem?: { fullDays: number; partialDays: number; meals?: { breakfast?: number; lunch?: number; dinner?: number } };
+  perDiem?: { fullDays: number; partialDays: number; meals?: { breakfast?: number; lunch?: number; dinner?: number }; supplement?: boolean };
   gst?: { supplierGstin: string | null; invoiceNo: string | null; taxableValue: string | null; cgst: string | null; sgst: string | null; igst: string | null; billedToGstin: string | null };
   fx?: { currency: string; amount: string; rate?: string };
   version?: number;
@@ -306,6 +327,8 @@ export interface AdvanceSummary {
 
 export interface TripDetail extends TripSummary {
   decisionNote: string | null;
+  /** Answer 3303 (6): sent with less notice than the company asks for (flagged, never blocked). */
+  lateNotice?: { kind: 'domestic' | 'international'; needed: number; given: number } | null;
   closedAt?: string | null;
   closeReason?: string | null;
   legs: { seq: number; fromCity: string; toCity: string; country: string; departOn: string; mode: TravelMode; stayNights: number }[];
@@ -547,3 +570,99 @@ export interface MyCardLines {
   lines: MyCardLine[];
   recoveryInstalments: number;
 }
+
+/* ---------------- Answer 3303 (7): petty cash ---------------- */
+export interface PettyCashBoxSummary {
+  id: string;
+  name: string;
+  holder: { id: string; name: string };
+  currency: string;
+  status: 'open' | 'closed';
+  balance: string;
+  topUpsWaiting: number;
+  /** The last month counted, YYYY-MM. */
+  lastReconciled: string | null;
+}
+export interface PettyCashList {
+  enabled: boolean;
+  /** Finance (expense.payout.manage company-wide): sees every box and opens new ones. */
+  finance: boolean;
+  boxes: PettyCashBoxSummary[];
+}
+export interface PettyCashEntry {
+  id: string;
+  kind: 'top_up' | 'spend' | 'reconcile';
+  status: 'pending' | 'approved' | 'rejected' | 'recorded';
+  amount: string;
+  onDate: string;
+  categoryCode: string | null;
+  description: string | null;
+  hasBill: boolean;
+  period: string | null;
+  expected: string | null;
+  difference: string | null;
+  reason: string | null;
+  requestedBy: string | null;
+  decidedBy: string | null;
+  /** Finance, not the holder and not the one who asked. */
+  canDecide: boolean;
+}
+export interface PettyCashBox extends Omit<PettyCashBoxSummary, 'topUpsWaiting' | 'lastReconciled'> {
+  /** The month to count next and what the box should hold at its end. */
+  reconcile: { period: string; expected: string } | null;
+  entries: PettyCashEntry[];
+  can: { topUp: boolean; spend: boolean; reconcile: boolean };
+}
+export interface PettySpendInput {
+  amount: string;
+  onDate: string;
+  categoryCode: string;
+  description: string;
+}
+
+/** Answer 3313 (1): one budget against actual. */
+export interface ExpenseBudgetRow {
+  id: string;
+  scopeType: 'category' | 'department' | 'cost_centre' | 'employee';
+  scopeKey: string;
+  label: string;
+  fromOn: string;
+  toOn: string;
+  amount: string;
+  currency: string;
+  used: string;
+  left: string;
+  pct: number;
+  version: number;
+}
+
+export interface ExpenseBudgetList {
+  mode: 'off' | 'warn' | 'block';
+  warnPct: number;
+  canEdit: boolean;
+  options: { category: { value: string; label: string }[]; department: { value: string; label: string }[]; cost_centre: { value: string; label: string }[] } | null;
+  budgets: ExpenseBudgetRow[];
+}
+
+export interface ExpenseBudgetInput {
+  scopeType: ExpenseBudgetRow['scopeType'];
+  scopeKey: string;
+  fromOn: string;
+  toOn: string;
+  amount: string;
+}
+
+/** Answer 3313 (2): one part of an itemized bill. */
+export interface BillItemInput {
+  categoryCode: string;
+  amount: string;
+  description?: string;
+  gst?: { taxableValue?: string; cgst?: string; sgst?: string; igst?: string };
+}
+
+/** Answer 3313 (3): what the grid added, and the rows refused with their reason (row numbers from 1). */
+export interface BulkResult {
+  added: number;
+  failed: { row: number; message: string }[];
+}
+

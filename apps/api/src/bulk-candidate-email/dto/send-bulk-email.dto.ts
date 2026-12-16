@@ -1,3 +1,4 @@
+import { EmailBody } from '../../candidate-emails/candidate-email-render';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 // Shared compose fields. subject/body are always sent (the web resolves a picked template into them,
@@ -13,8 +14,7 @@ class BulkEmailComposeDto {
   subject!: string;
 
   @IsString()
-  @MinLength(1)
-  @MaxLength(20000)
+  @EmailBody(20000)
   body!: string;
 
   @IsOptional()

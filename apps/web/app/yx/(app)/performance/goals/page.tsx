@@ -6,7 +6,8 @@ import { MyGoalsScreen, type GoalDetail, type GoalImportPreview, type GoalImport
 import type { TeamMember } from '@yukthix/ui/workforce';
 import { loadState, useYxPermissions } from '../../../../../lib/yx-org';
 import { usePeople } from '../../../../../lib/yx-people';
-import { perfState, usePerf, usePerfWrite, refused } from '../../../../../lib/yx-performance';
+import { perfState, usePerf, usePerfDownload, usePerfUpload, usePerfWrite, refused } from '../../../../../lib/yx-performance';
+import { useColleagues, useRichTextFor } from '../../../../../lib/yx-rich-text';
 
 type List = { goals: GoalItem[]; totalWeight: number | null; canDecide: boolean };
 
@@ -31,6 +32,8 @@ export default function YxMyGoalsPage() {
   const align = usePerf<{ id: string; title: string; owner: string }[]>(periodId ? `/goals/align-options?period=${periodId}` : null);
   const team = usePeople<{ managerId: string | null; members: TeamMember[] }>('/team');
   const write = usePerfWrite();
+  const upload = usePerfUpload();
+  const download = usePerfDownload();
   const templates = usePerf<GoalTemplate[]>('/goal-templates');
   const canImport = useYxPermissions().has('perf.goal.manage');
   const members = (team.data?.members ?? []).filter((m) => m.relation !== 'dotted');
@@ -41,10 +44,14 @@ export default function YxMyGoalsPage() {
     else next.delete('goal');
     router.replace(`/yx/performance/goals${next.toString() ? `?${next.toString()}` : ''}`);
   };
+  // Answer 3328: goal details and check-in notes are rich text; files belong to the goal they are written in.
+  const forGoal = useRichTextFor(useColleagues());
+  const goalText = (id: string | null) => forGoal(id ? `/performance/goals/${encodeURIComponent(id)}` : null);
   if (refused(periods)) return <PerfNoAccessScreen title="Goals" what="goals" grantedBy="HR" active="Goals" persona="emp" />;
   return (
     <MyGoalsScreen
       live={{
+        text: goalText,
         state: perfState(loadState(periods, ...(periodId ? [list, company] : []))),
         onRetry: () => void Promise.all([periods.refetch(), list.refetch(), company.refetch()]),
         persona: employeeId ? 'mgr' : 'emp',
@@ -81,6 +88,10 @@ export default function YxMyGoalsPage() {
         onSave: (id, input) => write('PUT', `/goals/${encodeURIComponent(id)}`, input),
         onSubmit: () => write('POST', '/goals/submit', { periodId }),
         onCheckIn: (id, input) => write('POST', `/goals/${encodeURIComponent(id)}/checkins`, input),
+        // 3306 (7): supporting files on my check-ins (the API says whether the company takes them).
+        onCheckinFile: (goalId, checkinId, file) => upload(`/goals/${encodeURIComponent(goalId)}/checkins/${encodeURIComponent(checkinId)}/files`, file),
+        onOpenFile: (fileId) => download(`/supporting-files/${encodeURIComponent(fileId)}`, 'file'),
+        onRemoveFile: (fileId) => write('DELETE', `/supporting-files/${encodeURIComponent(fileId)}`),
         onDrop: (id, reason) => write('POST', `/goals/${encodeURIComponent(id)}/drop`, { reason }),
         onCascade: (id, employeeIds) => write('POST', `/goals/${encodeURIComponent(id)}/cascade`, { employeeIds }),
         onDecide: (decision, reason) => write('POST', '/goals/decide', { employeeId, periodId, decision, ...(reason ? { reason } : {}) }),

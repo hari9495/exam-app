@@ -10,6 +10,7 @@ import { Payroll5iMoreController } from './payroll-5i-more.controller';
 import { PayrollReportsController } from './payroll-reports.controller';
 import { PayrollController } from './payroll.controller';
 import { TaxController } from './tax.controller';
+import { PayNoticesController } from './pay-notices';
 
 // YX-SEC-01 for Payroll: every payroll route declares its key. The only exceptions are routes about a person's own pay
 // or own request, where the service decides per record (self, or the key in scope), listed here by name with the reason. A new route without a key fails this test until it is declared or listed.
@@ -29,6 +30,7 @@ const SELF: Record<string, string[]> = {
   Payroll5iMoreController: ['myDraw', 'myEwa'],
   // PAY-25: the person's own request for payroll reports access (the service refuses acting for someone else).
   PayrollReportsController: ['myAccessRequest', 'requestAccess'],
+  PayNoticesController: ['mine'],
   // An employee's own pay documents and late corrections.
   PayrollController: ['documentFile', 'lateCorrection', 'mine'],
   // An employee's own tax workspace (tax/me/*): regime, declarations, proofs, Form 12B, residency, PAN link, certificates.
@@ -36,7 +38,7 @@ const SELF: Record<string, string[]> = {
 };
 
 describe('every payroll endpoint declares a permission (YX-SEC-01)', () => {
-  for (const controller of [Payroll5bController, Payroll5cController, Payroll5dController, Payroll5gController, Payroll5iController, Payroll5iMoreController, PayrollReportsController, PayrollController, TaxController]) {
+  for (const controller of [Payroll5bController, Payroll5cController, Payroll5dController, Payroll5gController, Payroll5iController, Payroll5iMoreController, PayrollReportsController, PayrollController, TaxController, PayNoticesController]) {
     it(`${controller.name}`, () => {
       const proto = controller.prototype as unknown as Record<string, unknown>;
       const handlers = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor' && typeof proto[m] === 'function' && Reflect.getMetadata(PATH_METADATA, proto[m] as object) !== undefined);

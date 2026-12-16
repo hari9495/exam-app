@@ -5,6 +5,13 @@ import type { RegistryDef } from './time-settings-live';
 export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   // Report builder part 1 (answer 3074): Settings 2.2, metrics hide groups smaller than this (never below 5).
   "analytics.min_group": { "label": "Reports: hide groups smaller than (people)", "values": ["5", "6", "7", "8", "9", "10"], "default": "5", "scopes": ["tenant"] },
+  // Answers 3315 (1), (3) and 3317 (1): Settings 2.2.
+  "analytics.early_turnover_months": { "label": "Reports: early turnover means leaving within the first (months)", "values": ["3", "6", "9", "12"], "default": "6", "scopes": ["tenant"] },
+  "analytics.age_bands": { "label": "Reports: age bands start at (years)", "values": ["25,35,45,55", "20,30,40,50,60", "30,40,50", "25,30,35,40,45,50,55,60"], "default": "25,35,45,55", "scopes": ["tenant"], "labels": { "25,35,45,55": "Under 25, 25–34, 35–44, 45–54, 55 and over", "20,30,40,50,60": "Under 20, 20–29, 30–39, 40–49, 50–59, 60 and over", "30,40,50": "Under 30, 30–39, 40–49, 50 and over", "25,30,35,40,45,50,55,60": "Five-year bands from 25 to 60" } },
+  "analytics.service_bands": { "label": "Reports: length-of-service bands start at (years)", "values": ["1,3,5,10", "1,2,5,10", "0.5,1,2,5", "1,5,10,20"], "default": "1,3,5,10", "scopes": ["tenant"], "labels": { "1,3,5,10": "Under 1 year, 1–3, 3–5, 5–10, 10 years and over", "1,2,5,10": "Under 1 year, 1–2, 2–5, 5–10, 10 years and over", "0.5,1,2,5": "Under 6 months, 6 months–1 year, 1–2, 2–5, 5 years and over", "1,5,10,20": "Under 1 year, 1–5, 5–10, 10–20, 20 years and over" } },
+  "exit.regrettable": { "label": "Reports: split exits by regrettable or not (HR’s tick on the exit, HR-only)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"] },
+  "analytics.alerts": { "label": "Reports: metric alerts (HR sets a level; each subscriber is checked with their own access)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"] },
+  "hiring.idle_job_days": { "label": "Reports: an open job is idle after this many days with no candidate activity", "values": ["7", "14", "21", "30"], "default": "14", "scopes": ["tenant"] },
   // DSAR part 1 (answers 3164-3173): Settings 2.2 Data requests.
   "privacy.dsar.enabled": { "label": "Data requests: track requests about personal data", "values": ["off", "on"], "default": "off", "guard": "access.role.manage", "scopes": ["tenant"] },
   "privacy.dsar.due_days": { "label": "Data requests: days to answer access, correction, erasure and consent requests", "values": ["7", "15", "30"], "default": "30", "scopes": ["tenant"] },
@@ -300,13 +307,12 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   },
   "attendance.day_place_rule": {
     "label": "A day with both office and remote punches counts as",
-    "values": [
-      "office_wins",
-      "remote_wins",
-      "first_punch"
-    ],
+    "values": ["office_wins", "remote_wins", "first_punch", "last_punch", "most_hours", "office_hours"],
+    "labels": {"office_wins": "Office (any office punch)", "remote_wins": "Remote (any remote punch)", "first_punch": "Where the first punch was", "last_punch": "Where the last punch was", "most_hours": "Where most hours were worked", "office_hours": "Office once its hours reach the number below"},
     "default": "office_wins"
   },
+  // Answer 3299 (e).
+  "attendance.day_place_office_hours": { "label": "With \"office hours reach\", a mixed day is office from (hours)", "values": ["2", "3", "4", "5", "6"], "default": "4", "scopes": ["tenant", "legal_entity", "location"] },
   "attendance.wfh_same_day": {
     "label": "Clock in as work from home on the day (sent for approval)",
     "values": [
@@ -315,6 +321,14 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "timesheet.off_day_hours": { "label": "Timesheet: hours on a holiday or a full day of leave", "values": ["warn", "block", "allow"], "default": "warn", "labels": { "warn": "Allow, and tell the approver", "block": "Refuse the week", "allow": "Allow" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "timesheet.week_hours.check": { "label": "Timesheet: a week under the minimum or over the maximum hours", "values": ["off", "warn", "block"], "default": "off", "labels": { "off": "Not checked", "warn": "Allow, and tell the approver", "block": "Refuse the week" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "timesheet.week_hours.min": { "label": "Timesheet: minimum hours a week (a fifth less for each weekday on holiday or leave)", "values": ["none", "20", "25", "30", "35", "37.5", "40", "45"], "default": "none", "labels": { "none": "No minimum" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "timesheet.week_hours.max": { "label": "Timesheet: maximum hours a week", "values": ["none", "40", "45", "48", "50", "55", "60", "70"], "default": "none", "labels": { "none": "No maximum" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "attendance.shift_allowance.min_hours": { "label": "Shift allowance: counted only after this many hours worked on the shift", "values": ["off", "4", "5", "6", "7", "8"], "default": "off", "labels": { "off": "Any day worked" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
+  "attendance.auto_shift": { "label": "Shift picked from the check-in time (that day only)", "values": ["off", "30", "60", "90", "120"], "default": "off", "labels": { "off": "Off", "30": "Within 30 minutes of a shift start", "60": "Within 1 hour of a shift start", "90": "Within 1.5 hours of a shift start", "120": "Within 2 hours of a shift start" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
+  "employee_code.number_width": { "label": "New employee codes: running number digits", "values": ["3", "4", "5", "6", "7"], "default": "4", "scopes": ["tenant", "legal_entity"] },
+  "employee_code.location_code": { "label": "New employee codes: add the work location code after the prefix", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },
   "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",
@@ -711,6 +725,18 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "10"
   },
+  // Answer 3300 (1): pause an employee.
+  "people.pause.enabled": { "label": "HR can pause an employee (sabbatical, suspension and similar)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
+  "people.pause.reasons": { "label": "Reasons for a pause (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Sabbatical,Long absence,Suspension,Career break", "scopes": ["tenant"] },
+  "people.pause.pay": { "label": "Days on pause are", "values": ["unpaid", "paid"], "default": "unpaid", "scopes": ["tenant"], "labels": { "unpaid": "Unpaid", "paid": "Paid as usual" } },
+  "people.pause.accrues": { "label": "Leave is earned during a pause", "values": ["no", "yes"], "default": "no", "scopes": ["tenant"], "labels": { "no": "No", "yes": "Yes" } },
+  "people.pause.access": { "label": "Sign-in during a pause", "values": ["keep", "pause"], "default": "keep", "scopes": ["tenant"], "labels": { "keep": "Keeps working", "pause": "Stopped until the day back" } },
+  "learning.categories": { "label": "Course categories (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Compliance,Technical,Leadership,Soft skills,Safety,Onboarding", "scopes": ["tenant"] },
+  "documents.locker.enabled": { "label": "Private locker for personal files", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
+  "documents.locker.max_mb": { "label": "Private locker: space for each person (MB)", "values": ["10", "25", "50", "100"], "default": "25", "scopes": ["tenant"] },
+  "payroll.pay_currency.enabled": { "label": "Pay some people in another currency", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },
+  // Answer 3300 (8): the kinds of pay change.
+  "payroll.revision.reasons": { "label": "Kinds of pay change (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Annual hike,Promotion,Mid-year revision,Adjustment,Correction", "scopes": ["tenant"] },
   "payroll.net_rounding": {
     "label": "Round net pay",
     "values": [
@@ -907,6 +933,20 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     "default": "30d",
     "dated": true
   },
+  // Answer 3308 (1): a second HR person confirms a death in service.
+  "exit.death.confirm": { "label": "Another HR person confirms a death in service", "values": ["on", "off"], "default": "off", "scopes": ["tenant"] },
+  // Answer 3308 (6): HR records a resignation received by email or on paper.
+  "exit.resignation.hr_recorded": { "label": "HR can record a resignation received by email or on paper", "values": ["on", "off"], "default": "off", "scopes": ["tenant"] },
+  // Answer 3308 (4): the clearance list.
+  "exit.clearance.items": { "label": "Clearance items (item, owner team, due days from the last working day)", "values": [], "text": { "maxLength": 3000 }, "default": "Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0", "scopes": ["tenant"] },
+  // Answer 3308 (7): exit notices.
+  "exit.notices": { "label": "Exit notices (clearance complete; staff login closes, use the alumni sign-in)", "values": ["on", "off"], "default": "on", "scopes": ["tenant"] },
+  // Answer 3308 (2): the company's exit reasons.
+  "exit.reasons": { "label": "Exit reasons (reason and voluntary or involuntary)", "values": [], "text": { "maxLength": 1500 }, "default": "A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary", "scopes": ["tenant"] },
+  // Answer 3323 (2): a last working day on a weekend or holiday.
+  "exit.lwd.non_working": { "label": "If the last working day by notice falls on a weekend or holiday (HR can still edit the date)", "values": ["keep", "previous", "next"], "labels": { "keep": "Keep as is", "previous": "Previous working day", "next": "Next working day" }, "default": "previous", "scopes": ["tenant", "legal_entity"] },
+  // Answer 3246: the experience letter is never held; issued N days after the last day.
+  "exit.experience_letter_days": { "label": "Exit: issue the experience letter this many days after the last day (never held)", "values": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30"], "default": "10", "scopes": ["tenant"] },
   "retirement.age": {
     "label": "Retirement age",
     "values": [
@@ -1039,5 +1079,27 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "365",
     "guard": "access.role.manage"
-  }
+  },
+  // Answer 3299 (f).
+  "attendance.night_hours": {"label": "Late-night hours tracked for pay", "values": ["off", "21-06", "22-06", "22-05", "23-06"], "labels": {"off": "Not tracked", "21-06": "9 pm to 6 am", "22-06": "10 pm to 6 am", "22-05": "10 pm to 5 am", "23-06": "11 pm to 6 am"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3301 (2).
+  "attendance.assumed_present_people": { "label": "People always paid as present (employee codes)", "values": [], "text": { "maxLength": 2000 }, "default": "", "scopes": ["tenant", "legal_entity"] },
+  // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+  "attendance.punch_reminder_minutes": {"label": "Remind people who have not checked in or out (minutes after the shift starts or ends)", "values": ["off", "10", "15", "30", "60"], "labels": {"off": "Off", "10": "10 minutes", "15": "15 minutes", "30": "30 minutes", "60": "1 hour"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+  "attendance.punch_reminder_manager_minutes": {"label": "Then tell the manager after a further (minutes)", "values": ["15", "30", "60", "120"], "default": "30", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+  "attendance.auto_clock_out_hours": {"label": "Clock people out automatically if they have not, hours after the shift ends", "values": ["off", "2", "4", "6", "8"], "labels": {"off": "Off", "2": "2 hours", "4": "4 hours", "6": "6 hours", "8": "8 hours"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+  "roster.availability_notice_days": {"label": "Staff availability: people change the days they cannot work at least (days ahead)", "values": ["off", "0", "3", "7", "14"], "labels": {"off": "Not used", "0": "Any time", "3": "3 days ahead", "7": "7 days ahead", "14": "14 days ahead"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+  "roster.giveaway": {"label": "Let people give away a shift (to a teammate, or drop it)", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+  "roster.giveaway_notice_hours": {"label": "A shift can be dropped up to (hours before it starts)", "values": ["12", "24", "48", "72"], "default": "24", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
+  "attendance.absence_alert_days": {"label": "Tell the manager and HR when someone is absent this many working days in a row", "values": ["off", "2", "3", "5", "7"], "labels": {"off": "Off", "2": "2 days", "3": "3 days", "5": "5 days", "7": "7 days"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
+  "payroll.wage_deadline_day": {"label": "Warn when a month's wages are not paid by", "values": ["law", "1", "3", "5"], "labels": {"law": "The law's day", "1": "The 1st of the next month", "3": "The 3rd of the next month", "5": "The 5th of the next month"}, "default": "law", "scopes": ["tenant", "legal_entity"]},
+  // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+  "payroll.bonus.rate_lock": {"label": "A change to the bonus rates applies", "values": ["now", "year"], "labels": {"now": "At once, to bonuses not yet approved", "year": "From the next bonus year"}, "default": "now", "scopes": ["tenant", "legal_entity"]},
 };

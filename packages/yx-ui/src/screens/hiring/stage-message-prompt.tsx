@@ -11,6 +11,8 @@ import { TextArea, TextField } from '../../components/inputs';
 import { useToastIfAny } from '../../components/notify';
 import { Dialog } from '../../components/overlay';
 import { CHANNEL_LABEL, type MessageChannel } from './stage-message-sheet';
+import { CANDIDATE_MERGE_FIELDS, emailBodyError } from './candidate-dialogs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
 import './hiring.css';
 
 /** One message a stage move offers (the move's pendingMessage, pendingSmsMessage or pendingWhatsappMessage). */
@@ -53,7 +55,9 @@ function Prompt({ candidate, stage, message, onSend, onSkip, onDone }: StageMess
   const [failed, setFailed] = useState<string | null>(null);
   const email = message.channel === 'email';
   const label = CHANNEL_LABEL[message.channel];
-  const bodyBad = !body.trim() || body.length > MAX[message.channel];
+  // Answer 3328: an email is written in the editor (formatting, merge fields); SMS and WhatsApp stay plain text.
+  const bodyError = email ? emailBodyError(body, MAX.email, true) : !body.trim() ? 'Enter the message.' : body.length > MAX[message.channel] ? `Keep it to ${MAX[message.channel]} characters.` : null;
+  const bodyBad = bodyError !== null;
 
   const run = async (what: 'send' | 'skip') => {
     setFailed(null);
@@ -66,7 +70,7 @@ function Prompt({ candidate, stage, message, onSend, onSkip, onDone }: StageMess
     try {
       if (what === 'send') {
         const edited = subject !== (message.subject ?? '') || body !== message.body;
-        await onSend({ ...message, ...(email ? { subject: subject.trim() } : {}), body: body.trim() }, edited);
+        await onSend({ ...message, ...(email ? { subject: subject.trim() } : {}), body: email ? body : body.trim() }, edited);
         toast?.toast({ tone: 'success', title: `${label} sent to ${candidate}` });
       } else {
         await onSkip(message);
@@ -116,10 +120,10 @@ function Prompt({ candidate, stage, message, onSend, onSkip, onDone }: StageMess
               id="smp-body"
               label="Message"
               required
-              helper={`${body.length} of ${MAX[message.channel]} characters.`}
-              error={tried && !body.trim() ? 'Enter the message.' : tried && body.length > MAX[message.channel] ? `Keep it to ${MAX[message.channel]} characters.` : null}
+              helper={`${email ? richTextLength(body) : body.length} of ${MAX[message.channel]} characters.`}
+              error={tried ? bodyError : null}
             >
-              <TextArea value={body} onChange={setBody} rows={email ? 8 : 5} />
+              {email ? <RichTextEditor value={body} onChange={setBody} mergeFields={CANDIDATE_MERGE_FIELDS} /> : <TextArea value={body} onChange={setBody} rows={5} aria-label="Message (text)" />}
             </FormField>
           </>
         ) : (
@@ -129,9 +133,13 @@ function Prompt({ candidate, stage, message, onSend, onSkip, onDone }: StageMess
                 <strong>{subject}</strong>
               </Text>
             )}
-            <Text as="p" size="sm" tone="secondary" className="yx-hire-prewrap">
-              {body}
-            </Text>
+            {email ? (
+              <RichTextEditor readOnly value={body} aria-label="Message to send" />
+            ) : (
+              <Text as="p" size="sm" tone="secondary" className="yx-hire-prewrap">
+                {body}
+              </Text>
+            )}
           </>
         )}
       </div>

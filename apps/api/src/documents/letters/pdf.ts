@@ -166,3 +166,37 @@ export async function acceptanceCopy(letter: Buffer, e: { title: string; referen
   page.drawText(winAnsi('This page was added by YukthiX when the letter was accepted. The issued letter itself is unchanged; its hash above proves which letter was accepted.'), { x: 50, y: y - 10, size: 8, font, color: rgb(0.35, 0.35, 0.35), maxWidth: 495, lineHeight: 11 });
   return Buffer.from(await out.save());
 }
+
+/**
+ * Answer 3327: an extra signer's certificate page, added after the copy they read (the acceptance copy, or the copy with
+ * the earlier signer's page). The issued letter is never touched; its hash on every page proves which letter was signed.
+ */
+export async function cosignCertificate(copy: Buffer, e: { title: string; referenceNo: string; letterSha256: string; copySha256: string; step: number; steps: number; name: string; role: string; at: string; ip: string | null; device: string | null }): Promise<Buffer> {
+  const out = await PDFDocument.load(copy, { ignoreEncryption: true });
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const bold = await out.embedFont(StandardFonts.HelveticaBold);
+  const page = out.addPage([595, 842]);
+  page.drawText(winAnsi(`Signature ${e.step} of ${e.steps} after acceptance`), { x: 50, y: 780, size: 16, font: bold });
+  const rows: [string, string][] = [
+    ['Letter', `${e.title} (${e.referenceNo})`],
+    ['SHA-256 of the issued letter', e.letterSha256],
+    ['SHA-256 of the copy signed', e.copySha256],
+    ['Signed by', e.name],
+    ['Role', e.role],
+    ['Signed at (UTC)', e.at],
+    ['How', 'Opened the link sent to their email, read the letter, ticked "I accept" and entered a one-time code sent by email'],
+    ['IP address', e.ip ?? 'not known'],
+    ['Device', e.device ?? 'not known'],
+  ];
+  let y = 740;
+  for (const [k, v] of rows) {
+    page.drawText(winAnsi(k), { x: 50, y, size: 9, font: bold });
+    for (const line of wrap(winAnsi(v), font, 9, 330)) {
+      page.drawText(line, { x: 215, y, size: 9, font });
+      y -= 13;
+    }
+    y -= 6;
+  }
+  page.drawText(winAnsi('This page was added by YukthiX when this person signed. The pages before it are unchanged.'), { x: 50, y: y - 10, size: 8, font, color: rgb(0.35, 0.35, 0.35), maxWidth: 495, lineHeight: 11 });
+  return Buffer.from(await out.save());
+}

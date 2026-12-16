@@ -57,7 +57,9 @@ test('careers site, consent versions and job boards on YukthiX Hiring', async ({
   await visitor.waitForURL(/\/yx\/careers\/demo-org$/);
   await visitor.getByRole('list', { name: 'Open jobs' }).getByRole('button', { name: `Apply for Line Cook ${tag}` }).click();
   await visitor.waitForURL(new RegExp(`/yx/careers/demo-org/jobs/${job.slug}$`));
-  await expect(visitor.getByText('Prepare <b>meals</b> for the canteen.')).toBeVisible(); // shown as text
+  await expect(visitor.getByText('Prepare meals for the canteen.')).toBeVisible(); // 3331: shown formatted
+  // Bold is kept; the kit's read-only rich text writes <b> as <strong>.
+  await expect(visitor.locator('[aria-label="The job"]').locator('b, strong', { hasText: 'meals' })).toBeVisible();
   const ld = JSON.parse((await visitor.locator('script[type="application/ld+json"]').textContent())!);
   expect(ld).toMatchObject({ '@type': 'JobPosting', title: `Line Cook ${tag}`, directApply: true });
   expect(ld.url).toMatch(new RegExp(`^https?://.+/careers/demo-org/jobs/${job.slug}$`));

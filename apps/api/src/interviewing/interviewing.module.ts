@@ -7,6 +7,8 @@ import { CandidateEmailsModule } from '../candidate-emails/candidate-emails.modu
 import { EmailModule } from '../email/email.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { InterviewingController } from './interviewing.controller';
+import { ScorecardFilesController } from './scorecard-files.controller';
+import { DocumentsModule } from '../documents/documents.module';
 import { HiringBoardService } from './hiring-board.service';
 import { ScorecardTemplatesService } from './scorecard-templates.service';
 import { ScorecardsService } from './scorecards.service';
@@ -22,8 +24,8 @@ import { InterviewReminderJobs } from './interview-reminders.jobs';
 
 // M10 recruitment batch AT5 (M10-BUILD-DESIGN §8, §9): the pipeline board, interviews and scorecards.
 @Module({
-  imports: [StorageModule, AuthModule, PipelineModule, InvitationsModule, CandidateEmailsModule, EmailModule, ApprovalsModule, InterviewsModule, AiModule, WhatsappModule, CandidateWhatsappModule],
-  controllers: [InterviewingController],
+  imports: [StorageModule, AuthModule, PipelineModule, InvitationsModule, CandidateEmailsModule, EmailModule, ApprovalsModule, InterviewsModule, AiModule, WhatsappModule, CandidateWhatsappModule, DocumentsModule],
+  controllers: [InterviewingController, ScorecardFilesController],
   providers: [HiringBoardService, ScorecardTemplatesService, ScorecardsService, HiringHomeService, InterviewDaysService, NotetakerService, { provide: REDIS_CONNECTION, useFactory: createRedisConnection }, InterviewReminderJobs],
   exports: [HiringBoardService, ScorecardsService, HiringHomeService],
 })

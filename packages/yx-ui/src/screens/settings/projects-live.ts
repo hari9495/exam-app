@@ -39,6 +39,8 @@ const KEY = {
   'prj.nudge_from': 'timesheet.nudge.daily_from',
   'prj.cutoff_day': 'timesheet.reminder.cutoff_day',
   'prj.reminder_time': 'timesheet.reminder.time',
+  // Answer 3301 (3): a draft week with hours goes for approval at the cut-off.
+  'prj.auto_submit': 'timesheet.auto_submit',
   // T2-D 56 (answer 2865): the company's own task stages.
   'prj.task_stages': 'projects.task.extra_stages',
 } as const;
@@ -59,7 +61,7 @@ export function projectSettingsPage(design: SettingsPageDef, data: ProjectSettin
     const k = KEY[d.key as Field];
     if (!(k in data.values)) return null; // an older API without this setting: never shown with a sample value
     const base = { ...d, overrides: undefined, dated: undefined, scope: 'Company', starter: data.values[k] === data.defaults[k] };
-    if (d.key === 'prj.enabled' || d.key === 'prj.prefill_enabled' || d.key === 'prj.bulk_within_allocation' || d.key === 'prj.expenses_projects' || d.key === 'prj.am_approval' || d.key === 'prj.note_required') return { ...base, contributedBy: undefined, availability: undefined, value: data.values[k] === 'on' };
+    if (d.key === 'prj.enabled' || d.key === 'prj.prefill_enabled' || d.key === 'prj.bulk_within_allocation' || d.key === 'prj.expenses_projects' || d.key === 'prj.am_approval' || d.key === 'prj.note_required' || d.key === 'prj.auto_submit') return { ...base, contributedBy: undefined, availability: undefined, value: data.values[k] === 'on' };
     if (d.key === 'prj.booking_rule') return { ...base, value: BOOKING[data.values[k]!]! };
     if (d.key === 'prj.billable_default' || d.key === 'prj.small_team' || d.key === 'prj.cost_min_people' || d.key === 'prj.pay_recovery' || d.key === 'prj.note_min_words' || d.key === 'prj.nudge_from' || d.key === 'prj.cutoff_day' || d.key === 'prj.reminder_time') return { ...base, value: data.values[k]! };
     if (d.key === 'prj.task_stages') return { ...base, value: data.values[k] ?? '' };
@@ -83,7 +85,7 @@ export function projectSettingsChanges(values: Record<string, SettingValue>): { 
   for (const [field, value] of Object.entries(values)) {
     const key = KEY[field as Field];
     if (!key) continue;
-    if (field === 'prj.enabled' || field === 'prj.prefill_enabled' || field === 'prj.bulk_within_allocation' || field === 'prj.expenses_projects' || field === 'prj.am_approval' || field === 'prj.note_required') out.push({ key, value: value === true ? 'on' : 'off' });
+    if (field === 'prj.enabled' || field === 'prj.prefill_enabled' || field === 'prj.bulk_within_allocation' || field === 'prj.expenses_projects' || field === 'prj.am_approval' || field === 'prj.note_required' || field === 'prj.auto_submit') out.push({ key, value: value === true ? 'on' : 'off' });
     else if (field === 'prj.booking_rule') out.push({ key, value: value === 'Allow' ? 'off' : value === 'Allow with project manager approval' ? 'approval' : 'on' });
     else out.push({ key, value: String(value) });
   }

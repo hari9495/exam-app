@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@yukthix/ui';
@@ -43,6 +43,14 @@ beforeEach(() => {
   (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok' });
 });
 
+// Answer 3328: the Details box is the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy()); // the editor mounts a tick after the box
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
+};
+
 describe('Helpdesk › Help centre (HLP-01 live)', () => {
   it('shows my tickets with the resolution promise and opens one', async () => {
     route(BASE);
@@ -61,9 +69,9 @@ describe('Helpdesk › Help centre (HLP-01 live)', () => {
     await userEvent.click(await screen.findByRole('combobox', { name: /What is it about/ }));
     await userEvent.click(await screen.findByRole('option', { name: /Laptop/ }));
     await userEvent.type(screen.getByRole('textbox', { name: /Subject/ }), 'Battery');
-    await userEvent.type(screen.getByRole('textbox', { name: /Details/ }), 'Drains in an hour');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Drains in an hour');
     await userEvent.click(screen.getByRole('button', { name: 'Raise ticket' }));
-    await waitFor(() => expect(posted).toEqual([{ deskId: 'd1', categoryId: 'c1', subject: 'Battery', description: 'Drains in an hour', impact: 3, urgency: 3 }]));
+    await waitFor(() => expect(posted).toEqual([{ deskId: 'd1', categoryId: 'c1', subject: 'Battery', description: '<p>Drains in an hour</p>', impact: 3, urgency: 3 }]));
     expect((await screen.findAllByText(/Your ticket number is IT-1002/))[0]).toBeInTheDocument();
   });
 

@@ -17,9 +17,11 @@ import { Drawer } from '../../components/drawer';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { MilestoneMoment } from '../../components/notify';
 import { FieldRow, FormField } from '../../components/field';
-import { CurrencyField, NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
+import { CurrencyField, NumberField, TextField } from '../../components/inputs';
 import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { Select, type SelectOption } from '../../components/select';
+import { Segment } from '../../components/segment';
 import { FileUpload } from '../../components/upload';
 import { ConditionBuilder } from '../../components/condition';
 import { isGroup, type Rule, type RuleSchema } from '../../lib/rules';
@@ -58,6 +60,8 @@ export interface LiveEnrolment {
   nextSession?: string | null;
   waitlistPosition?: number | null;
   canDecline?: boolean;
+  /** Answer 3300 (11): the learning plan this enrolment is a step of. */
+  plan?: { name: string; step: number; steps: number } | null;
 }
 export interface LiveCertificate {
   id: string;
@@ -135,9 +139,12 @@ export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
   const fields: FilterFieldDef[] = useMemo(() => {
     const sources = [...new Set((d?.catalogue ?? []).map((c) => c.source))];
     const types = [...new Set((d?.catalogue ?? []).map((c) => c.type))];
+    // Answer 3300 (11): the company's categories, once any course has one.
+    const categories = [...new Set((d?.catalogue ?? []).flatMap((c) => (c.category ? [c.category] : [])))].sort();
     return [
       { key: 'source', label: 'Source', type: 'multi', options: sources.map((v) => ({ value: v, label: v })) },
       { key: 'type', label: 'Type', type: 'multi', options: types.map((v) => ({ value: v, label: v })) },
+      ...(categories.length ? [{ key: 'category', label: 'Category', type: 'multi' as const, options: categories.map((v) => ({ value: v, label: v })) }] : []),
     ];
   }, [d?.catalogue]);
   const shownCat = (d?.catalogue ?? []).filter((c) => (!q || c.title.toLowerCase().includes(q.toLowerCase())) && filters.every((f) => matchesFilter((c as unknown as Record<string, unknown>)[f.key], f)));
@@ -198,6 +205,7 @@ export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
                   )}
                   <span className="yx-growth-meta">
                     {e.source}
+                    {e.plan ? ` · ${e.plan.name}, step ${e.plan.step} of ${e.plan.steps}` : ''}
                     {e.due ? ` · due ${formatDate(day(e.due))}` : ''}
                     {e.nextSession ? ` · ${e.nextSession}` : ''}
                     {e.waitlistPosition ? ` · Waitlist position ${e.waitlistPosition}` : ''}
@@ -489,6 +497,8 @@ export interface CourseDetails {
   skillLevels?: number[];
   /** Answer 2624: completions count in the Internal Committee annual report. */
   poshAwareness?: boolean;
+  /** Answer 3300 (11): one of the company's categories. */
+  category?: string | null;
 }
 
 /** Answer 2672: the named skills (trimmed, no blanks or repeats) with the level each gives. */
@@ -510,16 +520,21 @@ const GAIN_LEVELS = ['1', '2', '3', '4', '5'].map((v) => ({ value: v, label: `Le
 export const NEW_COURSE: CourseDetails = { title: '', description: '', source: 'company', provider: '', durationMinutes: 30, cost: 0, mandatory: false, needsApproval: false, certificate: true, certificateMonths: 12, skills: [], poshAwareness: false };
 
 /** A course's details: what it is, where it is from, what it costs, whether it is mandatory and gives a certificate. */
-export function CourseDetailsFields({ value, onChange, showErrors }: { value: CourseDetails; onChange: (v: CourseDetails) => void; showErrors?: boolean }) {
+export function CourseDetailsFields({ value, onChange, showErrors, categories }: { value: CourseDetails; onChange: (v: CourseDetails) => void; showErrors?: boolean; categories?: string[] }) {
   const set = (p: Partial<CourseDetails>) => onChange({ ...value, ...p });
   return (
     <div className="yx-growth-stack" style={{ maxWidth: 'var(--yx-form-max)' }}>
       <FormField label="Course name" required error={showErrors && value.title.trim().length < 2 ? 'Give the course a name.' : null}>
         <TextField value={value.title} onChange={(v) => set({ title: v })} />
       </FormField>
-      <FormField label="What it covers">
-        <TextArea value={value.description} onChange={(v) => set({ description: v })} rows={2} />
+      <FormField label="What it covers" optional helper="Up to 2,000 characters. Bold, lists and links help learners scan it; the videos and PDFs go in the content." error={richTextLength(value.description) > 2000 ? 'Keep the description to 2,000 characters.' : null}>
+        <RichTextEditor value={value.description} onChange={(v) => set({ description: v })} mergeFields={[]} />
       </FormField>
+      {categories && categories.length > 0 && (
+        <FormField label="Category" optional helper="From your company's list in Settings › Learning.">
+          <Select aria-label="Category" value={value.category ?? null} onChange={(v) => set({ category: v })} options={categories.map((x) => ({ value: x, label: x }))} placeholder="No category" />
+        </FormField>
+      )}
       <FormField label="Made by">
         <RadioGroup aria-label="Made by" orientation="horizontal" value={value.source} onChange={(v) => set({ source: v as CourseDetails['source'] })} options={[{ value: 'company', label: 'Our company' }, { value: 'provider', label: 'A training provider' }, { value: 'partner', label: 'Partner pack' }]} />
       </FormField>
@@ -564,6 +579,8 @@ export interface LiveCourses {
   rows: CourseRow[] | null;
   onOpen: (id: string) => void;
   onCreate: (input: CourseDetails) => Promise<void>;
+  /** Answer 3300 (11): the company's course categories. */
+  categories?: string[];
 }
 
 const STATUS_WORD: Record<CourseRow['status'], string> = { draft: 'Draft', published: 'Published', retired: 'Retired' };
@@ -574,7 +591,7 @@ export function CoursesListScreen({ rows: sample, live }: { rows?: CourseRow[]; 
   const [draft, setDraft] = useState<CourseDetails>(NEW_COURSE);
   const [errors, setErrors] = useState(false);
   const rows = live ? (live.rows ?? []) : (sample ?? []);
-  const valid = draft.title.trim().length >= 2 && (draft.source === 'company' || draft.provider.trim().length > 0);
+  const valid = draft.title.trim().length >= 2 && (draft.source === 'company' || draft.provider.trim().length > 0) && richTextLength(draft.description) <= 2000;
   const table = (
     <DataTable
       label="Courses"
@@ -618,7 +635,7 @@ export function CoursesListScreen({ rows: sample, live }: { rows?: CourseRow[]; 
           </>
         }
       >
-        <CourseDetailsFields value={draft} onChange={setDraft} showErrors={errors} />
+        <CourseDetailsFields value={draft} onChange={setDraft} showErrors={errors} categories={live?.categories} />
       </Dialog>
     </GrowthFrame>
   );
@@ -645,6 +662,8 @@ export interface LiveBuilder {
   onItem: (item: BuilderLiveItem, change: { required?: boolean; move?: 'up' | 'down' }) => Promise<void>;
   onRemove: (item: BuilderLiveItem) => Promise<void>;
   onBack: () => void;
+  /** Answer 3300 (11): the company's course categories. */
+  categories?: string[];
 }
 
 function detailsOf(c: NonNullable<LiveBuilder['data']>['course']): CourseDetails {
@@ -661,6 +680,7 @@ function detailsOf(c: NonNullable<LiveBuilder['data']>['course']): CourseDetails
     certificateMonths: c.certificateMonths,
     skills: c.skills,
     skillLevels: c.skills.map((_, i) => c.skillLevels?.[i] ?? 2),
+    category: c.category ?? null,
   };
 }
 
@@ -684,7 +704,7 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
   const saveBar = changed && details && (
     <div className="yx-growth-row">
       <Button onClick={() => d && setDetails(detailsOf(d.course))}>Cancel</Button>
-      <Button variant="primary" onClick={() => void live.onSave({ ...details, ...cleanSkills(details) })}>
+      <Button variant="primary" disabled={richTextLength(details.description) > 2000} onClick={() => void live.onSave({ ...details, ...cleanSkills(details) })}>
         Save changes
       </Button>
     </div>
@@ -809,7 +829,7 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                 </TabsContent>
                 <TabsContent value="settings">
                   <div className="yx-growth-stack">
-                    <CourseDetailsFields value={details} onChange={(v) => setDetails(leveled(v))} />
+                    <CourseDetailsFields value={details} onChange={(v) => setDetails(leveled(v))} categories={live.categories} />
                     {saveBar}
                     {published && (
                       <div className="yx-growth-row">
@@ -904,7 +924,9 @@ function AddItemDialog({ kind, onClose, onAdd }: { kind: 'file' | 'link' | 'scor
 export interface LiveRule {
   id: string;
   name: string;
-  courseId: string;
+  courseId: string | null;
+  /** Answer 3300 (11): the rule assigns this plan instead of one course. */
+  planId?: string | null;
   course: string;
   legalEntityIds: string[];
   locationIds: string[];
@@ -921,7 +943,8 @@ export interface LiveRule {
 }
 export interface RuleInput {
   name: string;
-  courseId: string;
+  courseId: string | null;
+  planId?: string | null;
   legalEntityIds: string[];
   locationIds: string[];
   departmentIds: string[];
@@ -943,6 +966,138 @@ export interface LiveRules {
   groups?: SelectOption[];
   onPreview: (input: RuleInput) => Promise<{ matches: number; toEnrol: number }>;
   onSave: (input: RuleInput, rule: LiveRule | null) => Promise<void>;
+  /** Answer 3300 (11): the company's learning plans, and saving one (absent: no plans offered). */
+  plans?: LivePlan[];
+  onSavePlan?: (input: PlanInput, plan: LivePlan | null) => Promise<void>;
+}
+
+/** Answer 3300 (11): a learning plan: ordered courses, each due some days after a rule assigns the plan. */
+export interface LivePlan {
+  id: string;
+  name: string;
+  active: boolean;
+  version: number;
+  steps: { courseId: string; dueDays: number; course: string }[];
+  rules: number;
+}
+export interface PlanInput {
+  name: string;
+  steps: { courseId: string; dueDays: number }[];
+  active: boolean;
+}
+
+/** What is wrong with a plan's steps, or null (the API checks the same). */
+export function planProblem(steps: { courseId: string | null; dueDays: number | null }[]): string | null {
+  if (!steps.length) return 'Add at least one course.';
+  if (steps.some((s) => !s.courseId || !s.dueDays)) return 'Choose a course and its due days on every step.';
+  if (new Set(steps.map((s) => s.courseId)).size !== steps.length) return 'Each course appears once in a plan.';
+  if (steps.some((s, i) => i > 0 && s.dueDays! < steps[i - 1]!.dueDays!)) return 'Each step is due on or after the step before it.';
+  return null;
+}
+
+function PlanDrawer({ live, onClose }: { live: LiveRules; onClose: () => void }) {
+  const [editing, setEditing] = useState<LivePlan | 'new' | null>(null);
+  const plan = editing && editing !== 'new' ? editing : null;
+  const [name, setName] = useState('');
+  const [steps, setSteps] = useState<{ courseId: string | null; dueDays: number | null }[]>([]);
+  const [active, setActive] = useState(true);
+  const [tried, setTried] = useState(false);
+  const start = (p: LivePlan | 'new') => {
+    setEditing(p);
+    setName(p === 'new' ? '' : p.name);
+    setSteps(p === 'new' ? [{ courseId: null, dueDays: 7 }] : p.steps.map((s) => ({ courseId: s.courseId, dueDays: s.dueDays })));
+    setActive(p === 'new' ? true : p.active);
+    setTried(false);
+  };
+  const problem = planProblem(steps);
+  const move = (i: number, d: -1 | 1) => setSteps((xs) => {
+    const out = [...xs];
+    [out[i], out[i + d]] = [out[i + d]!, out[i]!];
+    return out;
+  });
+  return (
+    <Drawer
+      open
+      onOpenChange={(o) => !o && onClose()}
+      size="lg"
+      title={editing ? (plan ? plan.name : 'New learning plan') : 'Learning plans'}
+      subtitle={editing ? 'Courses in order, each due some days after a rule assigns the plan.' : 'Assign a plan with an assignment rule, like a course.'}
+      footer={
+        editing ? (
+          <div className="yx-growth-foot">
+            <Button onClick={() => setEditing(null)}>Back to plans</Button>
+            <Button
+              variant="primary"
+              onClick={async () => {
+                setTried(true);
+                if (name.trim().length < 2 || problem) return;
+                await live.onSavePlan!({ name: name.trim(), steps: steps.map((s) => ({ courseId: s.courseId!, dueDays: s.dueDays! })), active }, plan);
+                setEditing(null);
+              }}
+            >
+              Save plan
+            </Button>
+          </div>
+        ) : (
+          <div className="yx-growth-foot">
+            <Button onClick={onClose}>Close</Button>
+            <Button variant="primary" icon={Plus} onClick={() => start('new')}>
+              New plan
+            </Button>
+          </div>
+        )
+      }
+    >
+      {editing ? (
+        <div className="yx-growth-stack">
+          <FormField label="Plan name" required error={tried && name.trim().length < 2 ? 'Give the plan a name.' : null}>
+            <TextField value={name} onChange={setName} />
+          </FormField>
+          <ol className="yx-growth-stack" aria-label="Steps">
+            {steps.map((s, i) => (
+              <li key={i}>
+                <FieldRow>
+                  <FormField label={`Step ${i + 1}`} required>
+                    <Select aria-label={`Step ${i + 1} course`} value={s.courseId} onChange={(v) => setSteps((xs) => xs.map((x, j) => (j === i ? { ...x, courseId: v } : x)))} options={live.courses} placeholder="Choose a published course" />
+                  </FormField>
+                  <FormField label="Due after" required>
+                    <NumberField aria-label={`Step ${i + 1} due after`} value={s.dueDays} onChange={(v) => setSteps((xs) => xs.map((x, j) => (j === i ? { ...x, dueDays: v } : x)))} suffix="days" min={1} max={365} />
+                  </FormField>
+                </FieldRow>
+                <div className="yx-growth-foot">
+                  {i > 0 && <IconButton icon={ArrowUp} label={`Move step ${i + 1} up`} size="sm" variant="secondary" onClick={() => move(i, -1)} />}
+                  {i < steps.length - 1 && <IconButton icon={ArrowDown} label={`Move step ${i + 1} down`} size="sm" variant="secondary" onClick={() => move(i, 1)} />}
+                  {steps.length > 1 && <IconButton icon={Trash2} label={`Remove step ${i + 1}`} size="sm" variant="secondary" onClick={() => setSteps((xs) => xs.filter((_, j) => j !== i))} />}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {steps.length < 20 && (
+            <Button icon={Plus} onClick={() => setSteps((xs) => [...xs, { courseId: null, dueDays: xs.at(-1)?.dueDays ?? 7 }])}>
+              Add a course
+            </Button>
+          )}
+          {tried && problem && <InlineAlert tone="danger">{problem}</InlineAlert>}
+          <Switch checked={active} onChange={setActive} label="On" description="A plan that is off is assigned to nobody new. Enrolments it made stay." />
+        </div>
+      ) : live.plans?.length ? (
+        <ul className="yx-growth-stack" aria-label="Learning plans">
+          {live.plans.map((p) => (
+            <li key={p.id}>
+              <Link href={`#${p.id}`} onClick={(ev) => (ev.preventDefault(), start(p))}>
+                {p.name}
+              </Link>
+              <Text size="sm" tone="secondary" as="div">
+                {p.steps.map((s) => `${s.course} (day ${s.dueDays})`).join(' → ')} · {p.active ? 'On' : 'Off'} · {p.rules === 1 ? '1 rule' : `${p.rules} rules`}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState compact title="No learning plans" description="A plan puts courses in order, each due some days after it is assigned." action={<Button onClick={() => start('new')}>New plan</Button>} />
+      )}
+    </Drawer>
+  );
 }
 
 const RULE_FIELDS = ['entity', 'location', 'department', 'designation', 'group'] as const;
@@ -984,6 +1139,7 @@ export function fromConditions(rule: Rule): { ok: true; value: Pick<RuleInput, '
 
 export function LiveAssignmentRulesScreen({ live }: { live: LiveRules }) {
   const [open, setOpen] = useState<LiveRule | 'new' | null>(null);
+  const [plansOpen, setPlansOpen] = useState(false);
   const schema: RuleSchema = useMemo(
     () => ({
       triggers: [],
@@ -1000,7 +1156,12 @@ export function LiveAssignmentRulesScreen({ live }: { live: LiveRules }) {
   );
   return (
     <GrowthFrame area="learning" active="Compliance" persona="ld">
-      <PageHeader title="Assignment rules" description="Who must complete what, by when. Checked every day, so people who join, transfer or change role are enrolled from their new job." actions={<Button variant="primary" icon={Plus} onClick={() => setOpen('new')} disabled={!live.courses.length}>Add rule</Button>} />
+      <PageHeader title="Assignment rules" description="Who must complete what, by when. Checked every day, so people who join, transfer or change role are enrolled from their new job." actions={
+          <>
+            {live.onSavePlan && <Button onClick={() => setPlansOpen(true)}>Learning plans</Button>}
+            <Button variant="primary" icon={Plus} onClick={() => setOpen('new')} disabled={!live.courses.length}>Add rule</Button>
+          </>
+        } />
       <Loading state={live.state} onRetry={live.onRetry} what="Assignment rules">
         {() => (
           <DataTable
@@ -1023,6 +1184,7 @@ export function LiveAssignmentRulesScreen({ live }: { live: LiveRules }) {
         )}
       </Loading>
       {open && <RuleDrawer key={open === 'new' ? 'new' : open.id} rule={open === 'new' ? null : open} schema={schema} live={live} onClose={() => setOpen(null)} />}
+      {plansOpen && <PlanDrawer live={live} onClose={() => setPlansOpen(false)} />}
     </GrowthFrame>
   );
 }
@@ -1030,6 +1192,10 @@ export function LiveAssignmentRulesScreen({ live }: { live: LiveRules }) {
 function RuleDrawer({ rule, schema, live, onClose }: { rule: LiveRule | null; schema: RuleSchema; live: LiveRules; onClose: () => void }) {
   const [name, setName] = useState(rule?.name ?? '');
   const [courseId, setCourseId] = useState<string | null>(rule?.courseId ?? null);
+  // Answer 3300 (11): a rule assigns one course or a plan.
+  const activePlans = (live.plans ?? []).filter((p) => p.active || p.id === rule?.planId);
+  const [what, setWhat] = useState<'course' | 'plan'>(rule?.planId ? 'plan' : 'course');
+  const [planId, setPlanId] = useState<string | null>(rule?.planId ?? null);
   const [dueDays, setDueDays] = useState<number | null>(rule?.dueDays ?? 30);
   const [repeat, setRepeat] = useState(String(rule?.repeatMonths ?? 12));
   const [active, setActive] = useState(rule?.active ?? true);
@@ -1038,7 +1204,15 @@ function RuleDrawer({ rule, schema, live, onClose }: { rule: LiveRule | null; sc
   const [preview, setPreview] = useState<{ matches: number; toEnrol: number } | null>(null);
   const people = fromConditions(conditions);
   const input: RuleInput | null =
-    people.ok && courseId && dueDays ? { name: name.trim(), courseId, dueDays, repeatMonths: Number(repeat) as 0 | 12 | 24, active, ...people.value } : null;
+    !people.ok
+      ? null
+      : what === 'plan'
+        ? planId
+          ? { name: name.trim(), courseId: null, planId, dueDays: 30, repeatMonths: 0, active, ...people.value }
+          : null
+        : courseId && dueDays
+          ? { name: name.trim(), courseId, planId: null, dueDays, repeatMonths: Number(repeat) as 0 | 12 | 24, active, ...people.value }
+          : null;
   const key = JSON.stringify(input && { ...input, name: '' });
   useEffect(() => {
     if (!input) return setPreview(null);
@@ -1076,17 +1250,30 @@ function RuleDrawer({ rule, schema, live, onClose }: { rule: LiveRule | null; sc
         </FormField>
         <ConditionBuilder schema={schema} value={conditions} onChange={setConditions} parts={['if']} showSummary={false} emptyText="No conditions: everyone who works here." />
         {!people.ok && <InlineAlert tone="warning">{people.message}</InlineAlert>}
-        <FieldRow>
-          <FormField label="Course" required error={errors && !courseId ? 'Choose the course.' : null}>
-            <Select value={courseId} onChange={setCourseId} options={live.courses} placeholder="Choose a published course" />
+        {activePlans.length > 0 && (
+          <FormField label="Assign">
+            <Segment label="Assign" value={what} onChange={setWhat} options={[{ value: 'course', label: 'One course' }, { value: 'plan', label: 'A learning plan' }]} />
           </FormField>
-          <FormField label="Due within" required>
-            <NumberField value={dueDays} onChange={setDueDays} suffix="days" min={1} max={365} />
+        )}
+        {what === 'plan' ? (
+          <FormField label="Learning plan" required helper="Each course is due on its own day after the rule assigns it; plans run once." error={errors && !planId ? 'Choose the plan.' : null}>
+            <Select aria-label="Learning plan" value={planId} onChange={setPlanId} options={activePlans.map((p) => ({ value: p.id, label: p.name }))} placeholder="Choose a plan" />
           </FormField>
-        </FieldRow>
-        <FormField label="Repeat">
-          <RadioGroup aria-label="Repeat" orientation="horizontal" value={repeat} onChange={setRepeat} options={[{ value: '0', label: 'Once' }, { value: '12', label: 'Every 12 months' }, { value: '24', label: 'Every 24 months' }]} />
-        </FormField>
+        ) : (
+          <>
+            <FieldRow>
+              <FormField label="Course" required error={errors && !courseId ? 'Choose the course.' : null}>
+                <Select value={courseId} onChange={setCourseId} options={live.courses} placeholder="Choose a published course" />
+              </FormField>
+              <FormField label="Due within" required>
+                <NumberField value={dueDays} onChange={setDueDays} suffix="days" min={1} max={365} />
+              </FormField>
+            </FieldRow>
+            <FormField label="Repeat">
+              <RadioGroup aria-label="Repeat" orientation="horizontal" value={repeat} onChange={setRepeat} options={[{ value: '0', label: 'Once' }, { value: '12', label: 'Every 12 months' }, { value: '24', label: 'Every 24 months' }]} />
+            </FormField>
+          </>
+        )}
         <FormField label="Reminders and escalation">
           <Text>Reminders 7 and 2 days before the due date; the manager is told the day after it’s missed, then HR after 7 days.</Text>
         </FormField>
@@ -1100,7 +1287,7 @@ function RuleDrawer({ rule, schema, live, onClose }: { rule: LiveRule | null; sc
                   {preview.matches} {preview.matches === 1 ? 'person matches' : 'people match'} today; {preview.toEnrol} {preview.toEnrol === 1 ? 'doesn’t' : 'don’t'} have a valid completion {active ? 'and will be enrolled when you save' : 'and would be enrolled once the rule is active'}.
                 </li>
                 <li>People who join, transfer or change role into the rule are enrolled by the daily check.</li>
-                {repeat !== '0' && <li>Before a completion of {course ?? 'the course'} runs out, a renewal enrolment is made 30 days ahead.</li>}
+                {what === 'course' && repeat !== '0' && <li>Before a completion of {course ?? 'the course'} runs out, a renewal enrolment is made 30 days ahead.</li>}
               </>
             ) : (
               <li>Choose the course and the people to see who matches.</li>

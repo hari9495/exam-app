@@ -22,6 +22,8 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'yukthix.admin_message', group: 'reminders', label: 'A message from YukthiX to your System Admins' },
   // M14 §11.2 Service Desk (3b-1).
   { type: 'helpdesk.note.mention', group: 'mentions', label: 'You are mentioned in a ticket note' },
+  // Answer 3328: an @mention in any rich text box (descriptions, notes, comments).
+  { type: 'text.mention', group: 'mentions', label: 'You are @mentioned in a note or description' },
   { type: 'helpdesk.ticket.assigned', group: 'assignments', label: 'A ticket is assigned to you' },
   { type: 'helpdesk.seat.granted', group: 'assignments', label: 'Someone was given a seat on a desk' },
   { type: 'helpdesk.ticket.sla_warning', group: 'reminders', label: 'A ticket is close to missing a response target' },
@@ -112,7 +114,14 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'payroll.fnf.due', group: 'reminders', label: 'A full and final settlement is due' },
   { type: 'payroll.overpayment.consent', group: 'approvals', label: 'Payroll asks you to agree to a repayment plan' },
   { type: 'payroll.bonus.submitted', group: 'approvals', label: 'A statutory bonus waits for your approval' },
+  // Answer 3305 (3): payroll asks for tax proofs not sent yet.
+  { type: 'payroll.tax.proof_reminder', group: 'reminders', label: 'Payroll asks you to send your tax proofs' },
   { type: 'letter.signed', group: 'reminders', label: 'A joiner or employee accepted a letter' },
+  // Answer 3318 (1): a letter waiting for acceptance (the person), and one not accepted by its date (HR).
+  { type: 'letter.accept_reminder', group: 'reminders', label: 'A letter is waiting for your acceptance' },
+  { type: 'letter.overdue', group: 'reminders', label: 'A letter you issued was not accepted by its date' },
+  { type: 'letter.cosign_declined', group: 'assignments', label: 'An extra signer declined a letter you issued' },
+  { type: 'letter.recalled', group: 'assignments', label: 'A letter sent to you was recalled' },
   { type: 'preboarding.completed', group: 'reminders', label: 'A joiner finished their pre-boarding forms' },
   { type: 'preboarding.declined', group: 'reminders', label: 'A joiner declined the offer in the joining portal' },
   // HIR-09 answer 335: on the joining day, the offer's conditions still open (HR decides; nothing lapses by itself).
@@ -148,6 +157,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   // PM4: review cycles.
   { type: 'perf.cycle.launched', group: 'assignments', label: 'A review cycle started and you have a review to write' },
   { type: 'perf.review.stage_due', group: 'reminders', label: 'A review you owe is ready, due soon or overdue' },
+  { type: 'perf.review.digest', group: 'reminders', label: 'Every review waiting for you, once a day (when your company turns it on)' },
   { type: 'perf.review.released', group: 'reminders', label: 'Your review is released for you to read' },
   { type: 'perf.review.disagreed', group: 'assignments', label: 'An employee disagrees with their review (HR)' },
   // PM5: peer and 360° feedback.
@@ -191,6 +201,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'expense.payment.update', group: 'reminders', label: 'An expense claim was paid, or its payment did not go through' },
   // EXP-08: a company card line to explain, and its reminders.
   { type: 'expense.card.update', group: 'reminders', label: 'A company card line needs you to explain it' },
+  { type: 'expense.saved.reminder', group: 'reminders', label: 'A weekly reminder of saved expenses not yet on a claim' },
   // Contract labour CL-1 (answer 627): a contractor's licence ends soon.
   { type: 'clra.licence.expiring', group: 'reminders', label: 'A contractor’s licence ends soon (contract labour)' },
   // CL-5 (answer 743): a new liability alert on Vendor compliance.
@@ -204,6 +215,8 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'library.report.schedule_paused', group: 'reminders', label: 'Your scheduled report is paused: you no longer open it' },
   // Report builder part 4: a Confidential calculated metric waits for a second person; the maker hears the outcome.
   { type: 'analytics.metric.approval', group: 'approvals', label: 'A Confidential calculated metric waits for a second person to publish it' },
+  // Answers 3316 (1), 3317 (4): a metric you follow crossed its level (checked with your own access).
+  { type: 'analytics.metric.alert', group: 'reminders', label: 'A metric you follow crossed the level set on its alert' },
   { type: 'analytics.metric.decided', group: 'approvals', label: 'Your calculated metric change was approved or turned down' },
   { type: 'visitor.walkin.approval.host', group: 'approvals', label: 'A walk-in visitor is asking for you at reception', urgent: true },
   // YX-SEC-25: a new bank account was let into pay early after a returned payment (APX-A: mandatory, urgent).

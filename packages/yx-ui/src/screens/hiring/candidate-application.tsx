@@ -9,6 +9,7 @@ import { FormField } from '../../components/field';
 import { Text } from '../../components/foundations';
 import { TextArea, TextField, TimeField } from '../../components/inputs';
 import { Drawer } from '../../components/drawer';
+import { RichTextEditor, richTextIsEmpty, type RichTextSupport } from '../../components/editor';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
 import { MultiSelect, Select } from '../../components/select';
@@ -67,6 +68,8 @@ export interface ApplicationDrawerProps {
   onWhatsapp: (body: string, templateId: string | null) => Promise<unknown>;
   onResend: (channel: 'email' | 'sms' | 'whatsapp', id: string) => Promise<unknown>;
   onNote: (note: string, rating: number | null) => Promise<unknown>;
+  /** Answer 3328: notes are rich text; teammates to @mention, picture/file upload and how saved files load. */
+  text?: RichTextSupport;
   onSurvey: (surveyId: string) => Promise<unknown>;
   /** HIR-09: a new offer opens the offer builder; an offer opens its record (approval, letter, versions, conditions). */
   onNewOffer: () => void;
@@ -240,7 +243,7 @@ export function ApplicationDrawer(p: ApplicationDrawerProps) {
                 {a.notes.map((n) => (
                   <Card key={n.id} title={`${n.author} · ${day(n.at)}`}>
                     {n.rating != null && <Text as="p" tone="secondary">Rating {n.rating} of 5</Text>}
-                    {n.note && <Text as="p">{n.note}</Text>}
+                    {n.note && <RichTextEditor readOnly value={n.note} fileUrl={p.text?.fileUrl} aria-label={`Note by ${n.author}`} />}
                   </Card>
                 ))}
               </div>
@@ -265,7 +268,7 @@ export function ApplicationDrawer(p: ApplicationDrawerProps) {
           {rejecting && <RejectDialog count={1} templates={p.templates} onClose={() => setRejecting(false)} onReject={async (i) => { await p.onReject(i); told('Candidate rejected')(); }} />}
           {emailing && <EmailDialog count={1} templates={p.templates} senders={p.senders} onClose={() => setEmailing(false)} onSend={async (c) => { await p.onEmail(c); told('Email on its way')(); }} />}
           {texting && <TextDialog channel={texting} templates={texting === 'sms' ? p.smsTemplates : p.whatsappTemplates} onClose={() => setTexting(null)} onSend={(b, t) => (texting === 'sms' ? p.onSms(b, t) : p.onWhatsapp(b, t)).then(told(texting === 'sms' ? 'SMS sent' : 'WhatsApp message sent'))} />}
-          {noting && <NoteDialog onClose={() => setNoting(false)} onSave={(n, r) => p.onNote(n, r).then(told('Note added'))} />}
+          {noting && <NoteDialog text={p.text} onClose={() => setNoting(false)} onSave={(n, r) => p.onNote(n, r).then(told('Note added'))} />}
         </div>
       )}
     </Drawer>
@@ -306,14 +309,15 @@ function TextDialog(p: { channel: 'sms' | 'whatsapp'; templates: EmailTemplateCh
   );
 }
 
-function NoteDialog(p: { onClose: () => void; onSave: (note: string, rating: number | null) => Promise<unknown> }) {
+function NoteDialog(p: { text?: RichTextSupport; onClose: () => void; onSave: (note: string, rating: number | null) => Promise<unknown> }) {
   const [note, setNote] = useState('');
   const [rating, setRating] = useState<number | null>(null);
   const [tried, setTried] = useState(false);
+  const empty = richTextIsEmpty(note);
   return (
-    <ConfirmDialog open onOpenChange={(o) => !o && p.onClose()} title="Add a note" confirmLabel="Save note" onConfirm={async () => { setTried(true); if (!note.trim() && rating == null) return false; await p.onSave(note.trim(), rating); p.onClose(); }}>
-      <FormField id="nt-note" label="Note" optional helper="General feedback. Interview judgements go on the scorecard." error={tried && !note.trim() && rating == null ? 'Enter a note or choose a rating.' : null}>
-        <TextArea value={note} onChange={setNote} rows={4} maxLength={5000} />
+    <ConfirmDialog open size="md" onOpenChange={(o) => !o && p.onClose()} title="Add a note" confirmLabel="Save note" onConfirm={async () => { setTried(true); if (empty && rating == null) return false; await p.onSave(empty ? '' : note, rating); p.onClose(); }}>
+      <FormField id="nt-note" label="Note" optional helper="General feedback, up to 5,000 characters. Type @ to mention a teammate; they are told. Interview judgements go on the scorecard." error={tried && empty && rating == null ? 'Enter a note or choose a rating.' : null}>
+        <RichTextEditor value={note} onChange={setNote} mergeFields={[]} {...p.text} />
       </FormField>
       <FormField id="nt-rating" label="Rating" optional>
         <Segment label="Rating" value={rating == null ? null : String(rating)} onChange={(v) => setRating(Number(v))} options={['1', '2', '3', '4', '5'].map((x) => ({ value: x, label: x }))} />

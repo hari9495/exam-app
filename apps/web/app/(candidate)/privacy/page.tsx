@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PrivacyCentreScreen } from '@yukthix/ui/assessments';
+import { CandidateAppScreen, PrivacyCentreScreen, useCandidatePhone, type LivePrivacy } from '@yukthix/ui/assessments';
 import { candidateApiFetch } from '../../../lib/candidate-api-client';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
 import { useCandidateBrand } from '../../../lib/hooks/useAttempt';
@@ -23,6 +23,11 @@ interface PrivacyView {
 }
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
 
+// Answer 3336 (PRC-31): on a phone, the candidate app view of the same privacy centre.
+function PrivacyView({ live }: { live: LivePrivacy }) {
+  return useCandidatePhone() ? <CandidateAppScreen live={{ view: 'privacy', privacy: live }} /> : <PrivacyCentreScreen live={live} />;
+}
+
 export default function CandidatePrivacyPage() {
   const router = useRouter();
   const { accessToken, isLoading: authLoading } = useCandidateAuth();
@@ -38,7 +43,7 @@ export default function CandidatePrivacyPage() {
   });
   const d = view.data;
   return (
-    <PrivacyCentreScreen
+    <PrivacyView
       live={{
         state: view.isError ? 'error' : d ? 'ready' : 'loading',
         onRetry: () => void view.refetch(),

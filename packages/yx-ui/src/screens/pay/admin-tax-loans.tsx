@@ -1355,6 +1355,23 @@ function sampleReport(kind: ReportId, f: ReportFilters): PayReport {
       const tot = (k: 'principal' | 'opening' | 'recovered' | 'closing') => s2(sumBy(rows, (r) => Number(r[k])));
       return { kind, rows, totals: { principal: tot('principal'), opening: tot('opening'), recovered: tot('recovered'), closing: tot('closing') }, ...SAMPLE_PAGE(rows.length) };
     }
+    case 'liability': {
+      // Answer 3305 (4): September's net pay is paid; PF and ESI are filed; PT and TDS are still due.
+      const items: [string, number, boolean][] = [['net', sumBy(lines, (l) => l.net), true], ['pf', sumBy(lines, (l) => l.pf) * 2, true], ['esi', sumBy(lines, (l) => l.esi) * 4.33, true], ['pt', sumBy(lines, (l) => l.pt), false], ['tds', sumBy(lines, (l) => l.tds), false]];
+      const rows = lines.length ? items.map(([item, owed, paid]) => ({ id: item, legalEntityId: f.legalEntityId ?? ENTITY_KA.id, entity: (f.legalEntityId === ENTITY_TN.id ? ENTITY_TN : ENTITY_KA).name, month: SEP, item, owed: s2(owed), paid: s2(paid ? owed : 0), due: s2(paid ? 0 : owed) })) : [];
+      const tot = (k: 'owed' | 'paid' | 'due') => s2(sumBy(rows, (r) => Number(r[k])));
+      return { kind, rows, totals: { owed: tot('owed'), paid: tot('paid'), due: tot('due') } };
+    }
+    case 'perquisites': {
+      // Answer 3305 (5): a sample perquisite at 1.5% below the reference rate on each Karnataka loan.
+      const rows = (ka ? LEDGER_LOANS : [])
+        .filter((l) => l.status !== 'Waiting for approval' && deptOk(deptOfCode(l.code)))
+        .map((l) => {
+          const month = Math.round((l.outstanding * 1.5) / 1200);
+          return { id: l.id, employeeId: l.id, name: l.employee, code: l.code, loans: 1, outstanding: s2(l.outstanding), soFar: s2(month), projected: s2(month * 6), yearTotal: s2(month * 7) };
+        });
+      return { kind, to: SEP, monthsLeft: 6, ruleLoaded: true, rows, totals: { soFar: s2(sumBy(rows, (r) => Number(r.soFar))) }, ...SAMPLE_PAGE(rows.length) };
+    }
   }
 }
 
@@ -1977,7 +1994,22 @@ export interface ResidencyRow {
   verifiedAt?: string | null;
 }
 
-export type ProofStatusFilter = 'pending' | 'approved' | 'partly' | 'rejected';
+export type ProofStatusFilter = 'pending' | 'approved' | 'partly' | 'rejected' | 'missing';
+
+/** GET tax/proofs/missing (answer 3305 (3)): someone with declared lines and no proof sent yet this tax year. */
+export interface MissingProofRow {
+  workspaceId: string;
+  employeeId: string;
+  employeeName: string;
+  legalEntityId: string;
+  taxYear: string;
+  lines: number;
+  /** Of them, rejected and to be sent again. */
+  rejected: number;
+  declared: string;
+  hasLogin: boolean;
+  remindedAt: string | null;
+}
 
 /** GET tax/pan-links (PAY-22 NoPan): a PAN-Aadhaar link confirmation waiting for payroll, or decided. */
 export interface PanLinkRow {
@@ -2027,6 +2059,9 @@ export interface LiveProofQueue {
   onPanLinkFile?: (row: PanLinkRow) => Promise<unknown>;
   onPanLinkPreview?: (row: PanLinkRow) => Promise<Blob>;
   onPanLinkDecide?: (row: PanLinkRow, d: { decision: 'approve' | 'reject'; comment?: string }) => Promise<unknown>;
+  /** Answer 3305 (3): "Yet to send" (status 'missing'): people with no proof sent yet, and the reminder. */
+  missing?: MissingProofRow[] | null;
+  onRemind?: (rows: MissingProofRow[]) => Promise<{ reminded: number; noLogin: number }>;
   /** Stories only: open a row, and show a refusal the server sent. */
   story?: { openId?: string; refused?: string };
   /** A deep link: the row to open ("l-<line id>", "f-<Form 12B id>", "r-<residency id>"). */
@@ -2111,6 +2146,13 @@ function LiveProofQueue({ live }: { live: LiveProofQueue }) {
   const [openId, setOpenId] = useState<string | null>(live.story?.openId ?? live.openId ?? null);
   const [ownOpen, setOwnOpen] = useState(true);
   const [q, setQ] = useState('');
+  const { toast } = useToast();
+  const { busy, run, error } = useRun();
+  const remind = (list: MissingProofRow[]) =>
+    void run(list.length === 1 ? list[0].workspaceId : 'all', async () => {
+      const r = await live.onRemind!(list);
+      toast({ tone: 'success', title: r.reminded ? `Reminder sent to ${r.reminded === 1 ? 'one person' : `${r.reminded} people`}.` : 'No reminder sent.', description: r.noLogin ? `${r.noLogin === 1 ? 'One person has' : `${r.noLogin} people have`} no login: ask for the proofs in person.` : undefined });
+    });
   const rows: QueueRow[] = [
     ...(live.lines ?? []).map((l) => ({ kind: 'line' as const, id: `l-${l.id}`, line: l })),
     ...(live.form12b ?? []).map((r) => ({ kind: 'form12b' as const, id: `f-${r.id}`, row: r })),
@@ -2143,11 +2185,65 @@ function LiveProofQueue({ live }: { live: LiveProofQueue }) {
     { key: 'accepted', header: 'Approved', type: 'money', value: (r) => (r.kind === 'line' && r.line.approvedAmount ? Number(r.line.approvedAmount) : 0), render: (r) => (r.kind === 'line' && r.line.approvedAmount ? rupees(r.line.approvedAmount) : '—'), width: 120, optional: true },
     { key: 'status', header: 'Status', type: 'status', value: (r) => (r.kind === 'residency' || r.kind === 'pan' ? RES_STATE : LIVE_PROOF_STATE)[statusOf(r)]?.label, statusTone: (_v, r) => LIVE_PROOF_STATE[statusOf(r)]?.tone ?? 'neutral', width: 140 },
   ];
+  const missing = (live.missing ?? []).filter((r) => !query || (r.employeeName || 'Someone').toLowerCase().includes(query));
+  const reachable = missing.filter((r) => r.hasLogin);
+  const missingCols: TableColumn<MissingProofRow>[] = [
+    { key: 'employee', header: 'Employee', type: 'person', value: (r) => r.employeeName || 'Someone', person: (r) => ({ name: r.employeeName || 'Someone' }), width: 200 },
+    { key: 'lines', header: 'Lines without proof', type: 'number', value: (r) => r.lines, render: (r) => `${r.lines}${r.rejected ? ` (${r.rejected} rejected)` : ''}`, width: 170 },
+    { key: 'declared', header: 'Declared', type: 'money', value: (r) => Number(r.declared), render: (r) => rupees(r.declared), width: 140 },
+    { key: 'reminded', header: 'Last reminded', value: (r) => r.remindedAt ?? '', render: (r) => (r.remindedAt ? dateText(r.remindedAt.slice(0, 10)) : r.hasLogin ? 'Never' : 'No login'), width: 140 },
+  ];
+  const toolbar = (
+    <div className="yx-pay-row">
+      <Segment
+        label="Show"
+        value={live.status}
+        onChange={live.onStatus}
+        options={[
+          { value: 'pending', label: 'Waiting' },
+          { value: 'approved', label: 'Approved' },
+          { value: 'partly', label: 'Partly approved' },
+          { value: 'rejected', label: 'Rejected' },
+          ...(live.onRemind ? [{ value: 'missing' as const, label: 'Yet to send' }] : []),
+        ]}
+      />
+      <TextField value={q} onChange={setQ} placeholder="Search employee" aria-label="Search employee" />
+      {live.status === 'missing' && live.onRemind && (
+        <Button
+          loading={busy === 'all'}
+          onClick={() => (reachable.length ? remind(reachable) : toast({ title: missing.length ? 'No one here has a login. Ask for the proofs in person.' : 'Everyone has sent their proofs.' }))}
+        >
+          Remind all ({reachable.length})
+        </Button>
+      )}
+    </div>
+  );
   return (
     <PayFrame page="tax" counts={live.status === 'pending' ? { tax: rows.length } : undefined}>
       <PageHeader title="Proof verification" description="Proofs employees sent for their tax declarations, previous employers' Form 12B and residential-status changes. What you approve counts in their tax; a line rejected goes back with your comment. Your own proofs never show here." facts={live.state === 'ready' ? `${rows.length} ${live.status === 'pending' ? 'waiting' : 'lines'}` : undefined} />
       <PayPageState state={live.state} onRetry={live.onRetry} what="proofs" grantedBy="your payroll admin">
         {live.windows && live.onWindow && <TaxWindowAdmin windows={live.windows} onWindow={live.onWindow} />}
+        {live.status === 'missing' && error && <InlineAlert tone="danger" title="The reminder was not sent">{error}</InlineAlert>}
+        {live.status === 'missing' ? (
+          <DataTable
+            label="Yet to send proofs"
+            columns={missingCols}
+            rows={missing}
+            getRowId={(r) => r.workspaceId}
+            cardSummary
+            filtered={!!query}
+            onClearFilters={() => setQ('')}
+            rowButtons={(r) =>
+              r.hasLogin && live.onRemind ? (
+                <Button size="sm" loading={busy === r.workspaceId} onClick={() => remind([r])} aria-label={`Remind ${r.employeeName || 'Someone'}`}>
+                  Remind
+                </Button>
+              ) : null
+            }
+            toolbar={toolbar}
+            empty={<EmptyState title="Everyone has sent their proofs." description="People with declared lines and no proof sent this tax year show here." />}
+          />
+        ) : (
         <DataTable
           label="Proof lines"
           columns={cols}
@@ -2165,24 +2261,10 @@ function LiveProofQueue({ live }: { live: LiveProofQueue }) {
               </Button>
             ) : null
           }
-          toolbar={
-            <div className="yx-pay-row">
-              <Segment
-                label="Show"
-                value={live.status}
-                onChange={live.onStatus}
-                options={[
-                  { value: 'pending', label: 'Waiting' },
-                  { value: 'approved', label: 'Approved' },
-                  { value: 'partly', label: 'Partly approved' },
-                  { value: 'rejected', label: 'Rejected' },
-                ]}
-              />
-              <TextField value={q} onChange={setQ} placeholder="Search employee" aria-label="Search employee" />
-            </div>
-          }
+          toolbar={toolbar}
           empty={<EmptyState title={live.status === 'pending' ? 'No proofs to verify yet.' : 'Nothing here.'} description="Proofs appear when employees send them in their tax workspace." />}
         />
+        )}
       </PayPageState>
       {open?.kind === 'line' && <ProofDecisionDrawer line={open.line} onFile={live.onFile} onPreview={live.onPreview} onClose={() => setOpenId(null)} onSave={(d) => live.onDecide(open.line, d)} />}
       {open?.kind === 'form12b' && <Form12bDecisionDrawer row={open.row} onFile={live.onForm12bFile} onClose={() => setOpenId(null)} onSave={(d) => live.onForm12bDecide(open.row, d)} />}

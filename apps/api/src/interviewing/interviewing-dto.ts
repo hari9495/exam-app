@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsISO8601, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { RECOMMENDATIONS } from './scorecard-rules';
+import { EmailBody } from '../candidate-emails/candidate-email-render';
 
 // Recruitment batch AT5 request bodies (M10-BUILD-DESIGN §18.1).
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -81,9 +82,10 @@ export class ScorecardDto {
   @IsIn(RECOMMENDATIONS as unknown as string[])
   recommendation?: (typeof RECOMMENDATIONS)[number] | null;
 
+  // Rich text (answer 3328): the HTML may be longer; its words are capped at 8,000 characters on save.
   @IsOptional()
   @IsString()
-  @MaxLength(8000)
+  @MaxLength(100000)
   summary?: string | null;
 }
 
@@ -99,8 +101,7 @@ export class RejectMessageDto {
   subject!: string;
 
   @IsString()
-  @MinLength(1)
-  @MaxLength(20000)
+  @EmailBody(20000)
   body!: string;
 }
 

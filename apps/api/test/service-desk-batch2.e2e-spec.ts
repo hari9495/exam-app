@@ -237,6 +237,20 @@ describe('Service Desk batch 2 (M14 §5.7, §6.3, §7, §8, §15.2)', () => {
       ids.survivor = a.id;
     });
 
+    it('US-G-220 / answer 3328: the message to linked tickets is cleaned HTML; a script goes; over 20,000 characters is refused', async () => {
+      const tr = await raise('Wi-Fi down on floor 2', 'No signal anywhere.');
+      const x = await raise('No Wi-Fi at my desk', 'Floor 2 again.');
+      await api('agent1', 'put', `/desk/tickets/${tr.id}/tracker`).send({ tracker: true }).expect(200);
+      await api('agent1', 'post', `/desk/tickets/${x.id}/links`).send({ ticketId: tr.id, kind: 'tracked_by' }).expect(201);
+      const resolve = (version: number, linkedReplyHtml: string) => api('agent1', 'post', `/desk/tickets/${tr.id}/resolve`).send({ version, linkedReplyHtml });
+      expect((await resolve((await ticket(tr.id)).version, `<p>${'x'.repeat(20_001)}</p>`).expect(400)).body.message).toMatch(/20,000 characters/);
+      expect((await ticket(x.id)).systemState).not.toBe('solved');
+      await resolve((await ticket(tr.id)).version, '<p>Fixed: the <strong>access point</strong> was replaced.</p><script>alert(1)</script><img src="/x.png">').expect(200);
+      const reply = await system((tx) => tx.sdTicketMessage.findFirstOrThrow({ where: { ticketId: x.id, kind: 'reply', side: 'agent' }, orderBy: { createdAt: 'desc' } }));
+      expect(reply.bodyHtml).toBe('<p>Fixed: the <strong>access point</strong> was replaced.</p>');
+      expect((await ticket(x.id)).systemState).toBe('solved');
+    });
+
     it('links need both tickets visible; split never turns a note into a reply; a child ticket stays away from the requester', async () => {
       await api('agent1', 'post', `/desk/tickets/${ids.plain}/links`).send({ ticketId: ids.survivor, kind: 'related' }).expect(201);
       await api('agent1', 'post', `/desk/tickets/${ids.plain}/links`).send({ ticketId: ids.survivor, kind: 'related' }).expect(409);

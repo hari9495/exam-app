@@ -1,19 +1,25 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { reviewStages } from './growth-logic';
 import { CompanyGoalMapScreen, MyGoalsScreen, PerformanceHomeScreen } from './perf-goals';
-import { goalMapCsv } from './perf-goals-live';
+import { SupportingFiles, goalMapCsv } from './perf-goals-live';
 import { CycleControlRoomScreen, CycleSetupScreen, ReviewAcknowledgeScreen, ReviewWorkspaceScreen } from './perf-reviews';
 import { scoreSoFar } from './perf-reviews-live';
 import { toGoal } from './perf-live-data';
-import { CONTROL, MANAGER_GOALS, MAP, MINE, MY_GOALS, RELEASED, REVIEW, SETUP, WORKSPACE } from './perf-live-samples';
+import { CONTROL, CYCLE, MANAGER_GOALS, MAP, MINE, MY_GOALS, RELEASED, REVIEW, SETUP, WORKSPACE } from './perf-live-samples';
 
 // PRF-01 … 06 live (performance builder 1): the designed screens with `live`, positive and negative paths.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
 const show = (ui: ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
+
+// Answer 3328: these boxes are the rich text editor; put text in through the editor itself.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 describe('live data rules', () => {
   it('a goal keeps the server’s progress and statuses read as the design’s words', () => {
@@ -86,6 +92,16 @@ describe('PRF-02 my goals', () => {
     await waitFor(() => expect(submit).toHaveBeenCalled());
     expect(await screen.findByText('Goals sent')).toBeInTheDocument();
   });
+  it('3306 (1): when the company weight rule refuses the set, the dialog says why and stays open', async () => {
+    const submit = vi.fn(async () => {
+      throw new Error('Your goal weights add up to 70; they must add up to exactly 100. Change the weights first.');
+    });
+    show(<MyGoalsScreen live={{ ...MY_GOALS, onSubmit: submit }} />);
+    await ue.click(screen.getByRole('button', { name: 'Send to my manager' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' }));
+    expect(await within(screen.getByRole('dialog')).findByText(/must add up to exactly 100/)).toBeInTheDocument();
+    expect(screen.queryByText('Goals sent')).toBeNull();
+  });
   it('the manager cannot approve when weights don’t add up: it says why and nothing is sent', async () => {
     const decide = vi.fn(async () => ({}));
     show(<MyGoalsScreen live={{ ...MANAGER_GOALS, goals: MANAGER_GOALS.goals.slice(0, 2), onDecide: decide }} />);
@@ -147,6 +163,27 @@ describe('PRF-04 set-up and control room', () => {
     await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave out' }));
     await waitFor(() => expect(override).toHaveBeenCalledWith('x1', false, 'Moved to the sister company'));
   });
+  it('3323 (1): a person serving notice shows the reason and comes back in only with a reason', async () => {
+    const override = vi.fn(async () => ({}));
+    show(<CycleControlRoomScreen live={{ ...CONTROL, onOverride: override }} defaultTab="people" />);
+    const row = screen.getByText('Kiran Das').closest('tr')!;
+    expect(within(row).getByText('Serving notice')).toBeTruthy();
+    await ue.click(within(row).getByRole('button', { name: 'Include' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Include' }));
+    expect(override).not.toHaveBeenCalled();
+    await ue.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'Notice withdrawn verbally; HR confirms');
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Include' }));
+    await waitFor(() => expect(override).toHaveBeenCalledWith('x4', true, 'Notice withdrawn verbally; HR confirms'));
+  });
+  it('3306 (4): the wizard sets notice and probation per cycle and counts who is left out', async () => {
+    const save = vi.fn(async () => CYCLE);
+    show(<CycleSetupScreen live={{ ...SETUP, onSave: save }} defaultStep="population" />);
+    const g = screen.getByRole('radiogroup', { name: 'People on probation' });
+    await ue.click(within(g).getByRole('radio', { name: 'Skip' }));
+    await ue.click(screen.getByRole('button', { name: 'Count who is included' }));
+    expect(await screen.findByText('2 left out while serving notice')).toBeTruthy();
+    expect((save.mock.calls[0] as unknown[])[0]).toEqual(expect.objectContaining({ eligibilityRules: expect.objectContaining({ notice: 'skip', probation: 'skip' }) }));
+  });
 });
 
 describe('PRF-05 workspace and PRF-06 acknowledgement', () => {
@@ -161,16 +198,49 @@ describe('PRF-05 workspace and PRF-06 acknowledgement', () => {
     await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send back' }));
     await waitFor(() => expect(skip).toHaveBeenCalledWith(false, 'Goal 2 needs evidence'));
   });
+  it('3306 (7): supporting files open; Add a file needs a file first; nothing shows when there is none and none may be added', async () => {
+    const onAdd = vi.fn(async () => ({}));
+    const onOpen = vi.fn(async () => ({}));
+    const { unmount } = show(<SupportingFiles label="Check-in of 1 Dec" files={[{ id: 'f1', name: 'ledger.pdf' }]} canAdd onAdd={onAdd} onOpen={onOpen} />);
+    await ue.click(screen.getByRole('button', { name: 'ledger.pdf' }));
+    expect(onOpen).toHaveBeenCalledWith('f1');
+    await ue.click(screen.getByRole('button', { name: 'Add a file' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Attach' }));
+    expect(await within(screen.getByRole('dialog')).findByText('Choose a file.')).toBeInTheDocument();
+    expect(onAdd).not.toHaveBeenCalled();
+    unmount();
+    const { container } = show(<SupportingFiles label="Check-in of 1 Dec" files={[]} canAdd={false} onAdd={onAdd} />);
+    expect(container.querySelector('[aria-label="Check-in of 1 Dec"]')).toBeNull();
+  });
+  it('3306 (7): the uploader removes their own file after confirming; files they may not remove offer no Remove', async () => {
+    const onRemove = vi.fn(async () => ({}));
+    show(<SupportingFiles label="Evidence" files={[{ id: 'f1', name: 'wrong.pdf', canRemove: true }, { id: 'f2', name: 'theirs.pdf' }]} canAdd={false} onRemove={onRemove} />);
+    expect(screen.queryByRole('button', { name: 'Remove theirs.pdf' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Remove wrong.pdf' }));
+    expect(onRemove).not.toHaveBeenCalled();
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledWith('f1'));
+    expect((await screen.findAllByText('File removed.')).length).toBeGreaterThan(0); // the toast and its screen-reader live region
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+  it('3306 (6): a rating changed in calibration shows the change and the reason; none shows without one', () => {
+    const { unmount } = show(<ReviewAcknowledgeScreen live={{ review: { ...RELEASED, calibration: { fromScore: 3.4, toScore: 3, fromBand: 'Exceeds', toBand: 'Meets', reason: 'Matched against the team distribution', at: '2026-12-01T10:00:00.000Z' } }, onAcknowledge: vi.fn(), onDisagree: vi.fn() }} />);
+    expect(screen.getByText('Changed in calibration')).toBeInTheDocument();
+    expect(screen.getByText(/from Exceeds to Meets\. Reason: Matched against the team distribution/)).toBeInTheDocument();
+    unmount();
+    show(<ReviewAcknowledgeScreen live={{ review: RELEASED, onAcknowledge: vi.fn(), onDisagree: vi.fn() }} />);
+    expect(screen.queryByText('Changed in calibration')).toBeNull();
+  });
   it('acknowledging with a disagreement needs 20 characters; both go in one call', async () => {
     const ack = vi.fn(async () => ({}));
     show(<ReviewAcknowledgeScreen defaultDisagree live={{ review: RELEASED, onAcknowledge: ack, onDisagree: vi.fn() }} />);
-    await ue.type(screen.getByRole('textbox', { name: /What do you disagree with/ }), 'Too short');
+    typeRich(screen.getByRole('textbox', { name: /What do you disagree with/ }), '<p><strong>Too</strong> short</p>');
     await ue.click(screen.getByRole('button', { name: 'Acknowledge and send disagreement' }));
     expect(screen.getByText(/at least 20 characters/)).toBeInTheDocument();
     expect(ack).not.toHaveBeenCalled();
-    await ue.type(screen.getByRole('textbox', { name: /What do you disagree with/ }), ', the vendor delay is missing');
+    typeRich(screen.getByRole('textbox', { name: /What do you disagree with/ }), '<p><strong>Too</strong> short, the vendor delay is missing</p>');
     await ue.click(screen.getByRole('button', { name: 'Acknowledge and send disagreement' }));
-    await waitFor(() => expect(ack).toHaveBeenCalledWith(null, 'Too short, the vendor delay is missing'));
+    await waitFor(() => expect(ack).toHaveBeenCalledWith(null, '<p><strong>Too</strong> short, the vendor delay is missing</p>'));
   });
 });
 

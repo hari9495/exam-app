@@ -1126,6 +1126,8 @@ model UserNotificationPreference {
   emailEnabled   Boolean  @map("email_enabled")
   /// T2-E 52 (2877): push for this kind; null = the kind's default (on for approvals, off for the rest).
   pushEnabled    Boolean? @map("push_enabled")
+  /// Answer 3303 (13): WhatsApp for this kind, only when the person said yes (null: not chosen, not sent).
+  whatsappEnabled Boolean? @map("whatsapp_enabled")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1539,6 +1541,8 @@ model Job {
   organizationId          String                @map("organization_id") @db.Uuid
   title                   String                @db.VarChar(1000)
   description             String?               @db.Text
+  /// Answer 3328: the cleaned rich text of the description (no mentions, no files); description keeps its plain words.
+  descriptionHtml         String?               @map("description_html") @db.Text
   status                  String                @default("open") @db.VarChar(1000)
   createdById             String                @map("created_by_id") @db.Uuid
   createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2020,6 +2024,7 @@ model CandidateEmail {
   toEmail         String                  @map("to_email") @db.VarChar(1000)
   subject         String                  @db.Text
   renderedBody    String                  @map("rendered_body") @db.Text
+  renderedHtml    String?                 @map("rendered_html") @db.Text // cleaned HTML of an editor email; null for plain
   status          String                  @db.VarChar(1000) // 'sent' | 'failed'
   source          String                  @db.VarChar(1000) // 'manual' | 'stage_prompt' | 'stage_auto'
   sentByUserId    String?                 @map("sent_by_user_id") @db.Uuid
@@ -3273,6 +3278,8 @@ model Employment {
   legalEntityId           String    @map("legal_entity_id") @db.Uuid
   employeeCode            String    @map("employee_code") @db.Citext
   codeScopeKey            String    @map("code_scope_key") @db.Uuid
+  /// Answer 3300 (7): the currency net pay is paid in (pay is always worked out in rupees).
+  payCurrency             String    @default("INR") @map("pay_currency") @db.Char(3)
   joinedOn                DateTime  @map("joined_on") @db.Date
   exitedOn                DateTime? @map("exited_on") @db.Date
   rehireOf                String?   @map("rehire_of") @db.Uuid
@@ -6016,6 +6023,9 @@ model WorkflowRun {
   dismissedAt    DateTime? @map("dismissed_at") @db.Timestamptz(3)
   dismissedBy    String?   @map("dismissed_by") @db.Uuid
   dismissReason  String?   @map("dismiss_reason") @db.VarChar(300)
+  /// Answer 3332: who pressed the custom button that started it, and the fields they could see then.
+  startedByUserId String?  @map("started_by_user_id") @db.Uuid
+  context         Json?
 
   @@unique([organizationId, id], map: "workflow_runs_org_id_key")
   @@index([organizationId, workflowId, status], map: "workflow_runs_open_idx")
@@ -6677,6 +6687,10 @@ model LongAbsence {
   returnAskedOn   DateTime? @map("return_asked_on") @db.Date
   returnAskedNote String?   @map("return_asked_note") @db.VarChar(500)
   note            String    @db.VarChar(500)
+  /// Answer 3300 (1): a pause's company reason, whether its days are paid, and the sign-in pause (none/scheduled/active/ended).
+  reason          String?   @db.VarChar(60)
+  paid            Boolean?
+  accessPause     String    @default("none") @map("access_pause") @db.VarChar(10)
   version         Int       @default(1)
   createdBy       String?   @map("created_by") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -6940,6 +6954,43 @@ model ShiftSwapRequest {
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   @@map("shift_swap_requests")
+}
+
+/// Answer 3320 (2): a day a person cannot work, every week (ISO weekday) or one date, in force from valid_from.
+model StaffUnavailability {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  weekday        Int?      @db.SmallInt
+  onDate         DateTime? @map("on_date") @db.Date
+  validFrom      DateTime  @map("valid_from") @db.Date
+  validTo        DateTime? @map("valid_to") @db.Date
+  note           String?   @db.VarChar(200)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  @@map("staff_unavailability")
+}
+
+/// Answer 3320 (3): a shift given to a colleague (taker) or dropped (no taker), approved like a swap.
+model ShiftGiveaway {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  employeeId      String    @map("employee_id") @db.Uuid
+  takerEmployeeId String?   @map("taker_employee_id") @db.Uuid
+  workOn          DateTime  @map("work_on") @db.Date
+  shiftId         String?   @map("shift_id") @db.Uuid
+  reason          String    @db.VarChar(500)
+  status          String    @default("pending") @db.VarChar(10)
+  wfRequestId     String?   @map("wf_request_id") @db.Uuid
+  raisedBy        String?   @map("raised_by") @db.Uuid
+  decidedAt       DateTime? @map("decided_at") @db.Timestamptz(3)
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("shift_giveaways")
 }
 
 model NightWorkConsent {
@@ -7630,6 +7681,8 @@ model PayrollFeedRow {
   otWeeklyOffMinutes Int       @default(0) @map("ot_weekly_off_minutes")
   otHolidayMinutes   Int       @default(0) @map("ot_holiday_minutes")
   nightShifts        Int       @default(0) @map("night_shifts") @db.SmallInt
+  /// Answer 3299 (f): worked minutes inside the location's late-night window.
+  nightMinutes       Int       @default(0) @map("night_minutes")
   compOffDays        Decimal   @default(0) @map("comp_off_days") @db.Decimal(4, 1)
   timesheetMinutes   Int       @default(0) @map("timesheet_minutes")
   layoffDays         Decimal   @default(0) @map("layoff_days") @db.Decimal(5, 2)
@@ -8275,6 +8328,8 @@ model LetterTemplate {
   companyDsc       Boolean   @default(false) @map("company_dsc")
   /// A person holds one issued letter of this type: another is refused unless it is a correction (company policy).
   onePerPerson     Boolean   @default(false) @map("one_per_person")
+  /// Answer 3327: up to 2 extra signers' role labels, in signing order, after the person accepts.
+  cosignerRoles    String[]  @default([]) @map("cosigner_roles") @db.VarChar(60)
   /// The YukthiX starter revision it was made from (starters only): an older one is offered the new revision.
   starterRevision  Int?      @map("starter_revision") @db.SmallInt
   version          Int       @default(1)
@@ -8338,6 +8393,21 @@ model LetterIssue {
   holdReason       String?   @map("hold_reason") @db.VarChar(500)
   heldBy           String?   @map("held_by") @db.Uuid
   heldAt           DateTime? @map("held_at") @db.Timestamptz(3)
+  /// Answer 3318 (1): the day the person (and each extra signer) should accept by; reminders and the overdue notice to HR.
+  acceptBy         DateTime? @map("accept_by") @db.Date
+  remindedAt       DateTime? @map("reminded_at") @db.Timestamptz(3)
+  overdueToldAt    DateTime? @map("overdue_told_at") @db.Timestamptz(3)
+  /// Answer 3325 (1): recalled before anyone accepted it, why, by whom and when (the status is then 'recalled').
+  recallReason     String?   @map("recall_reason") @db.VarChar(500)
+  recalledBy       String?   @map("recalled_by") @db.Uuid
+  recalledAt       DateTime? @map("recalled_at") @db.Timestamptz(3)
+  /// Answer 3325 (3): a scanned paper-signed copy (kept once; virus-scanned before anyone opens it).
+  paperFileId      String?   @map("paper_file_id") @db.Uuid
+  paperBy          String?   @map("paper_by") @db.Uuid
+  paperAt          DateTime? @map("paper_at") @db.Timestamptz(3)
+  /// Answer 3327: the acceptance copy with every extra signer's certificate, and when the last one signed (final).
+  finalFileId      String?   @map("final_file_id") @db.Uuid
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
   requestedBy      String?   @map("requested_by") @db.Uuid
   issuedBy         String?   @map("issued_by") @db.Uuid
   issuedAt         DateTime? @map("issued_at") @db.Timestamptz(3)
@@ -8361,6 +8431,32 @@ model SignatureRequest {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("signature_requests")
+}
+
+/// Answer 3327: an extra signer of one letter (a step after the person accepts). Kept only with the letter.
+model LetterCosigner {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  letterIssueId  String    @map("letter_issue_id") @db.Uuid
+  step           Int       @db.SmallInt
+  roleLabel      String    @map("role_label") @db.VarChar(60)
+  name           String    @db.VarChar(150)
+  email          String    @db.VarChar(254)
+  mobile         String?   @db.VarChar(20)
+  status         String    @default("waiting") @db.VarChar(10)
+  tokenHash      String?   @unique(map: "letter_cosigners_token_key") @map("token_hash") @db.Char(64)
+  openedAt       DateTime? @map("opened_at") @db.Timestamptz(3)
+  remindedAt     DateTime? @map("reminded_at") @db.Timestamptz(3)
+  acceptBy       DateTime? @map("accept_by") @db.Date
+  overdueToldAt  DateTime? @map("overdue_told_at") @db.Timestamptz(3)
+  evidence       Json?
+  fileId         String?   @map("file_id") @db.Uuid
+  declineReason  String?   @map("decline_reason") @db.VarChar(500)
+  signedAt       DateTime? @map("signed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, letterIssueId, step], map: "letter_cosigners_step_key")
+  @@map("letter_cosigners")
 }
 
 model Signatory {
@@ -8388,7 +8484,15 @@ model ExitCase {
   exitType             String    @map("exit_type") @db.VarChar(24)
   initiatedBy          String    @map("initiated_by") @db.VarChar(8)
   reasonCode           String?   @map("reason_code") @db.VarChar(40)
-  reasonText           String?   @map("reason_text") @db.VarChar(1000)
+  /// Answer 3308 (2): voluntary · involuntary, from the company reason when it was given
+  reasonKind           String?   @map("reason_kind") @db.VarChar(12)
+  /// Answer 3308 (6): HR recorded it from an email or paper letter (the person's document); the employee's dispute
+  recordedBy           String?   @map("recorded_by") @db.Uuid
+  receivedVia          String?   @map("received_via") @db.VarChar(8)
+  letterDocumentId     String?   @map("letter_document_id") @db.Uuid
+  disputedAt           DateTime? @map("disputed_at") @db.Timestamptz(3)
+  disputeReason        String?   @map("dispute_reason") @db.VarChar(1000)
+  reasonText           String?   @map("reason_text") @db.Text
   submittedOn          DateTime  @map("submitted_on") @db.Date
   requestedLwd         DateTime? @map("requested_lwd") @db.Date
   noticePeriod         String    @map("notice_period") @db.VarChar(4)
@@ -8685,6 +8789,13 @@ model ClearanceItem {
   blockedReason     String?   @map("blocked_reason") @db.VarChar(300)
   blockedAt         DateTime? @map("blocked_at") @db.Timestamptz(3)
   blockedBy         String?   @map("blocked_by") @db.Uuid
+  /// Answer 3308 (4): due this many days after the last working day (null: no due day); the last overdue reminder.
+  dueDays           Int?      @map("due_days")
+  remindedOn        DateTime? @map("reminded_on") @db.Date
+  /// Answer 3308 (4): HR reopened a signed-off item, with the reason (audited).
+  reopenedAt        DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenedBy        String?   @map("reopened_by") @db.Uuid
+  reopenReason      String?   @map("reopen_reason") @db.VarChar(300)
   version           Int       @default(1)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -8705,11 +8816,37 @@ model ExitInterview {
   @@map("exit_interviews")
 }
 
+/// Answer 3300 (10): a person's private locker item (their own file; HR sees only the count).
+model LockerItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  personId       String   @map("person_id") @db.Uuid
+  fileId         String   @unique(map: "locker_items_file_key") @map("file_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, personId], map: "locker_items_person_idx")
+  @@map("locker_items")
+}
+
+/// Answer 3308 (3): a company's published exit interview form versions (version 1 is the starter in the code).
+model ExitInterviewForm {
+  organizationId String   @map("organization_id") @db.Uuid
+  version        Int
+  form           Json
+  intro          String   @db.VarChar(1000)
+  thanks         String   @db.VarChar(1000)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, version])
+  @@map("exit_interview_forms")
+}
+
 model ExitInterviewAnswers {
   exitInterviewId String   @id @map("exit_interview_id") @db.Uuid
   organizationId  String   @map("organization_id") @db.Uuid
   answersEnc      String   @map("answers_enc")
-  hrNotes         String?  @map("hr_notes") @db.VarChar(2000)
+  hrNotes         String?  @map("hr_notes") @db.Text
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -8723,7 +8860,7 @@ model ProbationReview {
   reviewerUserId String   @map("reviewer_user_id") @db.Uuid
   outcome        String   @db.VarChar(10)
   months         Int?
-  comments       String   @db.VarChar(2000)
+  comments       String   @db.Text
   rating         Int?
   changeId       String?  @map("change_id") @db.Uuid
   exitCaseId     String?  @map("exit_case_id") @db.Uuid
@@ -9137,6 +9274,8 @@ model PayGroup {
   dayBasis       String    @default("calendar") @map("day_basis") @db.VarChar(8)
   cutOffDay      Int       @default(25) @map("cut_off_day") @db.SmallInt
   payDay         Int       @default(0) @map("pay_day") @db.SmallInt
+  /// Answer 3305 (1): a pay date on a weekend or holiday moves to the working day before ('previous'), after ('next'), or stays ('none').
+  payDayHoliday  String    @default("previous") @map("pay_day_holiday") @db.VarChar(8)
   /// Enterprise E5 (O17): payslips are shown to employees from this day of the month after the period (0: when published).
   releaseDay     Int       @default(0) @map("release_day") @db.SmallInt
   membershipRule Json?     @map("membership_rule")
@@ -9254,6 +9393,8 @@ model CompensationPackage {
   templateVersionId String?  @map("template_version_id") @db.Uuid
   entryMode         String   @map("entry_mode") @db.VarChar(5)
   payBasis          String   @default("monthly") @map("pay_basis") @db.VarChar(7)
+  /// Answer 3300 (8): the kind of pay change, from the company's list (payroll.revision.reasons).
+  revisionReason    String?  @map("revision_reason") @db.VarChar(60)
   annualCtc         Decimal  @map("annual_ctc") @db.Decimal(14, 2)
   rate              Decimal? @db.Decimal(14, 2)
   otMultiplier      Decimal? @map("ot_multiplier") @db.Decimal(5, 2)
@@ -9301,6 +9442,8 @@ model EmployeeStatutory {
   esi                 String    @db.VarChar(8)
   pwdCeilingConsent   Boolean   @default(false) @map("pwd_ceiling_consent")
   ptState             String?   @map("pt_state") @db.VarChar(6)
+  /// Answer 3305 (17): no professional tax for this person (the profile's reason says why).
+  ptOff               Boolean   @default(false) @map("pt_off")
   lwfState            String?   @map("lwf_state") @db.VarChar(6)
   reason              String?   @db.VarChar(500)
   createdBy           String?   @map("created_by") @db.Uuid
@@ -9534,6 +9677,11 @@ model Payslip {
   voidReason     String?   @map("void_reason") @db.VarChar(200)
   approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Answer 3300 (7): set only when the person is paid in another currency: the net in it, the rate (rupees for one unit) and its date.
+  payCurrency      String?   @map("pay_currency") @db.Char(3)
+  netInPayCurrency Decimal?  @map("net_in_pay_currency") @db.Decimal(14, 2)
+  fxRate           Decimal?  @map("fx_rate") @db.Decimal(18, 8)
+  fxRateDate       DateTime? @map("fx_rate_date") @db.Date
 
   @@map("payslips")
 }
@@ -10454,6 +10602,12 @@ model ExpenseCategory {
   taxable          String   @default("never") @db.VarChar(12)
   ledgerCode       String?  @map("ledger_code") @db.VarChar(40)
   active           Boolean  @default(true)
+  /// Answer 3303 (9): every bill in this category needs a description.
+  descriptionRequired Boolean @default(false) @map("description_required")
+  /// Answer 3303 (8): lines in this category may name who attended (meals, entertainment).
+  askAttendees     Boolean  @default(false) @map("ask_attendees")
+  /// Answer 3303 (12): the per diem covers this category on trips (e.g. meals); default not covered.
+  perDiemCovers    Boolean  @default(false) @map("per_diem_covers")
   starterKey       String?  @map("starter_key") @db.VarChar(40)
   version          Int      @default(1)
   createdBy        String?  @map("created_by") @db.Uuid
@@ -10540,6 +10694,8 @@ model PerDiemRate {
   currency       String    @db.Char(3)
   partialDayRule String    @default("full") @map("partial_day_rule") @db.VarChar(18)
   mealsDeduction Json      @default("{}") @map("meals_deduction")
+  /// Answer 3303 (12): { label, pct } (percent of the day rate) or { label, amount } (per day); null: none.
+  supplement     Json?
   validFrom      DateTime  @map("valid_from") @db.Date
   validTo        DateTime? @map("valid_to") @db.Date
   createdBy      String?   @map("created_by") @db.Uuid
@@ -10606,6 +10762,10 @@ model ExpenseLine {
   spentOn          DateTime  @map("spent_on") @db.Date
   merchant         String?   @db.VarChar(120)
   city             String?   @db.VarChar(60)
+  /// Answer 3303 (11): the company's forex mark-up added to a bill converted at the company rate.
+  fxMarkupPct      Decimal?  @map("fx_markup_pct") @db.Decimal(5, 2)
+  /// Answer 3303 (8): who attended (names), when the category asks.
+  attendees        String[]  @default([])
   country          String    @default("IN") @db.Char(2)
   tierId           String?   @map("tier_id") @db.Uuid
   payMode          String    @default("personal") @map("pay_mode") @db.VarChar(14)
@@ -10617,6 +10777,9 @@ model ExpenseLine {
   /// Projects P-5 (answer 1419): the project the spend is for, and whether it is re-billed to the client.
   projectId        String?   @map("project_id") @db.Uuid
   rebill           Boolean   @default(false)
+  /// Answer 3313 (2): lines of one itemized bill share the first line's id and the bill's total.
+  billGroupId      String?   @map("bill_group_id") @db.Uuid
+  billTotal        Decimal?  @map("bill_total") @db.Decimal(14, 2)
   claimed          Decimal   @db.Decimal(14, 2)
   approved         Decimal?  @db.Decimal(14, 2)
   reduceReason     String?   @map("reduce_reason") @db.VarChar(300)
@@ -10675,6 +10838,8 @@ model ExpenseItem {
   claimedAt      DateTime? @map("claimed_at") @db.Timestamptz(3)
   removedAt      DateTime? @map("removed_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Answer 3303 (5): last part of the weekly saved-spend reminder.
+  remindedAt     DateTime? @map("reminded_at") @db.Timestamptz(3)
   /// Answer 2252: what was read from the receipt when it was saved (moves to the claim line).
   ocr            Json?
 
@@ -10932,6 +11097,71 @@ model ExpenseCardStatement {
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("expense_card_statements")
+}
+
+/// Answer 3303 (7): a petty cash box, its named holder and its currency.
+model PettyCashBox {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  legalEntityId    String   @map("legal_entity_id") @db.Uuid
+  name             String   @db.VarChar(80)
+  holderEmployeeId String   @map("holder_employee_id") @db.Uuid
+  currency         String   @db.Char(3)
+  status           String   @default("open") @db.VarChar(8)
+  createdBy        String?  @map("created_by") @db.Uuid
+  version          Int      @default(1)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, holderEmployeeId], map: "petty_cash_boxes_holder_idx")
+  @@map("petty_cash_boxes")
+}
+
+/// A top-up (asked for, then approved or rejected), a spend with its bill, or a month's reconcile.
+model PettyCashEntry {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  boxId          String    @map("box_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  status         String    @db.VarChar(10)
+  amount         Decimal   @db.Decimal(14, 2)
+  onDate         DateTime  @map("on_date") @db.Date
+  categoryCode   String?   @map("category_code") @db.VarChar(40)
+  description    String?   @db.VarChar(300)
+  billFileId     String?   @map("bill_file_id") @db.Uuid
+  period         String?   @db.Char(7)
+  expected       Decimal?  @db.Decimal(14, 2)
+  difference     Decimal?  @db.Decimal(14, 2)
+  reason         String?   @db.VarChar(500)
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, boxId, onDate], map: "petty_cash_entries_box_idx")
+  @@map("petty_cash_entries")
+}
+
+/// Answer 3313 (1): an expense budget for a category, department, cost centre or person over a period.
+model ExpenseBudget {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  scopeType      String    @map("scope_type") @db.VarChar(12)
+  scopeKey       String    @map("scope_key") @db.VarChar(80)
+  label          String    @db.VarChar(160)
+  fromOn         DateTime  @map("from_on") @db.Date
+  toOn           DateTime  @map("to_on") @db.Date
+  amount         Decimal   @db.Decimal(14, 2)
+  currency       String    @db.Char(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by") @db.Uuid
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, toOn], map: "expense_budgets_org_idx")
+  @@map("expense_budgets")
 }
 
 model ExpenseCardLine {
@@ -11335,7 +11565,7 @@ model Goal {
   parentGoalId      String?   @map("parent_goal_id") @db.Uuid
   kind              String    @db.VarChar(4)
   title             String    @db.VarChar(200)
-  description       String?   @db.VarChar(1000)
+  description       String?   @db.Text
   weight            Decimal   @default(0) @db.Decimal(5, 2)
   status            String    @default("draft") @db.VarChar(10)
   progress          Decimal   @default(0) @db.Decimal(5, 2)
@@ -11357,7 +11587,7 @@ model GoalTemplate {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
   title          String   @db.VarChar(200)
-  description    String?  @db.VarChar(1000)
+  description    String?  @db.Text
   kind           String   @db.VarChar(4)
   keyResults     String[] @default([]) @map("key_results")
   departmentId   String?  @map("department_id") @db.Uuid
@@ -11409,7 +11639,7 @@ model GoalCheckin {
   values         Json
   progress       Decimal  @db.Decimal(5, 2)
   confidence     String   @db.VarChar(10)
-  note           String?  @db.VarChar(1000)
+  note           String?  @db.Text
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("goal_checkins")
@@ -11437,8 +11667,8 @@ model FeedbackItem {
   organizationId String    @map("organization_id") @db.Uuid
   fromEmployeeId String    @map("from_employee_id") @db.Uuid
   toEmployeeId   String    @map("to_employee_id") @db.Uuid
-  kind           String    @db.VarChar(10)
-  text           String    @db.VarChar(2000)
+  kind           String    @db.VarChar(40)
+  text           String    @db.Text
   visibility     String    @default("private") @db.VarChar(14)
   goalId         String?   @map("goal_id") @db.Uuid
   requestId      String?   @map("request_id") @db.Uuid
@@ -11446,6 +11676,8 @@ model FeedbackItem {
   sealedAt       DateTime? @map("sealed_at") @db.Timestamptz(3)
   sealedBy       String?   @map("sealed_by") @db.Uuid
   sealReason     String?   @map("seal_reason") @db.VarChar(500)
+  /// 3306 (2): the author is kept only for the audited reveal; no view shows it.
+  anonymous      Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("feedback_items")
@@ -11458,7 +11690,7 @@ model OneOnOne {
   managerEmployeeId String    @map("manager_employee_id") @db.Uuid
   on                DateTime  @db.Date
   status            String    @default("planned") @db.VarChar(10)
-  sharedNotes       String?   @map("shared_notes") @db.VarChar(10000)
+  sharedNotes       String?   @map("shared_notes") @db.Text
   remindedOn        DateTime? @map("reminded_on") @db.Date
   /// PRF-11: 7, 14 or 30 days; null = one-off.
   cadenceDays       Int?      @map("cadence_days") @db.SmallInt
@@ -11502,7 +11734,7 @@ model OneOnOnePrivateNote {
   organizationId String   @map("organization_id") @db.Uuid
   oneOnOneId     String   @map("one_on_one_id") @db.Uuid
   authorUserId   String   @map("author_user_id") @db.Uuid
-  text           String   @db.VarChar(10000)
+  text           String   @db.Text
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([oneOnOneId, authorUserId])
@@ -11594,7 +11826,7 @@ model Review {
   nominationsSentAt    DateTime? @map("nominations_sent_at") @db.Timestamptz(3)
   releasedAt           DateTime? @map("released_at") @db.Timestamptz(3)
   acknowledgedAt       DateTime? @map("acknowledged_at") @db.Timestamptz(3)
-  acknowledgeComment   String?   @map("acknowledge_comment") @db.VarChar(2000)
+  acknowledgeComment   String?   @map("acknowledge_comment") @db.Text
   disagreement         Boolean   @default(false)
   reopenedReason       String?   @map("reopened_reason") @db.VarChar(500)
   calibrationSessionId String?   @map("calibration_session_id") @db.Uuid
@@ -11620,7 +11852,7 @@ model ReviewEntry {
   relationship     String    @db.VarChar(8)
   answers          Json      @default("{}")
   overallRating    Decimal?  @map("overall_rating") @db.Decimal(4, 1)
-  comment          String?   @db.VarChar(5000)
+  comment          String?   @db.Text
   status           String    @default("draft") @db.VarChar(10)
   submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(3)
   anonymous        Boolean   @default(false)
@@ -11654,9 +11886,9 @@ model ReviewDisagreement {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String    @map("organization_id") @db.Uuid
   reviewId       String    @map("review_id") @db.Uuid
-  text           String    @db.VarChar(2000)
+  text           String    @db.Text
   status         String    @default("open") @db.VarChar(12)
-  hrNote         String?   @map("hr_note") @db.VarChar(2000)
+  hrNote         String?   @map("hr_note") @db.Text
   decidedBy      String?   @map("decided_by") @db.Uuid
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -11738,6 +11970,35 @@ model PerfDisputeFile {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("perf_dispute_files")
+}
+
+/// Answer 3306 (7): a supporting file on a goal check-in (ref = the check-in) or a self-review answer (ref = the review,
+/// item = the goal or question).
+model PerfSupportingFile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// checkin · self_review
+  kind           String   @db.VarChar(12)
+  refId          String   @map("ref_id") @db.Uuid
+  itemId         String?  @map("item_id") @db.VarChar(60)
+  fileId         String   @map("file_id") @db.Uuid
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, kind, refId], map: "perf_supporting_files_ref_idx")
+  @@map("perf_supporting_files")
+}
+
+/// Answer 3306 (8): one reviewer digest per person per day (the row is the claim; a re-run finds it taken).
+model PerfReviewDigest {
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  sentOn         DateTime @map("sent_on") @db.Date
+  reviews        Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, userId, sentOn])
+  @@map("perf_review_digests")
 }
 
 model PerfDisputeExport {
@@ -12739,15 +13000,15 @@ model Pip {
   employmentId      String    @map("employment_id") @db.Uuid
   managerEmployeeId String    @map("manager_employee_id") @db.Uuid
   reason            String    @db.VarChar(2000)
-  expectations      String    @db.VarChar(4000)
-  support           String    @db.VarChar(2000)
+  expectations      String    @db.Text
+  support           String    @db.Text
   startsOn          DateTime  @map("starts_on") @db.Date
   endsOn            DateTime  @map("ends_on") @db.Date
   checkinEveryDays  Int       @map("checkin_every_days")
   status            String    @default("proposed") @db.VarChar(12)
   wfRequestId       String?   @map("wf_request_id") @db.Uuid
   acknowledgedAt    DateTime? @map("acknowledged_at") @db.Timestamptz(3)
-  employeeComment   String?   @map("employee_comment") @db.VarChar(2000)
+  employeeComment   String?   @map("employee_comment") @db.Text
   employeeToldOn    DateTime? @map("employee_told_on") @db.Date
   extendedFrom      DateTime? @map("extended_from") @db.Date
   extendReason      String?   @map("extend_reason") @db.VarChar(1000)
@@ -15746,7 +16007,7 @@ model SdChange {
   windowFrom        DateTime  @map("window_from") @db.Timestamptz(3)
   windowTo          DateTime  @map("window_to") @db.Timestamptz(3)
   freezeReason      String?   @map("freeze_reason") @db.VarChar(500)
-  plan              String?   @db.VarChar(4000)
+  plan              String?   @db.Text
   backout           String    @db.VarChar(2000)
   banner            Boolean   @default(true)
   /// Answer 2056: the location its notice is limited to (desks that limit notices by location).
@@ -15763,7 +16024,7 @@ model SdChange {
   outcomeBy         String?   @map("outcome_by") @db.Uuid
   outcomeAt         DateTime? @map("outcome_at") @db.Timestamptz(3)
   reviewDue         DateTime? @map("review_due") @db.Timestamptz(3)
-  review            String?   @db.VarChar(4000)
+  review            String?   @db.Text
   reviewedBy        String?   @map("reviewed_by") @db.Uuid
   reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz(3)
   /// Answer 1951: cancelled or withdrawn before it started.
@@ -15984,7 +16245,7 @@ model SdProblem {
   /// Answer 2057: the application the repeat suggestion came from.
   appId          String?   @map("app_id") @db.Uuid
   rootCause      String?   @map("root_cause") @db.VarChar(4000)
-  workaround     String?   @db.VarChar(4000)
+  workaround     String?   @db.Text
   kbArticleId    String?   @map("kb_article_id") @db.Uuid
   bannerId       String?   @map("banner_id") @db.Uuid
   closingReply   String?   @map("closing_reply") @db.VarChar(2000)
@@ -16341,7 +16602,7 @@ model LearningCourse {
   id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId    String   @map("organization_id") @db.Uuid
   title             String   @db.VarChar(200)
-  description       String?  @db.VarChar(2000)
+  description       String?  @db.Text
   /// self_paced · classroom · virtual · scorm · assessment
   type              String   @default("self_paced") @db.VarChar(20)
   /// company · provider · partner
@@ -16360,6 +16621,8 @@ model LearningCourse {
   skills            String[] @default([])
   /// Answer 2672: the level each skill gives on completion, in the order of skills (empty: level 2).
   skillLevels       Int[]    @default([]) @map("skill_levels") @db.SmallInt
+  /// Answer 3300 (11): one of the company's categories (learning.categories).
+  category          String?  @db.VarChar(60)
   /// draft · published · retired
   status            String   @default("draft") @db.VarChar(10)
   createdBy         String?  @map("created_by") @db.Uuid
@@ -16413,8 +16676,26 @@ model LearningRule {
 
   /// T2-G 42: groups in the audience (any of them).
   groupIds       String[] @default([]) @map("group_ids") @db.Uuid
+  /// Answer 3300 (11): the rule assigns this plan (course_id is then the plan's first course).
+  planId         String?  @map("plan_id") @db.Uuid
 
   @@map("learning_rules")
+}
+
+/// Answer 3300 (11): a learning plan: ordered courses ([{courseId, dueDays}]), each due some days after assignment.
+model LearningPlan {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(200)
+  steps          Json
+  active         Boolean  @default(true)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  version        Int      @default(1)
+
+  @@unique([organizationId, name], map: "learning_plans_name_key")
+  @@map("learning_plans")
 }
 
 model LearningEnrolment {
@@ -16440,6 +16721,9 @@ model LearningEnrolment {
   /// The approval request (LRN-06) when the course needs approval.
   wfRequestId    String?   @map("wf_request_id") @db.Uuid
   bondAcceptedAt DateTime? @map("bond_accepted_at") @db.Timestamptz(3)
+  /// Answer 3300 (11): made for this plan, at this step (1 = first).
+  planId         String?   @map("plan_id") @db.Uuid
+  planStep       Int?      @map("plan_step") @db.SmallInt
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.Uuid
@@ -16635,6 +16919,8 @@ model LearningSkillLevel {
   /// course · manager · self (answer 2673: added by the person, confirmed by the manager)
   source         String   @db.VarChar(8)
   evidence       String?  @db.VarChar(200)
+  /// 3306 (5): the file given with a raise (a files row), when the company asks for one.
+  evidenceFileId String?  @map("evidence_file_id") @db.Uuid
   setBy          String?  @map("set_by") @db.Uuid
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
 
@@ -16653,6 +16939,8 @@ model LearningSkillSuggestion {
   source         String    @db.VarChar(8)
   sourceRef      String    @map("source_ref") @db.Uuid
   evidence       String    @db.VarChar(200)
+  /// 3306 (5): the file given with a raise the person asked for (a files row).
+  evidenceFileId String?   @map("evidence_file_id") @db.Uuid
   /// pending · confirmed · rejected
   status         String    @default("pending") @db.VarChar(10)
   decidedBy      String?   @map("decided_by") @db.Uuid
@@ -16731,6 +17019,129 @@ model ReportDefinition {
   @@unique([organizationId, id], map: "report_definitions_org_id_key")
   @@index([organizationId, ownerUserId], map: "report_definitions_owner_idx")
   @@map("report_definitions")
+}
+
+/// Answer 3336 (ANL-01, ANL-03): a saved analytics dashboard: widgets are governed-metric queries (never figures), run by
+/// each viewer with their own access. Shared with people or roles who hold every widget's metric key.
+model AnalyticsDashboard {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  widgets        Json     @default("[]")
+  filters        Json     @default("{}")
+  sharedUserIds  String[] @default([]) @map("shared_user_ids") @db.Uuid
+  sharedRoleIds  String[] @default([]) @map("shared_role_ids") @db.Uuid
+  homeRoleIds    String[] @default([]) @map("home_role_ids") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, ownerUserId], map: "analytics_dashboards_owner_idx")
+  @@map("analytics_dashboards")
+}
+
+/// Answers 3316 (1) and 3317 (4): a metric alert rule set by HR (no figure kept on the rule).
+model MetricAlert {
+  id             String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                    @map("organization_id") @db.Uuid
+  name           String                    @db.VarChar(100)
+  metricKey      String                    @map("metric_key") @db.VarChar(80)
+  period         String                    @db.VarChar(10)
+  operator       String                    @db.VarChar(10)
+  threshold      Float
+  checkDay       String                    @default("daily") @map("check_day") @db.VarChar(5)
+  checkHour      Int                       @default(8) @map("check_hour")
+  onlyIfChanged  Boolean                   @default(false) @map("only_if_changed")
+  active         Boolean                   @default(true)
+  nextCheckAt    DateTime                  @map("next_check_at") @db.Timestamptz(3)
+  createdBy      String                    @map("created_by") @db.Uuid
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  subscriptions  MetricAlertSubscription[]
+
+  @@index([active, nextCheckAt], map: "metric_alerts_due_idx")
+  @@index([organizationId], map: "metric_alerts_org_idx")
+  @@map("metric_alerts")
+}
+
+/// One person on a metric alert: checked with their own access; their last figure for "only if it changed".
+model MetricAlertSubscription {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  alertId        String      @map("alert_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  lastValue      Float?      @map("last_value")
+  lastCheckedAt  DateTime?   @map("last_checked_at") @db.Timestamptz(3)
+  lastAlertedAt  DateTime?   @map("last_alerted_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  alert          MetricAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, userId], map: "metric_alert_subscriptions_one_idx")
+  @@index([organizationId, userId], map: "metric_alert_subscriptions_user_idx")
+  @@map("metric_alert_subscriptions")
+}
+
+/// Answer 3332 (1): a button on a record page that starts one published manual workflow on that record.
+model CustomButton {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  label          String   @db.VarChar(40)
+  workflowId     String   @map("workflow_id") @db.Uuid
+  profileIds     String[] @default([]) @map("profile_ids") @db.Uuid
+  confirmText    String?  @map("confirm_text") @db.VarChar(300)
+  active         Boolean  @default(true)
+  createdBy      String   @map("created_by") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, workflowId], map: "custom_buttons_workflow_idx")
+  @@map("custom_buttons")
+}
+
+/// Answer 3332 (2): a public web form (link or website embed) that sends entries for a custom object or a request type.
+model WebForm {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  targetKind     String    @map("target_kind") @db.VarChar(20)
+  targetId       String    @map("target_id") @db.Uuid
+  fieldKeys      String[]  @default([]) @map("field_keys")
+  consentText    String    @map("consent_text") @db.VarChar(1000)
+  privacyText    String    @map("privacy_text") @db.VarChar(4000)
+  endsOn         DateTime? @map("ends_on") @db.Date
+  responseLimit  Int?      @map("response_limit")
+  token          String    @unique(map: "web_forms_token_key") @db.VarChar(64)
+  active         Boolean   @default(true)
+  createdBy      String    @map("created_by") @db.Uuid
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId], map: "web_forms_org_idx")
+  @@map("web_forms")
+}
+
+/// One entry sent through a web form: "to review" until HR accepts (the real record is made) or rejects it.
+model WebFormEntry {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  formId         String    @map("form_id") @db.Uuid
+  answers        Json      @default("{}")
+  fileIds        String[]  @default([]) @map("file_ids") @db.Uuid
+  status         String    @default("to_review") @db.VarChar(12)
+  consentAt      DateTime  @map("consent_at") @db.Timestamptz(3)
+  ipHash         String    @map("ip_hash") @db.VarChar(64)
+  reviewedBy     String?   @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  resultId       String?   @map("result_id") @db.Uuid
+  rejectReason   String?   @map("reject_reason") @db.VarChar(300)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, formId, createdAt], map: "web_form_entries_form_idx")
+  @@index([organizationId, status], map: "web_form_entries_status_idx")
+  @@map("web_form_entries")
 }
 
 /// A saved report's plan (JSON, checked by parseReport) and the metric versions it pins: frozen (a trigger refuses updates).
@@ -17521,4 +17932,39 @@ model DriveCapacityPlan {
 
   @@index([organizationId], map: "drive_capacity_plans_organization_id_idx")
   @@map("drive_capacity_plans")
+}
+
+/// Answer 3305 (13): a bonus rate kept for one bonus year after it was changed during that year (the change applies next year).
+model BonusRateLock {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  scopeType      String   @map("scope_type") @db.VarChar(20)
+  scopeId        String   @map("scope_id") @db.Uuid
+  key            String   @db.VarChar(100)
+  yearStart      DateTime @map("year_start") @db.Date
+  value          String   @db.VarChar(10)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, scopeType, scopeId, key, yearStart], map: "bonus_rate_locks_one_key")
+  @@map("bonus_rate_locks")
+}
+
+/// Answer 3305 (8): a notice on the employee pay pages until its end date (one legal entity, or all). Migration 1060.
+model PayNotice {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  legalEntityId  String?   @map("legal_entity_id") @db.Uuid
+  title          String    @db.VarChar(120)
+  body           String    @db.VarChar(600)
+  tone           String    @default("info") @db.VarChar(8)
+  startsOn       DateTime  @map("starts_on") @db.Date
+  endsOn         DateTime  @map("ends_on") @db.Date
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by") @db.Uuid
+
+  @@index([organizationId, endsOn], map: "pay_notices_org_ends_idx")
+  @@map("pay_notices")
 }

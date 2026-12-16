@@ -11,6 +11,7 @@ import { MaskedField, NumberField, TextArea, TextField } from '../../components/
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { FileUpload } from '../../components/upload';
+import { RichTextEditor } from '../../components/editor';
 import { CareersPage, JobApplyForm, type CareersConfig, type CareersJob, type CareersPageProps, type JobApplyFormProps, AutomatedToolNotice } from '../../components/careers';
 import { ApprovalTimeline } from '../../components/timeline';
 import { formatDate, formatINR } from '../../lib/format';
@@ -45,6 +46,8 @@ export interface CareersJobDetail {
   pay: { min: number; max: number; period: string; currency?: string } | null;
   experience?: string | null;
   about: string;
+  /** Answer 3328: the formatted description (server-cleaned HTML); shown instead of about when set. */
+  aboutHtml?: string | null;
   requirements?: string[];
   closesOn?: Date | null;
 }
@@ -96,7 +99,7 @@ export function CareersJobScreen({ tenant, accent, detail, today, state = 'open'
             )}
             {detail.about && (
               <Card title="The job">
-                <p className="yx-ps-p">{detail.about}</p>
+                {detail.aboutHtml ? <RichTextEditor readOnly value={detail.aboutHtml} aria-label="The job" /> : <p className="yx-ps-p">{detail.about}</p>}
               </Card>
             )}
             {detail.requirements && detail.requirements.length > 0 && (

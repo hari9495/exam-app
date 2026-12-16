@@ -57,7 +57,7 @@ export interface ParallelRunView {
 
 /** The wizard's steps; each set-up route opens one. */
 export type SetupStep = 'reg' | 'group' | 'template' | 'opening' | 'golive';
-export type GroupInput = Pick<PayGroup, 'legalEntityId' | 'name' | 'dayBasis' | 'cutOffDay' | 'payDay'> & { releaseDay?: number; version?: number; frequency?: 'monthly' | 'weekly' | 'fortnightly'; anchorDate?: string };
+export type GroupInput = Pick<PayGroup, 'legalEntityId' | 'name' | 'dayBasis' | 'cutOffDay' | 'payDay'> & { payDayHoliday?: 'previous' | 'next' | 'none'; releaseDay?: number; version?: number; frequency?: 'monthly' | 'weekly' | 'fortnightly'; anchorDate?: string };
 /** What the other set-up pages are called by the checklist (the web maps them to routes). */
 export type SetupLink = 'components' | 'templates' | 'payslip_layout' | 'runs';
 
@@ -328,6 +328,12 @@ export function LegalOptionsPart({ options, onSet }: { options: LegalOption[] | 
 
 /* ================================================================== pay groups */
 
+// Answer 3305 (1): a pay date on a weekend or holiday.
+const PAY_HOLIDAY = [
+  { value: 'previous' as const, label: 'Working day before' },
+  { value: 'next' as const, label: 'Working day after' },
+  { value: 'none' as const, label: 'No change' },
+];
 const BASIS = [
   { value: 'calendar' as const, label: 'Calendar days' },
   { value: '30' as const, label: '30 days' },
@@ -454,6 +460,7 @@ export function GroupsPart(p: {
                     dayBasis: edit.dayBasis ?? 'calendar',
                     cutOffDay: Number(edit.cutOffDay),
                     payDay: Number(edit.payDay ?? 0),
+                    payDayHoliday: edit.payDayHoliday ?? 'previous',
                     releaseDay: Number(edit.releaseDay ?? 0),
                     version: edit.version,
                     ...(!edit.id && edit.frequency && edit.frequency !== 'monthly' ? { frequency: edit.frequency as 'weekly' | 'fortnightly', anchorDate: edit.anchorDate ?? undefined } : {}),
@@ -488,6 +495,9 @@ export function GroupsPart(p: {
             </FormField>
             <FormField id="pg-payday" label="Pay day" required>
               <Select value={String(edit.payDay ?? 0)} onChange={(v) => v && setEdit({ ...edit, payDay: Number(v) })} options={PAY_DAYS} />
+            </FormField>
+            <FormField id="pg-pay-holiday" label="When pay day is a weekend or holiday" helper="Uses the company's holiday calendar.">
+              <Segment label="When pay day is a weekend or holiday" value={edit.payDayHoliday ?? 'previous'} onChange={(v) => setEdit({ ...edit, payDayHoliday: v })} options={PAY_HOLIDAY} />
             </FormField>
             {/* Enterprise E5 (O17, answer 2657). */}
             <FormField id="pg-release" label="Payslips shown to employees" helper="By the day before pay day. Published payslips stay hidden until then; publishing early needs a reason." error={groupEarly.errorOf('pg-release')}>

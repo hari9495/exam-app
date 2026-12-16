@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { OrgSecretsCryptoService } from '@exam-platform/shared';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
-import { htmlToText, textToHtml } from '../src/service-desk/rich-text';
+import { htmlToText, textToHtml } from '../src/common/rich-text';
 import { starterFor, starterPriority } from '../src/service-desk/starter';
 import { DEV_MAILBOXES } from './seed-service-desk-channels';
 

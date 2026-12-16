@@ -53,6 +53,12 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: ['checkin.geofence', 'checkin.devices'],
     settings: [
       { section: 'Check-in methods', key: 'attendance.check_in_opens_minutes', synonyms: ['early check-in'] },
+      // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+      { section: 'Check-in methods', key: 'attendance.punch_reminder_minutes', synonyms: ['punch reminder', 'missed punch', 'forgot to check in'] },
+      // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+      { section: 'Check-in methods', key: 'attendance.punch_reminder_manager_minutes', synonyms: ['manager alert'] },
+      // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+      { section: 'Check-in methods', key: 'attendance.auto_clock_out_hours', synonyms: ['auto clock-out', 'forgot to check out'] },
       { section: 'Device binding', key: 'attendance.phone_binding', synonyms: ['device binding', 'buddy punching'] },
       { section: 'Shared kiosk', key: 'kiosk.methods' },
       { section: 'Shared kiosk', key: 'kiosk.training_opens_minutes' },
@@ -72,8 +78,20 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Working-hour limits', key: 'attendance.min_rest_hours', synonyms: ['rest between shifts'] },
       { section: 'Overtime policy', key: 'attendance.overtime.pre_approval', synonyms: ['ot'] },
       { section: 'Overtime policy', key: 'standby.call_out_minimum_hours', synonyms: ['on call', 'standby'] },
+      // Answer 3299 (f).
+      { section: 'Overtime policy', key: 'attendance.night_hours', synonyms: ['night', 'late-night', 'night allowance'] },
+      // Answer 3300 (3): a night shift counts for the shift allowance only after this many hours worked.
+      { section: 'Overtime policy', key: 'attendance.shift_allowance.min_hours', synonyms: ['shift allowance', 'night shift allowance', 'minimum hours'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
+      // Answer 3300 (4): the day's first check-in picks the nearest shift, that day only (a published roster day stays).
+      { section: 'Patterns and roster', key: 'attendance.auto_shift', synonyms: ['automatic shift', 'auto shift', 'shift from check-in'] },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
+      // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+      { section: 'Patterns and roster', key: 'roster.availability_notice_days', synonyms: ['availability', 'unavailable', 'cannot work'] },
+      // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+      { section: 'Patterns and roster', key: 'roster.giveaway', synonyms: ['give away', 'drop shift', 'shift pool'] },
+      // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+      { section: 'Patterns and roster', key: 'roster.giveaway_notice_hours', synonyms: ['drop notice'] },
       // S-7 (answer 1321): from Company rules.
       { section: 'Flexi and split shifts', key: 'attendance.shift_types.flexi', synonyms: ['flexi'] },
       { section: 'Flexi and split shifts', key: 'attendance.shift_types.split', synonyms: ['split shift'] },
@@ -87,9 +105,19 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: [],
     settings: [
       { section: 'Attendance', key: 'attendance.mode', synonyms: ['attendance mode'] },
+      // Answer 3301 (2).
+      { section: 'Attendance', key: 'attendance.assumed_present_people', synonyms: ['assumed present', 'named people', 'no punch'], list: { columns: ['Employee code'], addLabel: 'Add person', helper: 'These people are paid as present without punches, whatever the attendance mode of their group. HR enters their unpaid days.' } },
+      // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
+      { section: 'Attendance', key: 'attendance.absence_alert_days', synonyms: ['absent in a row', 'consecutive absence', 'absconding alert'] },
       { section: 'Attendance', key: 'attendance.missing_punch_effect', synonyms: ['missing punch'] },
       { section: 'Attendance', key: 'attendance.factories_act', synonyms: ['factories act'] },
       { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },
+      // Answer 3300 (6): hours booked on a holiday or a full day of leave (per location).
+      { section: 'Timesheets', key: 'timesheet.off_day_hours', synonyms: ['holiday hours', 'leave day hours', 'timesheet on leave'] },
+      // Answer 3300 (5): the week's minimum and maximum hours, off by default (per location).
+      { section: 'Timesheets', key: 'timesheet.week_hours.check', synonyms: ['minimum hours', 'maximum hours', 'weekly hours'] },
+      { section: 'Timesheets', key: 'timesheet.week_hours.min', synonyms: ['minimum hours'] },
+      { section: 'Timesheets', key: 'timesheet.week_hours.max', synonyms: ['maximum hours'] },
     ],
   },
   '3.4': { links: [], settings: [{ section: 'Location defaults', key: 'roster.min_weekly_offs', synonyms: ['weekly holiday', 'day off'] }] },
@@ -109,6 +137,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'WFH and on-duty', key: 'attendance.wfh_monthly_limit', synonyms: ['work from home'] },
       { section: 'WFH and on-duty', key: 'attendance.wfh_same_day' },
       { section: 'WFH and on-duty', key: 'attendance.day_place_rule', synonyms: ['office or remote', 'hybrid', 'remote'] },
+      // Answer 3299 (e).
+      { section: 'WFH and on-duty', key: 'attendance.day_place_office_hours', synonyms: ['office hours', 'office or remote'] },
       { section: 'WFH and on-duty', key: 'attendance.presence' },
       { section: 'WFH and on-duty', key: 'attendance.on_duty.ahead_days', synonyms: ['od'] },
       { section: 'WFH and on-duty', key: 'attendance.on_duty.back_days' },
@@ -178,11 +208,17 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
       { section: 'Recoveries and protected net', key: 'payroll.protected_net_percent', synonyms: ['recovery', 'deduction cap'] },
       { section: 'Recoveries and protected net', key: 'payroll.notice_shortfall', synonyms: ['notice pay', 'notice recovery'] },
       { section: 'One-time pay and holds', key: 'payroll.one_time_review_above', synonyms: ['bonus approval', 'one-time pay'] },
+      // Answer 3300 (7): some people paid in another currency (pay still worked out in rupees).
+      { section: 'Pay in another currency', key: 'payroll.pay_currency.enabled', synonyms: ['foreign currency', 'USD salary', 'currency', 'expat'] },
+      // Answer 3300 (8): the kinds of pay change HR picks from when changing pay.
+      { section: 'Salary changes', key: 'payroll.revision.reasons', synonyms: ['revision reason', 'hike', 'increment type'], list: { columns: ['Kind of pay change'], addLabel: 'Add kind' } },
       { section: 'Mid-month changes', key: 'payroll.mid_period.join', synonyms: ['joiner', 'proration'] },
       { section: 'Mid-month changes', key: 'payroll.mid_period.exit', synonyms: ['leaver', 'proration'] },
       { section: 'Mid-month changes', key: 'payroll.mid_period.revision', synonyms: ['increment', 'arrears'] },
       { section: 'Mid-month changes', key: 'payroll.mid_period.cutoff_day', synonyms: ['cut-off'] },
       { section: 'Back-dated pay', key: 'payroll.arrears.auto_draft', synonyms: ['arrears', 'back-dated', 'retro pay'] },
+      // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
+      { section: 'Paying wages on time', key: 'payroll.wage_deadline_day', synonyms: ['wage deadline', 'pay by', 'Code on Wages', 'late wages'] },
       { section: 'Changes to these settings', key: 'payroll.settings.second_person', synonyms: ['second approver', 'maker checker', 'four eyes'] },
       { section: 'Changes to these settings', key: 'payroll.settings.lapse_days', synonyms: ['expire', 'pending change'] },
     ],
@@ -211,6 +247,8 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
       { section: 'Statutory bonus', key: 'payroll.bonus.calculation_ceiling' },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_rate' },
       { section: 'Statutory bonus', key: 'payroll.bonus.max_rate' },
+      // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+      { section: 'Statutory bonus', key: 'payroll.bonus.rate_lock', synonyms: ['bonus rate lock', 'bonus year', 'rate change'] },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_working_days' },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_amount' },
       { section: 'Statutory bonus', key: 'payroll.bonus.allocable_percent' },
@@ -259,12 +297,22 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Our words', key: 'terms.legal_entity.many' },
       { section: 'Our words', key: 'terms.employee.one', synonyms: ['rename', 'employee'] },
       { section: 'Our words', key: 'terms.employee.many' },
+      // 3306 (11): Performance's words: Goals (KRA), 360° and Increment (hike).
+      { section: 'Our words', key: 'terms.goal.one', synonyms: ['rename', 'goal', 'KRA', 'KPI', 'objective'] },
+      { section: 'Our words', key: 'terms.goal.many' },
+      { section: 'Our words', key: 'terms.review_360.one', synonyms: ['rename', '360', 'multi-rater'] },
+      { section: 'Our words', key: 'terms.review_360.many' },
+      { section: 'Our words', key: 'terms.increment.one', synonyms: ['rename', 'hike', 'increment', 'raise'] },
+      { section: 'Our words', key: 'terms.increment.many' },
     ],
   },
   '1.5': {
     links: [],
     settings: [
       { section: 'Employee records', key: 'employee.personal.required', synonyms: ['required fields'] },
+      // Answer 3300 (2): new codes' running number width and the location code after the entity's prefix (per legal entity).
+      { section: 'Employee codes', key: 'employee_code.number_width', synonyms: ['employee ID', 'employee number', 'code format'] },
+      { section: 'Employee codes', key: 'employee_code.location_code', synonyms: ['employee ID', 'location code', 'code format'] },
       { section: 'Work permits and visas', key: 'work_auth.reminder_days', synonyms: ['visa', 'work permit'] },
     ],
   },
@@ -275,8 +323,30 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
   '1.8': {
     // The drawn summary also names rule approvals and limits, which have no live part here yet.
     summary: 'Lookup tables, validation rules, automations and Workflow Studio, and whether your company’s AI may draft workflows.',
-    links: ['rules.lookup_tables', 'rules.validation', 'rules.automations', 'wfs.studio'],
-    settings: [{ section: 'Workflow Studio', key: 'workflow.ai_build', synonyms: ['AI assistant', 'AI draft', 'draft with AI'] }],
+    links: ['rules.lookup_tables', 'rules.validation', 'rules.automations', 'wfs.studio', 'wfs.custom_buttons', 'wfs.web_forms'],
+    settings: [
+      { section: 'Workflow Studio', key: 'workflow.ai_build', synonyms: ['AI assistant', 'AI draft', 'draft with AI'] },
+      // Answer 3332: custom buttons on record pages, off by default.
+      { section: 'Workflow Studio', key: 'workflow.custom_buttons', synonyms: ['custom button', 'record button'] },
+      // Answer 3332 (2): public web forms, off by default.
+      { section: 'Workflow Studio', key: 'custom.webforms.enabled', synonyms: ['web form', 'public form', 'embed'] },
+    ],
+  },
+  // Answers 3318, 3325, 3327: how letters are accepted (accept-by date and reminders), each off until HR switches it on.
+  '5.3': {
+    summary: 'Who signs letters is set on Letter templates. Here: how long people have to accept a letter, and the reminders before that.',
+    links: [],
+    related: [{ label: 'Letter templates and who signs', screenId: 'PPL-29' }, { label: 'Issued letters register', screenId: 'PPL-28' }],
+    settings: [
+      { section: 'Employee acceptance', key: 'letters.accept.reminders', synonyms: ['accept by', 'reminder', 'overdue letter'] },
+      { section: 'Employee acceptance', key: 'letters.accept.within_days', synonyms: ['accept by', 'deadline'] },
+      { section: 'Employee acceptance', key: 'letters.accept.remind_every_days', synonyms: ['reminder'] },
+      { section: 'Employee acceptance', key: 'letters.accept.code_channel', synonyms: ['OTP', 'SMS', 'text message', 'one-time code'] },
+      { section: 'Changing a sent letter', key: 'letters.recall.enabled', synonyms: ['recall', 'withdraw a letter', 'cancel a letter'] },
+      { section: 'Changing a sent letter', key: 'letters.extend.enabled', synonyms: ['extend', 'accept by', 'more time'] },
+      { section: 'Changing a sent letter', key: 'letters.paper_copy.enabled', synonyms: ['paper', 'wet signature', 'scanned copy', 'signed copy'] },
+      { section: 'Extra signers', key: 'letters.cosigners.enabled', synonyms: ['co-signer', 'witness', 'second signature', 'manager signs'] },
+    ],
   },
   '5.7': {
     links: [],
@@ -306,6 +376,8 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Learning', key: 'learning.check_after_days', synonyms: ['training check', 'manager check'] },
       { section: 'Learning', key: 'learning.overdue.manager_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
       { section: 'Learning', key: 'learning.overdue.hr_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
+      // Answer 3300 (11): the course categories HR edits (the catalogue filter and the course form).
+      { section: 'Learning', key: 'learning.categories', synonyms: ['course category', 'catalogue', 'training category'], list: { columns: ['Category'], addLabel: 'Add category' } },
       // Answer 2781: SCORM upload limits.
       { section: 'Learning', key: 'learning.scorm.max_zip_mb', synonyms: ['scorm', 'package', 'upload size'] },
       { section: 'Learning', key: 'learning.scorm.max_unzipped_mb', synonyms: ['scorm', 'package', 'zip'] },
@@ -340,15 +412,31 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     settings: [
       { section: 'Receipts, OCR and GST', key: 'expense.gst.capture', synonyms: ['GST', 'input tax credit', 'GSTIN'] },
       { section: 'Receipts, OCR and GST', key: 'expense.fx_tolerance_pct', synonyms: ['forex', 'currency', 'exchange rate'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.fx.markup_pct', synonyms: ['forex mark-up', 'bank charges'] },
       { section: 'Approval and finance check', key: 'expense.cc_owner_above', synonyms: ['cost centre owner'] },
       { section: 'Approval and finance check', key: 'expense.finance_audit', synonyms: ['finance check', 'audit'] },
       { section: 'Approval and finance check', key: 'expense.claim_window_days', synonyms: ['old bills'] },
+      { section: 'Approval and finance check', key: 'expense.claim.on_behalf', synonyms: ['no login', 'claim for someone', 'on behalf', 'reimbursement'] },
+      { section: 'Approval and finance check', key: 'expense.claim.withdraw_after_approval', synonyms: ['withdraw', 'recall'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.claim.pdf', synonyms: ['claim pdf', 'audit file', 'print claim'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.itemize', synonyms: ['itemize', 'split bill', 'itemized bill', 'hotel bill'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.bulk_add', synonyms: ['bulk add', 'grid', 'several lines', 'many bills'] },
+      { section: 'Approval and finance check', key: 'expense.saved_items.reminder', synonyms: ['saved expenses', 'unclaimed', 'reminder'] },
+      { section: 'Advances, travel and cards', key: 'expense.petty_cash', synonyms: ['petty cash', 'cash box', 'imprest', 'float'] },
+      { section: 'Over-limit and payment', key: 'expense.whatsapp', synonyms: ['whatsapp', 'message', 'sms', 'claim status'] },
+      { section: 'Over-limit and payment', key: 'expense.budget.check', synonyms: ['budget', 'budget vs actual', 'overspend'] },
+      { section: 'Over-limit and payment', key: 'expense.budget.warn_pct', synonyms: ['budget warning', 'budget percent'] },
       { section: 'Over-limit and payment', key: 'expense.route.default', synonyms: ['reimbursement', 'pay claims'] },
       { section: 'Over-limit and payment', key: 'expense.route.payout_above', synonyms: ['direct payout'] },
       { section: 'Over-limit and payment', key: 'expense.payroll_cutoff_day', synonyms: ['payroll cut-off'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.enabled', synonyms: ['advances on', 'advances off', 'imprest'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.cap', synonyms: ['advance limit', 'advance cap', 'grade'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.settle_days', synonyms: ['advance settlement', 'imprest'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.date_grace_days', synonyms: ['trip dates', 'outside the trip'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.notice_days_domestic', synonyms: ['notice', 'late trip'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.notice_days_international', synonyms: ['notice', 'late trip'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.per_diem_auto', synonyms: ['per diem', 'daily allowance', 'trip allowance'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.per_diem_or_actuals', synonyms: ['per diem or actuals', 'meals on trips'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.recovery_instalments' },
       { section: 'Advances, travel and cards', key: 'expense.card.match_amount_within', synonyms: ['corporate card', 'card statement'] },
       { section: 'Advances, travel and cards', key: 'expense.card.match_days' },
@@ -362,6 +450,9 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     links: ['perf.templates', 'perf.comp_matrix', 'perf.competencies'],
     settings: [
       { section: 'Goals and reviews', key: 'perf.goal.approval', synonyms: ['goal approval'] },
+      { section: 'Goals and reviews', key: 'perf.goal.weight_rule', synonyms: ['weightage', 'kra weight'] },
+      { section: 'Goals and reviews', key: 'perf.review.attachments', synonyms: ['evidence files', 'attachments'] },
+      { section: 'Goals and reviews', key: 'perf.notify.reviewer_digest', synonyms: ['review digest', 'reviewer reminder'] },
       { section: 'Goals and reviews', key: 'perf.goal.checkin_days', synonyms: ['check-in'] },
       // Batch F item 30 (answer 2575): when a goal shows as not updated to the manager.
       { section: 'Goals and reviews', key: 'perf.goal.stale_days', synonyms: ['not updated', 'stale goals'] },
@@ -371,11 +462,17 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: '360° and calibration', key: 'perf.anonymity.min_responses', synonyms: ['360 anonymity'] },
       { section: '360° and calibration', key: 'perf.report.min_cell', synonyms: ['distribution'] },
       { section: '360° and calibration', key: 'perf.feedback.default_visibility', synonyms: ['feedback'] },
+      { section: '360° and calibration', key: 'perf.feedback.kinds', synonyms: ['feedback type', 'feedback category'], list: { columns: ['Category'], addLabel: 'Add category', helper: 'People choose one when they give feedback. Praise counts towards the manager coach; renaming a category leaves earlier feedback as it was.' } },
+      { section: '360° and calibration', key: 'perf.feedback.anonymous', synonyms: ['anonymous feedback'] },
+      { section: '360° and calibration', key: 'perf.feedback.anonymous_window_days', synonyms: ['anonymous feedback window', 'anonymity'] },
       // Batch T2-C item 72 (answer 2845): the company bell-curve guide, off by default; the drawn Rating / Guide share table.
       { section: '360° and calibration', key: 'perf.calibration.default_guide', synonyms: ['bell curve', 'normalisation'] },
       { section: '360° and calibration', key: 'perf.calibration.guide_shares', synonyms: ['bell curve', 'calibration guide'], list: { columns: ['Rating', 'Guide share'], addLabel: 'Add rating', helper: 'A guide only: it fills a new calibration session, which can change it, and never blocks sign-off. Use the rating names of your scale.' } },
       { section: '360° and calibration', key: 'perf.calibration.guide_tolerance', synonyms: ['bell curve tolerance'] },
+      { section: '360° and calibration', key: 'perf.calibration.tell_employee', synonyms: ['calibration notice', 'calibrated rating'] },
+      { section: '360° and calibration', key: 'perf.nine_box.labels', synonyms: ['9-box', 'nine box', 'talent grid'], list: { columns: ['Box name'], addLabel: 'Add box name', helper: 'Nine names, in this order: high performance with high, medium and low potential; then medium performance; then low. They show on the calibration 9-box.' } },
       { section: 'Compensation review and PIP', key: 'perf.comp.budget_overrun', synonyms: ['comp budget', 'increment budget'] },
+      { section: 'Compensation review and PIP', key: 'perf.comp.entry', synonyms: ['hike amount', 'increment amount'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_band.visible', synonyms: ['pay band'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_equity.flag_pct', synonyms: ['pay equity'] },
       { section: 'Compensation review and PIP', key: 'perf.comp.market_stale_months', synonyms: ['market data'] },
@@ -383,6 +480,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Compensation review and PIP', key: 'perf.pip.extend_days' },
       { section: 'Compensation review and PIP', key: 'perf.pip.after_not_met_days' },
       { section: 'Competencies and 1:1s', key: 'perf.one_on_one.cadence_days', synonyms: ['one on one'] },
+      { section: 'Competencies and 1:1s', key: 'perf.skill.raise_evidence', synonyms: ['skill upgrade', 'skill evidence'] },
       { section: 'Manager assistants', key: 'perf.coach.frequency', synonyms: ['manager coach', 'nudges'] },
       { section: 'Manager assistants', key: 'perf.ai.review_assistant', synonyms: ['help me draft'] },
     ],
@@ -425,6 +523,19 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
     settings: [
       { section: 'Notice and resignation', key: 'exit.notice.probation', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.notice.confirmed', synonyms: ['notice period', 'resignation'] },
+      { section: 'Notice and resignation', key: 'exit.reasons', synonyms: ['exit reason', 'resignation reason', 'attrition'], list: { columns: ['Reason', 'Voluntary or involuntary'], addLabel: 'Add reason', helper: 'People pick one when they resign, in this order. Voluntary or involuntary splits attrition. Removing a reason retires it; earlier exits keep theirs.' } },
+      { section: 'Notice and resignation', key: 'exit.clearance.items', synonyms: ['clearance', 'no dues', 'exit checklist'], list: { columns: ['Item', 'Owner team', 'Due (days after the last working day)'], addLabel: 'Add item', helper: 'Each exit gets these items. Owner team is Manager, IT, Admin, Finance or HR. 0 is due on the last working day, -2 two days before it. Overdue items remind their owner, then weekly.' } },
+      { section: 'Notice and resignation', key: 'exit.death.confirm', synonyms: ['death in service', 'four eyes', 'second HR'] },
+      { section: 'Notice and resignation', key: 'exit.resignation.hr_recorded', synonyms: ['resignation by email', 'resignation letter', 'paper resignation'] },
+      { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
+      { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
+      { section: 'Notice and resignation', key: 'exit.experience_letter_days', synonyms: ['experience letter', 'service certificate', 'letters held'] },
+      // Answer 3300 (1) / 3247: pause an employee with a company reason; what pay, leave credits and sign-in do.
+      { section: 'Pause', key: 'people.pause.enabled', synonyms: ['pause', 'suspension', 'sabbatical', 'employee status'] },
+      { section: 'Pause', key: 'people.pause.reasons', synonyms: ['pause reason', 'suspension', 'career break'] },
+      { section: 'Pause', key: 'people.pause.pay', synonyms: ['paid pause', 'unpaid pause'] },
+      { section: 'Pause', key: 'people.pause.accrues', synonyms: ['leave credits', 'accrual'] },
+      { section: 'Pause', key: 'people.pause.access', synonyms: ['sign-in', 'login', 'access'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
       { section: 'Company lifecycle policies', key: 'retirement.alert_months' },
       { section: 'Company lifecycle policies', key: 'vrs.benefit_days', synonyms: ['voluntary retirement'] },
@@ -469,11 +580,23 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Team pay access', key: 'pay_access.scope' },
       // Report builder part 1 (answer 3074): metrics hide groups smaller than this (5, a company may raise it).
       { section: 'Transparency and analytics', key: 'analytics.min_group', synonyms: ['minimum group', 'suppression', 'anonymity', 'small groups'] },
+      // Answers 3315 (1), (3) and 3317 (1): early turnover months, the age and service bands, the regrettable split.
+      { section: 'Transparency and analytics', key: 'analytics.early_turnover_months', synonyms: ['early turnover', 'new joiners leaving', 'early leavers'] },
+      { section: 'Transparency and analytics', key: 'analytics.age_bands', synonyms: ['age band', 'age groups'] },
+      { section: 'Transparency and analytics', key: 'analytics.service_bands', synonyms: ['length of service', 'tenure', 'service band'] },
+      { section: 'Transparency and analytics', key: 'exit.regrettable', synonyms: ['regrettable exit', 'regretted attrition', 'regrettable'] },
+      // Answer 3317 (2): when an open job counts as idle on the hiring dashboard.
+      // Answers 3316 (1), 3317 (4): metric alerts, off by default.
+      { section: 'Transparency and analytics', key: 'analytics.alerts', synonyms: ['metric alert', 'threshold alert', 'notify when', 'kpi alert'] },
+      { section: 'Transparency and analytics', key: 'hiring.idle_job_days', synonyms: ['idle job', 'stale opening', 'no candidate activity', 'days to fill'] },
       { section: 'Privacy', key: 'privacy.who_accessed', synonyms: ['who looked'] },
       { section: 'Privacy', key: 'privacy.retention.internal_years', synonyms: ['retention'] },
       { section: 'Privacy', key: 'privacy.retention.personal_years' },
       { section: 'Privacy', key: 'privacy.retention.special_years' },
       { section: 'Privacy', key: 'privacy.erasure.enabled', synonyms: ['erasure', 'delete special data'] },
+      // Answer 3300 (10): each person's private locker (HR sees the count only) and its space.
+      { section: 'Private locker', key: 'documents.locker.enabled', synonyms: ['locker', 'personal files', 'private documents'] },
+      { section: 'Private locker', key: 'documents.locker.max_mb', synonyms: ['locker size', 'storage'] },
       // DSAR part 1 (answers 3164-3173): off until the System Admin switches it on; the clock starts at identity.
       { section: 'Data requests', key: 'privacy.dsar.enabled', synonyms: ['DSAR', 'data subject request', 'right to access'] },
       { section: 'Data requests', key: 'privacy.dsar.due_days', synonyms: ['DSAR due', 'response time'] },
@@ -615,8 +738,12 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       : {};
     // Answer 2123: a comma list shown as a table (one row a value); saved back by timeSettingsListChanges.
     if (d.text && p.list) {
-      // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'.
-      const cell = (v: string) => (p.list!.columns.length === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), `${v.slice(v.lastIndexOf(':') + 1).trim()} %`] : [v]);
+      // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'; a word pair
+      // list (answer 3308 (2)) shows the word as it is.
+      const second = (w: string) => (TEXT_PAIR_LISTS.has(p.key) ? w : `${w} %`);
+      const n = p.list.columns.length;
+      // Answer 3308 (4): three columns, 'name:word:number' (the name may not hold a colon; the last parts are the others).
+      const cell = (v: string) => (n >= 3 ? ((b) => [b.slice(0, b.length - (n - 1)).join(' ').trim(), ...b.slice(-(n - 1)).map((x) => x.trim())])(v.split(':')) : n === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), second(v.slice(v.lastIndexOf(':') + 1).trim())] : [v]);
       const rows = value ? value.split(',').map((v) => v.trim()).filter(Boolean).map(cell) : [];
       return { ...base, ...(p.list.helper ? { helper: p.list.helper } : {}), kind: 'list', columns: p.list.columns, rows, addLabel: p.list.addLabel };
     }
@@ -643,6 +770,9 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
   return { ...design, ...((spec as { summary?: string }).summary ? { summary: (spec as { summary?: string }).summary } : {}), note: undefined, related: (spec as { related?: { label: string; screenId: string }[] }).related, scopes: places.length ? ['Company', ...places] : undefined, sections: kept };
 }
 
+/** Two-column lists whose second column is a word, not a share (answer 3308 (2)). */
+export const TEXT_PAIR_LISTS: ReadonlySet<string> = new Set(['exit.reasons', 'exit.clearance.items']);
+
 /** The page's changes as company-wide settings, for PUT /org/settings (one each). */
 export function timeSettingsChanges(values: Record<string, SettingValue>, data: TimeSettingsData): { key: string; value: string }[] {
   return Object.entries(values).flatMap(([key, v]) => {
@@ -661,6 +791,9 @@ export function timeSettingsListChanges(rows: Record<string, string[][]>, data: 
   return Object.entries(rows).flatMap(([key, list]) => {
     if (!data.registry[key]?.text) return [];
     const name = (r: string[]) => (r[0] ?? '').replace(/[,:]/g, ' ').replace(/\s+/g, ' ').trim();
+    // Answer 3308 (2) and (4): 'name:word' or 'name:word:number' (the API checks the rest).
+    const rest = (r: string[]) => r.slice(1).map((x) => (x ?? '').replace(/[,:]/g, ' ').trim());
+    if (TEXT_PAIR_LISTS.has(key)) return [{ key, value: list.filter((r) => name(r)).map((r) => [name(r), ...rest(r)].join(':')).join(',') }];
     // Two columns (answer 2845): 'name:number' pairs; the API refuses shares that do not add up to 100.
     if (list.some((r) => r.length >= 2)) return [{ key, value: list.filter((r) => name(r)).map((r) => `${name(r)}:${parseFloat((r[1] ?? '').replace(/[^0-9.]/g, '')) || 0}`).join(',') }];
     const names = [...new Set(list.map(name).filter(Boolean))];

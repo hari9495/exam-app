@@ -9,6 +9,16 @@ export const CHANGE_TYPES = ['join', 'promotion', 'transfer', 'redesignation', '
 export const SYSTEM_CHANGE_TYPES: readonly ChangeType[] = ['notice', 'notice_withdrawal', 'exit'];
 export type ChangeType = (typeof CHANGE_TYPES)[number];
 
+/**
+ * Answer 3300 (2): the start of a new employee code: the entity's prefix (default E) and, when the company adds it, the
+ * work location's code (letters and digits, up to 8) between dashes: E-BLR-, KF-BLR-. Only A-Z, 0-9, - and / come out.
+ */
+export function codeStem(prefix: string | null, locationCode: string | null): string {
+  const p = prefix ?? 'E';
+  const loc = (locationCode ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  return loc ? `${p}${/[-/]$/.test(p) ? '' : '-'}${loc}-` : p;
+}
+
 export const EMPLOYMENT_STATUSES = ['probation', 'confirmed', 'notice'] as const;
 export type EmploymentStatus = (typeof EMPLOYMENT_STATUSES)[number];
 

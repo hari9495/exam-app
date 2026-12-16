@@ -11,8 +11,8 @@ import { TimesheetLineDto } from './dto';
 import { ScheduleBook, lockedDates } from './schedule';
 import { TimeSetupService } from './setup.service';
 import { LineApprovalsService } from './line-approvals.service';
-import { DAY_NAMES, dayCommentProblems, lineApproved, sevenComments } from './line-rules';
-import { asDate, dateOf, factsOn, holidaysFor, hrApprovers, leaveDays, myEmployeeId, settingOn } from './time-core';
+import { DAY_NAMES, dayCommentProblems, lineApproved, sevenComments, weekHoursProblem } from './line-rules';
+import { asDate, dateOf, factsOn, holidaysFor, hrApprovers, leaveDays, myEmployeeId, settingOn, type Facts } from './time-core';
 import { addDays } from './time-maths';
 import { settingFor } from '../people/probation';
 import { mondayOf } from './time-rules';
@@ -95,6 +95,10 @@ export class TimesheetService implements OnModuleInit {
         }),
         recent: recent.map((s) => ({ id: s.id, week: dateOf(s.weekStart), status: s.status, totalMinutes: s.totalMinutes })),
         noteRule: await TimesheetService.noteRule(tx, c),
+        // Answer 3300 (6): what happens to hours on a holiday or a full day of leave (the API checks again on submit).
+        offDayHours: await settingOn(tx, c, 'timesheet.off_day_hours', f, week),
+        // Answer 3300 (5): the week's limits as they apply to me this week (the minimum lowered for holidays and leave).
+        weekHours: await TimesheetService.weekLimits(tx, c, f, week, hol, leave),
         activity: sheet ? await this.activity(tx, org, sheet.id, lines) : [],
         // Tier 3 item 94: the files on this week.
         files: sheet ? ((await TimesheetFilesService.listIn(tx, org, [sheet.id])).get(sheet.id) ?? []) : [],
@@ -390,6 +394,16 @@ export class TimesheetService implements OnModuleInit {
     return prep.out.length;
   }
 
+  /** Answer 3300 (5): the week's hour limits for the person; the minimum loses a fifth for each weekday on holiday or a full day of leave. */
+  private static async weekLimits(tx: Tx, c: CompanyContext, f: Facts, week: string, hol: Map<string, unknown>, away: Map<string, string>) {
+    const check = (await settingOn(tx, c, 'timesheet.week_hours.check', f, week)) as 'off' | 'warn' | 'block';
+    if (check === 'off') return { check, min: null, max: null };
+    const num = (v: string) => (v === 'none' ? null : Number(v));
+    const offWeekdays = Array.from({ length: 5 }, (_, k) => addDays(week, k)).filter((on) => hol.has(on) || away.get(on) === 'full').length;
+    const min = num(await settingOn(tx, c, 'timesheet.week_hours.min', f, week));
+    return { check, min: min === null ? null : Math.round(((min * (5 - offWeekdays)) / 5) * 100) / 100, max: num(await settingOn(tx, c, 'timesheet.week_hours.max', f, week)) };
+  }
+
   /** Saves the week as a draft (a rejected week becomes a draft again). Hours on locked days never change. */
   async save(ctx: TenantContext, user: ScopeUser, weekIn: string, lines: TimesheetLineDto[]) {
     if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
@@ -461,7 +475,39 @@ export class TimesheetService implements OnModuleInit {
   }
 
   /** Submits the week (YX-AT-09): to the project managers of its lines (D4), else the manager; through P03. */
-  async submit(ctx: TenantContext, user: ScopeUser, weekIn: string) {
+  /**
+   * Answer 3301 (3): hourly, for one company with timesheet.auto_submit on: from the reminder time on the due day, each
+   * week of this week still in draft with hours is sent for approval as if the person pressed Submit (the same rules:
+   * a week whose comments are short stays a draft). Returns how many went.
+   */
+  async autoSubmit(org: string, now = new Date()) {
+    const ctx = { organizationId: org, isSuperAdmin: false };
+    const due = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      if ((await settingFor(tx, c, 'timesheet.auto_submit', { legalEntityId: '' })) !== 'on') return [];
+      const cutoff = await settingFor(tx, c, 'timesheet.reminder.cutoff_day', { legalEntityId: '' });
+      const at = await settingFor(tx, c, 'timesheet.reminder.time', { legalEntityId: '' });
+      const today = todayIst(now);
+      const hhmm = new Date(now.getTime() + 330 * 60_000).toISOString().slice(11, 16);
+      const names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+      if (names[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7] !== cutoff || hhmm < at) return [];
+      const sheets = await tx.timesheet.findMany({ where: { organizationId: org, weekStart: asDate(mondayOf(today)), status: 'draft', totalMinutes: { gt: 0 } }, select: { employeeId: true } });
+      const out: { userId: string; week: string }[] = [];
+      for (const s of sheets) {
+        const f = await factsOn(tx, org, s.employeeId, today);
+        if (f?.userId) out.push({ userId: f.userId, week: mondayOf(today) });
+      }
+      return out;
+    });
+    let n = 0;
+    for (const d of due) {
+      // As the person (their own week, their own approver chain); a refusal (short comments, left) keeps the draft.
+      const sent = await this.submit({ ...ctx, userId: d.userId }, {} as ScopeUser, d.week, true).catch(() => null);
+      if (sent) n++;
+    }
+    return n;
+  }
+
+  async submit(ctx: TenantContext, user: ScopeUser, weekIn: string, auto = false) {
     if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
     const week = mondayOf(weekIn);
     const notices: Notice[] = [];
@@ -481,6 +527,26 @@ export class TimesheetService implements OnModuleInit {
       // T2-D 58 (2869): a project may require daily comments, or not, whatever the company rule.
       const short = lines.flatMap((l) => dayCommentProblems({ ...rule, required: projects.find((p) => p.id === l.projectId)?.notesRequired ?? rule.required }, l.minutes, l.dayComments).map((x) => `${projects.find((p) => p.id === l.projectId)?.code ?? 'A row'}${l.activity ? ` · ${l.activity}` : ''}, ${DAY_NAMES[x.day]} ${fmt(addDays(week, x.day))}: write at least ${rule.minWords} words (${x.words} so far)`));
       if (short.length) throw new BadRequestException({ statusCode: 400, code: 'NOTE_TOO_SHORT', message: short.join('; ') + '.' });
+      // Answer 3300 (6): hours on a holiday or a full day of leave: refused, told to the approver, or allowed.
+      const offRule = await settingOn(tx, c, 'timesheet.off_day_hours', f, week);
+      const warnings: string[] = [];
+      const hol = (await holidaysFor(tx, org, f.locationId, week, addDays(week, 6), me)).map;
+      const away = await leaveDays(tx, org, me, week, addDays(week, 6));
+      if (offRule !== 'allow') {
+        const off = Array.from({ length: 7 }, (_, k) => {
+          const on = addDays(week, k);
+          const why = hol.get(on)?.name ?? (away.get(on) === 'full' ? 'on leave' : null);
+          const mins = lines.reduce((s, l) => s + (l.minutes[k] ?? 0), 0);
+          return why && mins > 0 ? `${DAY_NAMES[k]} ${fmt(on)} (${why}, ${hours(mins)})` : null;
+        }).filter((x): x is string => !!x);
+        if (off.length && offRule === 'block') throw new BadRequestException({ statusCode: 400, code: 'OFF_DAY_HOURS', message: `Your company does not take hours on a holiday or a day of leave: ${off.join('; ')}. Move them to a working day or cancel the leave.` });
+        if (off.length) warnings.push(`Hours on a holiday or a day of leave: ${off.join('; ')}`);
+      }
+      // Answer 3300 (5): the week's minimum and maximum hours (off by default).
+      const lim = await TimesheetService.weekLimits(tx, c, f, week, hol, away);
+      const outside = weekHoursProblem(sheet.totalMinutes, lim);
+      if (outside && lim.check === 'block') throw new BadRequestException({ statusCode: 400, code: 'WEEK_HOURS', message: `${outside}. Your company does not take a week like this: change the hours before sending.` });
+      if (outside) warnings.push(outside);
       // The person never approves their own hours, even as a project's manager.
       const pms = [...new Set(projects.map((p) => p.managerUserId).filter((x): x is string => Boolean(x) && x !== c.userId))];
       const byProject = projects.map((p) => `${p.code}: ${hours(lines.filter((l) => l.projectId === p.id).reduce((s, l) => s + l.minutes.reduce((a, b) => a + b, 0), 0))}`).join(', ');
@@ -488,8 +554,8 @@ export class TimesheetService implements OnModuleInit {
       // Projects P-2 (1406): with Projects on, each line goes to its own approver on PRJ-02, never the whole week.
       if (await LineApprovalsService.on(tx, c)) {
         const approvers = await this.lineApprovals.startLines(tx, c, sheet, f);
-        await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, byLines: true });
-        return { id: sheet.id, status: 'pending', approvers, name: f.name };
+        await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, byLines: true, ...(auto ? { auto: true } : {}), ...(warnings.length ? { warnings } : {}) });
+        return { id: sheet.id, status: 'pending', approvers, name: f.name, warnings };
       }
       const sub = await this.engine.submit(tx, c, {
         type: TIMESHEET,
@@ -500,6 +566,8 @@ export class TimesheetService implements OnModuleInit {
           { label: 'Week', value: `${fmt(week)} to ${fmt(addDays(week, 6))}` },
           { label: 'Hours', value: hours(sheet.totalMinutes) },
           { label: 'By project', value: byProject.slice(0, 300) },
+          // Answer 3300 (6): what the approver should look at.
+          ...warnings.map((w) => ({ label: 'Check', value: w.slice(0, 300) })),
           // Tier 3 item 94: how many files the week has, so the approver knows to open them.
           ...(await tx.timesheetFile.count({ where: { organizationId: org, timesheetId: sheet.id } }).then((n) => (n ? [{ label: 'Files', value: `${n} attached` }] : []))),
         ],
@@ -513,15 +581,15 @@ export class TimesheetService implements OnModuleInit {
       });
       notices.push(...sub.notices);
       await tx.timesheet.update({ where: { id: sheet.id }, data: { wfRequestId: sub.id } });
-      await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes });
-      return { id: sheet.id, status: (await tx.timesheet.findFirstOrThrow({ where: { id: sheet.id } })).status, approvers: [] as string[], name: f.name };
+      await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, ...(auto ? { auto: true } : {}), ...(warnings.length ? { warnings } : {}) });
+      return { id: sheet.id, status: (await tx.timesheet.findFirstOrThrow({ where: { id: sheet.id } })).status, approvers: [] as string[], name: f.name, warnings };
     });
     await this.engine.send(ctx, notices);
     if (res.approvers.length)
       await this.notifications
         .notifySystem(ctx, res.approvers, 'time.timesheet.lines', { entityType: 'timesheet', entityId: res.id, contextText: `${res.name}: timesheet for the week of ${fmt(week)} is waiting for you`, linkPath: '/yx/projects/approvals' }, { subject: `Timesheet to approve: ${res.name}, week of ${fmt(week)}`, html: `<p>${escapeHtml(res.name)} submitted the week of ${escapeHtml(fmt(week))}. Approve, reduce or reject your project's lines in Projects › Timesheet approvals.</p>` })
         .catch(() => undefined);
-    return { id: res.id, status: res.status };
+    return { id: res.id, status: res.status, warnings: res.warnings };
   }
 
   async withdraw(ctx: TenantContext, user: ScopeUser, id: string) {

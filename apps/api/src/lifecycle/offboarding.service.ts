@@ -1,16 +1,18 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { formatOnly } from '../common/rich-text-scope';
 import { Prisma } from '@prisma/client';
 import { OrgSecretsCryptoService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, covers, implicitPeriods, tenantWide } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
-import { checkAnswers } from '../rules-engine/forms';
+import { checkAnswers, parseForm, type FormDef } from '../rules-engine/forms';
+import { RuleError } from '../rules-engine/conditions';
 import { displayName } from '../employee-history/employee-history.service';
 import { ownOf, reachesPerson } from '../documents/person-access';
-import { EXIT_INTERVIEW_FORM } from './exit-rules';
+import { EXIT_INTERVIEW_FORM, EXIT_INTERVIEW_FORM_VERSION, EXIT_INTERVIEW_INTRO, EXIT_INTERVIEW_THANKS, addDaysIso } from './exit-rules';
 import { ExitsService } from './exits.service';
-import { freezeSettlementIn } from './settlement';
+import { fnfStateOf, freezeSettlementIn } from './settlement';
 import { settingFor } from '../people/probation';
 import { DeskAccessService, RequestUser, companyOf, visibleTickets } from '../service-desk/desk-access';
 import { STARTER_CATEGORIES, addMonthsIso, netBookValue, nextTag, recoveryAmount, tagHead } from './asset-categories';
@@ -89,6 +91,7 @@ const companySetting = (tx: Tx, c: CompanyContext, key: 'asset.ack_method' | 'as
 
 @Injectable()
 export class OffboardingService {
+  private readonly logger = new Logger(OffboardingService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
@@ -235,6 +238,71 @@ export class OffboardingService {
     });
   }
 
+  /**
+   * Answer 3308 (4): HR (lifecycle.exit.manage over the leaver) reopens a signed-off item with the reason, audited. The
+   * sign-off and its recovery go; a cleared case is open again. Not once the F&F is final (payroll owns it then).
+   */
+  async reopen(ctx: TenantContext, user: ScopeUser, itemId: string, dto: { reason: string; version: number }) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const i = await tx.clearanceItem.findFirst({ where: { organizationId: org, id: itemId } });
+      if (!i) throw new NotFoundException('No such clearance item.');
+      const k = await tx.exitCase.findFirstOrThrow({ where: { organizationId: org, id: i.exitCaseId } });
+      const own = await ownOf(tx, c, v);
+      if (own.employeeId === k.employeeId || v.actingForOther || !(await reachesPerson(tx, c, v, 'lifecycle.exit.manage', k.personId, own))) throw new NotFoundException('No such clearance item.');
+      if (i.status === 'open') throw new ConflictException('This item is still open.');
+      if (!['accepted', 'cleared', 'exited'].includes(k.status)) throw new ConflictException('This exit is closed.');
+      const e = await tx.employment.findFirstOrThrow({ where: { organizationId: org, id: k.employmentId }, select: { legalEntityId: true } });
+      if ((await fnfStateOf(tx, org, k.id, e.legalEntityId))?.finalised) throw new ConflictException('The F&F is final, so this item can no longer be reopened.');
+      const n = await tx.clearanceItem.updateMany({
+        where: { organizationId: org, id: itemId, version: dto.version, status: { not: 'open' } },
+        data: { status: 'open', note: null, recoveryAmount: null, recoveryReason: null, signedOffBy: null, signedOffAt: null, reopenedAt: new Date(), reopenedBy: c.userId ?? null, reopenReason: dto.reason.trim().slice(0, 300), remindedOn: null, version: { increment: 1 } },
+      });
+      if (!n.count) throw new ConflictException('This item changed meanwhile. Reload it.');
+      await audit(tx, c, 'exit.clearance.reopened', 'exit_case', k.id, { itemId, department: i.department, was: i.status, reason: dto.reason.trim().slice(0, 300), recovery: i.recoveryAmount?.toFixed(2) ?? null });
+      if (k.status === 'cleared') await tx.exitCase.update({ where: { id: k.id }, data: { status: 'accepted', version: { increment: 1 } } });
+      if (i.recoveryAmount) await freezeSettlementIn(tx, c, k.id, 'recovery');
+      return { ok: true };
+    });
+  }
+
+  /**
+   * Answer 3308 (4), daily: an open item past its due day (the last working day plus its days) reminds its owner, then
+   * again every 7 days until it is signed off. Returns how many reminders went.
+   */
+  async overdueSweep(now = new Date()): Promise<number> {
+    const today = todayIst(now);
+    const rows = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.$queryRaw<{ id: string; org: string; case_id: string; title: string; owner_user_id: string | null; owner_group_id: string | null }[]>`
+        SELECT i.id, i.organization_id::text AS org, i.exit_case_id::text AS case_id, i.title, i.owner_user_id::text, i.owner_group_id::text
+        FROM clearance_items i JOIN exit_cases k ON k.organization_id = i.organization_id AND k.id = i.exit_case_id
+        WHERE i.status = 'open' AND i.due_days IS NOT NULL AND k.status IN ('accepted', 'exited')
+          AND COALESCE(k.approved_lwd, k.standard_lwd) + i.due_days < ${today}::date
+          AND (i.reminded_on IS NULL OR i.reminded_on <= ${today}::date - 7)`,
+    );
+    let n = 0;
+    for (const r of rows) {
+      try {
+        const c: CompanyContext = { organizationId: r.org, isSuperAdmin: false, userId: null };
+        const sent = await this.tenantPrisma.forTenant(c, async (tx) => {
+          const claimed = await tx.clearanceItem.updateMany({ where: { organizationId: r.org, id: r.id, status: 'open', OR: [{ remindedOn: null }, { remindedOn: { lte: asDate(addDaysIso(today, -7)) } }] }, data: { remindedOn: asDate(today) } });
+          if (!claimed.count) return null;
+          const k = await tx.exitCase.findFirstOrThrow({ where: { organizationId: r.org, id: r.case_id }, select: { employeeId: true } });
+          const who = displayName(await tx.employee.findFirstOrThrow({ where: { organizationId: r.org, id: k.employeeId } }));
+          const to = r.owner_user_id ? [r.owner_user_id] : r.owner_group_id ? (await tx.userGroupMember.findMany({ where: { organizationId: r.org, groupId: r.owner_group_id }, select: { userId: true } })).map((m) => m.userId) : [];
+          return { to, who };
+        });
+        if (!sent?.to.length) continue;
+        await this.notifications.notifySystem(c, sent.to, 'exit.case.update', { entityType: 'exit_case', entityId: r.case_id, contextText: `Clearance overdue for ${sent.who}: ${r.title}`, linkPath: '/yx/people/clearance' }, { subject: `Clearance overdue for ${sent.who}`, html: '<p>A clearance item you look after is past its due day. Sign it off, or mark it blocked with the reason, in YukthiX under People › Clearance.</p>' });
+        n++;
+      } catch (e) {
+        this.logger.warn(`clearance overdue ${r.id}: ${(e as Error).message}`);
+      }
+    }
+    return n;
+  }
+
   /** Every item cleared or waived: the case is "cleared" (the no-dues certificate can then be issued, 6d). */
   async maybeClearedIn(tx: Tx, c: CompanyContext, exitCaseId: string) {
     const open = await tx.clearanceItem.count({ where: { organizationId: c.organizationId, exitCaseId, status: 'open' } });
@@ -286,12 +354,64 @@ export class OffboardingService {
     });
   }
 
+  /** Answer 3308 (3): one version of the company's exit interview form (1, or none published: the starter). */
+  async formIn(tx: Tx, org: string, version?: number): Promise<{ version: number; form: FormDef; intro: string; thanks: string }> {
+    const row = version === EXIT_INTERVIEW_FORM_VERSION ? null : await tx.exitInterviewForm.findFirst({ where: { organizationId: org, ...(version ? { version } : {}) }, orderBy: { version: 'desc' } });
+    return row ? { version: row.version, form: row.form as unknown as FormDef, intro: row.intro, thanks: row.thanks } : { version: EXIT_INTERVIEW_FORM_VERSION, form: EXIT_INTERVIEW_FORM, intro: EXIT_INTERVIEW_INTRO, thanks: EXIT_INTERVIEW_THANKS };
+  }
+
+  /** Answer 3308 (3), HR (lifecycle.exit.manage, company-wide): the current form and every published version. */
+  async interviewForms(ctx: TenantContext, user: ScopeUser) {
+    const v = await this.viewer(user);
+    if (v.actingForOther || !tenantWide(v, 'lifecycle.exit.manage')) throw new ForbiddenException('Company-wide HR edits the exit interview form.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const rows = await tx.exitInterviewForm.findMany({ where: { organizationId: c.organizationId }, orderBy: { version: 'desc' } });
+      const names = await this.exits.userNames(tx, c.organizationId, rows.map((r) => r.createdBy));
+      const count = (f: FormDef) => f.sections.reduce((n, s) => n + s.fields.length, 0);
+      return {
+        current: await this.formIn(tx, c.organizationId),
+        versions: [
+          ...rows.map((r) => ({ version: r.version, publishedAt: r.createdAt.toISOString(), by: (r.createdBy && names.get(r.createdBy)) || null, questions: count(r.form as unknown as FormDef) })),
+          { version: EXIT_INTERVIEW_FORM_VERSION, publishedAt: null, by: null, questions: count(EXIT_INTERVIEW_FORM) },
+        ],
+      };
+    });
+  }
+
+  /** Answer 3308 (3): publish the next version. Interviews already sent keep theirs; new ones get this one. */
+  async publishInterviewForm(ctx: TenantContext, user: ScopeUser, dto: { form: unknown; intro: string; thanks: string; basedOn: number }) {
+    const v = await this.viewer(user);
+    if (v.actingForOther || !tenantWide(v, 'lifecycle.exit.manage')) throw new ForbiddenException('Company-wide HR edits the exit interview form.');
+    let form: FormDef;
+    try {
+      form = parseForm(dto.form);
+    } catch (e) {
+      if (e instanceof RuleError) throw new BadRequestException(e.message);
+      throw e;
+    }
+    if (!form.sections.some((s) => s.fields.length)) throw new BadRequestException('Add at least one question.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const now = (await this.formIn(tx, org)).version;
+      if (dto.basedOn !== now) throw new ConflictException(`Version ${now} was published meanwhile. Reload the form.`);
+      try {
+        await tx.exitInterviewForm.create({ data: { organizationId: org, version: now + 1, form: form as unknown as Prisma.InputJsonValue, intro: dto.intro.trim(), thanks: dto.thanks.trim(), createdBy: c.userId ?? null } });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Another version was published meanwhile. Reload the form.');
+        throw e;
+      }
+      await audit(tx, c, 'exit.interview.form.published', 'exit_interview_form', String(now + 1), { questions: form.sections.reduce((n, s) => n + s.fields.length, 0) });
+      return { version: now + 1 };
+    });
+  }
+
   async myInterview(ctx: TenantContext, user: ScopeUser) {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const k = await this.myCase(tx, c, v);
       const iv = k ? await tx.exitInterview.findFirst({ where: { organizationId: c.organizationId, exitCaseId: k.id } }) : null;
-      return { form: EXIT_INTERVIEW_FORM, status: iv?.status ?? null, lastDay: k ? iso(k.approvedLwd ?? k.standardLwd) : null };
+      const f = await this.formIn(tx, c.organizationId, iv?.formVersion);
+      return { form: f.form, intro: f.intro, thanks: f.thanks, formVersion: f.version, status: iv?.status ?? null, lastDay: k ? iso(k.approvedLwd ?? k.standardLwd) : null };
     });
   }
 
@@ -304,7 +424,7 @@ export class OffboardingService {
       const iv = k ? await tx.exitInterview.findFirst({ where: { organizationId: org, exitCaseId: k.id } }) : null;
       if (!k || !iv) throw new NotFoundException('You have no exit interview.');
       if (iv.status !== 'sent') throw new ConflictException('Your exit interview is already in. Thank you.');
-      const { values, errors } = checkAnswers(EXIT_INTERVIEW_FORM, answers);
+      const { values, errors } = checkAnswers((await this.formIn(tx, org, iv.formVersion)).form, answers);
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need another look.', fieldErrors: errors });
       const n = await tx.exitInterview.updateMany({ where: { organizationId: org, id: iv.id, status: 'sent' }, data: { status: 'submitted', submittedAt: new Date() } });
       if (!n.count) throw new ConflictException('Your exit interview is already in. Thank you.');
@@ -337,13 +457,13 @@ export class OffboardingService {
       if (!iv) throw new NotFoundException('No such exit interview.');
       await this.confidential(tx);
       if (notes !== undefined) {
-        const n = await tx.exitInterviewAnswers.updateMany({ where: { organizationId: org, exitInterviewId: iv.id }, data: { hrNotes: notes?.trim() || null } });
+        const n = await tx.exitInterviewAnswers.updateMany({ where: { organizationId: org, exitInterviewId: iv.id }, data: { hrNotes: notes == null ? null : (formatOnly(notes, { label: 'the notes', max: 2000 })?.html ?? null) } });
         if (!n.count) throw new ConflictException('There are no answers to add notes to yet.');
         await audit(tx, c, 'exit.interview.notes', 'exit_case', exitCaseId, {});
       }
       const a = await tx.exitInterviewAnswers.findUnique({ where: { exitInterviewId: iv.id } });
       await audit(tx, c, 'exit.interview.viewed', 'exit_case', exitCaseId, {});
-      return { form: EXIT_INTERVIEW_FORM, status: iv.status, submittedAt: iv.submittedAt?.toISOString() ?? null, answers: a ? (JSON.parse(this.crypto.decrypt(a.answersEnc)) as Record<string, unknown>) : null, hrNotes: a?.hrNotes ?? null };
+      return { form: (await this.formIn(tx, org, iv.formVersion)).form, formVersion: iv.formVersion, status: iv.status, submittedAt: iv.submittedAt?.toISOString() ?? null, answers: a ? (JSON.parse(this.crypto.decrypt(a.answersEnc)) as Record<string, unknown>) : null, hrNotes: a?.hrNotes ?? null };
     });
   }
 

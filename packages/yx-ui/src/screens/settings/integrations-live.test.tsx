@@ -50,6 +50,17 @@ describe('group 7 live (S-10)', () => {
       { key: 'copilot.keep_days', value: '7' },
     ]);
   });
+  it('3300 (12): who may use it lists everyone, managers and the company roles by name; a save joins the choice; access managers only', () => {
+    const p = aiPage(pageOf('7.6'), S, { values: { 'copilot.allowed_roles': 'managers,r1' }, provider: 'x', canGuard: true, roles: [{ id: 'r1', name: 'HR Admin' }] });
+    expect(field(p, 'copilot.allowed_roles')).toMatchObject({ kind: 'multiselect', value: ['managers', 'r1'], options: ['everyone', 'managers', 'r1'], optionLabels: { r1: 'HR Admin', everyone: 'Everyone' } });
+    expect(field(p, 'copilot.instructions')).toMatchObject({ kind: 'textarea', value: '' });
+    // Negative: someone who does not manage access sees both locked.
+    const locked = aiPage(pageOf('7.6'), S, { values: {}, provider: 'x', canGuard: false });
+    expect(field(locked, 'copilot.allowed_roles').locked).toBeTruthy();
+    expect(field(locked, 'copilot.instructions').locked).toBeTruthy();
+    expect(field(locked, 'copilot.allowed_roles').value).toEqual(['everyone']);
+    expect(copilotChanges({ 'copilot.allowed_roles': ['managers', 'r1'] })).toEqual([{ key: 'copilot.allowed_roles', value: 'managers,r1' }]);
+  });
 
   it('1903: with its own AI key, the company can stop using it; negative: with none there is nothing to stop', () => {
     expect(field(aiPage(pageOf('7.6'), { ...S, aiKeyConfigured: true }), 'ai.stop')).toMatchObject({ linkLabel: 'Stop using our key' });

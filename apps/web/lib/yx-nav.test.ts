@@ -134,9 +134,9 @@ describe('buildNav: scorecard templates (answer 345)', () => {
 
 describe('buildNav: G4 report library and company documents', () => {
   it('Report builder (ANL-05) for the build key with a metric key, never in a support session; shared reports open from the library', () => {
-    expect(labels(nav(['people.analytics.view', 'analytics.reports.build']), 'analytics')).toEqual(['Metric explorer', 'Report builder', 'Metric catalogue', 'Report library']);
-    expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
-    expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library']);
+    expect(labels(nav(['people.analytics.view', 'analytics.reports.build']), 'analytics')).toEqual(['Dashboards', 'Metric explorer', 'Report builder', 'Metric catalogue', 'Report library', 'Metric alerts', 'Ask (AI)']);
+    expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Dashboards', 'Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports', 'Metric alerts', 'Ask (AI)']);
+    expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Dashboards', 'Metric explorer', 'Metric catalogue', 'Report library', 'Metric alerts', 'Ask (AI)']);
     expect(areas(nav(['analytics.reports.build']))).not.toContain('analytics');
     // Part 5: a custom object's view key opens the builder and the library for that object's figures (not the explorer).
     const assets = { objects: [{ key: 'asset', label: 'Asset', pluralLabel: 'Assets' }] };
@@ -148,7 +148,7 @@ describe('buildNav: G4 report library and company documents', () => {
   it('Report library for a report key or a manager, never a plain employee or a support session; Company documents for everyone with a job or the key', () => {
     expect(areas(nav([], { employee: true }))).not.toContain('analytics');
     // Report builder part 5: the expense report key opens expense metrics too.
-    expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
+    expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Dashboards', 'Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports', 'Metric alerts', 'Ask (AI)']);
     expect(labels(nav(['statutory.filing.view']), 'analytics')).toEqual(['Report library', 'Schedules and exports']);
     expect(labels(nav([], { employee: true, manager: true }), 'analytics')).toEqual(['Report library']);
     expect(labels(nav(['exports.log.view']), 'analytics')).toEqual(['Schedules and exports']);
@@ -320,11 +320,17 @@ describe('buildNav: Time, Pay, Compliance', () => {
   });
 
   it('Expenses sit under Pay (founder decision 15 Oct 2026), each by its key', () => {
-    expect(labels(nav(['expense.payout.manage', 'expense.report.view', 'expense.policy.manage']), 'pay')).toEqual(['Advances', 'To pay', 'Card statements', 'Expense reports', 'Expense policy']);
+    expect(labels(nav(['expense.payout.manage', 'expense.report.view', 'expense.policy.manage']), 'pay')).toEqual(['Advances', 'To pay', 'Card statements', 'Budgets', 'Expense reports', 'Expense policy']);
     expect(labels(nav([], { employee: true }), 'pay')).toEqual(expect.arrayContaining(['Expenses', 'Trips', 'Advances']));
     expect(labels(nav([], { employee: true }), 'pay')).not.toContain('Team claims');
     expect(labels(nav([], { employee: true, manager: true }), 'pay')).toContain('Team claims');
     expect(labels(nav(['travel.booking.manage']), 'pay')).toContain('Trips');
+    // Answer 3303 (7): Petty cash only when the company turned it on and the person is finance or holds a box.
+    expect(labels(nav(['expense.payout.manage']), 'pay')).not.toContain('Petty cash');
+    expect(labels(nav([], { employee: true, pettyCash: true }), 'pay')).toContain('Petty cash');
+    // Answer 3313 (1): Budgets for finance and managers, not for an employee alone.
+    expect(labels(nav(['expense.finance.review'], {}), 'pay')).toContain('Budgets');
+    expect(labels(nav([], { employee: true }), 'pay')).not.toContain('Budgets');
   });
 
   // Walk-through 3 Nov 2026: the breadcrumb named /yx/expenses "Pay › Claims" while its title is "Expenses".
@@ -378,14 +384,14 @@ describe('buildNav: Settings', () => {
   it('workflow runner part 5: Rules & automations (1.8) holds Draft with AI for the settings admin; its front doors are the live workflow pages', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((s) => s.items).find((l) => l.label === 'Rules & automations');
     expect(link(nav(['org.settings.manage']))?.href).toBe('/yx/settings/org/policies-rules-and-automations');
-    expect(SETTINGS_PAGE_EDITORS['1.8']).toEqual(['/yx/settings/org/policies-rules-and-automations', '/yx/settings/automations', '/yx/settings/workflows']);
+    expect(SETTINGS_PAGE_EDITORS['1.8']).toEqual(['/yx/settings/org/policies-rules-and-automations', '/yx/settings/automations', '/yx/settings/workflows', '/yx/settings/custom-buttons', '/yx/settings/web-forms']);
     // Negative: no page for someone without the settings key (an employee, a hiring admin).
     expect(link(nav([]))).toBeUndefined();
     expect(link(nav(['ats.settings.manage']))).toBeUndefined();
   });
 
   it('the settings admin gets the S-7 pages (no retired Company rules), Countries and Translations; set-up pages follow their keys', () => {
-    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Rules & automations', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Custom objects', 'Packages & promotion', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Jobs & errors', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
+    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Rules & automations', 'Document types', 'Signatories & e-sign', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Custom objects', 'Packages & promotion', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Custom buttons', 'Web forms', 'Jobs & errors', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
     // Settings 6.1 Hiring: recruiting, hiring admins and HR read it (the API decides who changes it).
     expect(labels(nav(['ats.settings.manage']), 'settings')).toEqual(['All settings', 'Hiring']);
     // AS-2 (Settings 6.5): a test owner with only the assessments settings key gets that page and nothing else.

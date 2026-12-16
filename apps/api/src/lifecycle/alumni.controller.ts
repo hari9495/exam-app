@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Q
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { PUBLIC_API_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
-import { LetterFileQueryDto } from '../documents/letters/dto';
+import { PortalLetterFileQueryDto } from '../documents/letters/dto';
 import { PortalEmailDto, PortalVerifyDto } from './portal-dto';
 import { AlumniPortalService } from './alumni.service';
 
@@ -55,7 +55,7 @@ export class AlumniPortalController {
   }
 
   @Get('letters/:id/file')
-  async file(@Res({ passthrough: true }) res: Response, @Param('org') org: string, @Param('id', ParseUUIDPipe) id: string, @Query() q: LetterFileQueryDto, @Headers('x-alumni-portal') token?: string) {
+  async file(@Res({ passthrough: true }) res: Response, @Param('org') org: string, @Param('id', ParseUUIDPipe) id: string, @Query() q: PortalLetterFileQueryDto, @Headers('x-alumni-portal') token?: string) {
     const f = await this.alumni.letterFile(slugOf(org), token, id, q.which ?? 'letter');
     res.set({ 'Content-Type': f.contentType, 'Content-Disposition': `attachment; filename="${f.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
     return new StreamableFile(f.file);

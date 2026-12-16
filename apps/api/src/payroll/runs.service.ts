@@ -7,11 +7,13 @@ import Redis from 'ioredis';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
+import { netInCurrency, rupeesPerUnit } from './pay-currency';
 import { settingFor } from '../people/probation';
 import { lapsedWorkPermits } from '../people/work-auth.service';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { REDIS_CONNECTION, logBullErrors, bullOpts } from '../jobs/redis-connection';
 import { StatutoryRulesService } from '../statutory/statutory.service';
+import { wageDeadline } from './wage-deadline';
 import { MissingRuleError, StatutoryError, empDefaults, esiCovered, inForce, ptCharged, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf, factsOn, monthRange, settingOn } from '../time/time-core';
 import { subPeriods } from './frequency';
@@ -28,7 +30,7 @@ import { dayKinds } from './payslip-days';
 import { buildTaxInputs } from './tax.service';
 import { taxYearOf } from './tax';
 import { waitingForIfsc } from './payout.service';
-import { periodDates } from './pay-dates';
+import { payDateIn, periodDates } from './pay-dates';
 import { RETRENCHMENT_CODES, retrenchmentPermission } from './fnf.service';
 import { PayKey, entitiesFor, payHolders, payScope, payViewer, publishesAlone, requireEntity, requireSelf, systemAdmins, withPayScope } from './pay-access';
 
@@ -194,7 +196,17 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       const ids = [...new Set((await Promise.all(VIEW.map((k) => entitiesFor(tx, c, v, k)))).flat())].filter((id) => !entityId || id === entityId);
       await payScope(tx, ids);
       const rows = await tx.payrollRun.findMany({ where: { organizationId: c.organizationId, legalEntityId: { in: ids }, ...(month ? { periodStart: asDate(`${month}-01`) } : {}) }, orderBy: [{ periodStart: 'desc' }, { createdAt: 'desc' }], take: 200 });
-      return rows.map((r) => this.view(r));
+      // Answer 3314: the payroll home warns on regular runs not yet paid that are past the wage-payment deadline.
+      const open = rows.filter((r) => r.runType === 'regular' && !['paid', 'void'].includes(r.status));
+      const groups = await tx.payGroup.findMany({ where: { organizationId: c.organizationId, id: { in: [...new Set(open.map((r) => r.payGroupId))] } }, select: { id: true, payDay: true, payDayHoliday: true } });
+      const rules = open.length ? await this.rules.published() : [];
+      const extra = new Map<string, { payOn: string; wageDeadline: Awaited<ReturnType<typeof wageDeadline>> }>();
+      for (const r of open) {
+        const g = groups.find((x) => x.id === r.payGroupId);
+        const payOn = g ? await payDateIn(tx, c.organizationId, g, dateOf(r.periodEnd)) : dateOf(r.periodEnd);
+        extra.set(r.id, { payOn, wageDeadline: await wageDeadline(tx, c, r, rules, payOn, todayIst()) });
+      }
+      return rows.map((r) => ({ ...this.view(r), ...(extra.get(r.id) ?? {}) }));
     });
   }
 
@@ -268,7 +280,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       const ids = [...new Set((await Promise.all(VIEW.map((k) => entitiesFor(tx, c, v, k)))).flat())].filter((id) => !entityId || id === entityId);
       await payScope(tx, ids);
       const runs = await tx.payrollRun.findMany({ where: { organizationId: org, legalEntityId: { in: ids }, runType: 'regular', status: { not: 'void' }, periodStart: { in: [...new Set(months)].map((m) => asDate(`${m}-01`)) } }, orderBy: { periodStart: 'asc' } });
-      const groups = await tx.payGroup.findMany({ where: { organizationId: org, id: { in: runs.map((r) => r.payGroupId) } }, select: { id: true, payDay: true } });
+      const groups = await tx.payGroup.findMany({ where: { organizationId: org, id: { in: runs.map((r) => r.payGroupId) } }, select: { id: true, payDay: true, payDayHoliday: true } });
       const users = await tx.user.findMany({ where: { organizationId: org, id: { in: runs.map((r) => r.preparedBy) } }, select: { id: true, name: true, email: true } });
       const entities = await tx.legalEntity.findMany({ where: { organizationId: org, id: { in: runs.map((r) => r.legalEntityId) } }, select: { id: true, name: true } });
       const mine = await tx.wfTask.findMany({ where: { organizationId: org, assigneeUserId: v.userId!, status: 'open', requestId: { in: runs.flatMap((r) => (r.wfRequestId ? [r.wfRequestId] : [])) } }, select: { requestId: true } });
@@ -287,9 +299,17 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
         WHERE e.organization_id = ${org}::uuid AND e.user_id = ANY(${[...new Set(runs.map((r) => r.preparedBy))]}::uuid[])`;
       const threshold = new Map<string, string>();
       for (const id of new Set(runs.map((r) => r.legalEntityId))) threshold.set(id, String(await settingFor(tx, c, 'payroll.variance_threshold_pct', { legalEntityId: id })));
+      // Answer 3314: the wage-payment deadline of each regular run (a warning on the payroll home, never a block).
+      const rules = await this.rules.published();
+      const deadlines = new Map<string, Awaited<ReturnType<typeof wageDeadline>>>();
+      const payOns = new Map<string, string>();
+      for (const r of runs) {
+        const g = groups.find((x) => x.id === r.payGroupId);
+        payOns.set(r.id, g ? await payDateIn(tx, org, g, dateOf(r.periodEnd)) : dateOf(r.periodEnd));
+        deadlines.set(r.id, await wageDeadline(tx, c, r, rules, payOns.get(r.id)!, todayIst()));
+      }
       return runs.map((r) => {
         const t = (r.totals ?? {}) as { people?: number; net?: string | number };
-        const payDay = groups.find((g) => g.id === r.payGroupId)?.payDay ?? 0;
         const u = users.find((x) => x.id === r.preparedBy);
         return {
           id: r.id,
@@ -299,7 +319,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
           people: t.people ?? null,
           net: t.net === undefined ? null : D(t.net).toFixed(2),
           // The pay calendar's rule (setup): the period's last day, or that many days after it.
-          payOn: addDays(dateOf(r.periodEnd), payDay),
+          payOn: payOns.get(r.id)!,
           preparedBy: u?.name || u?.email || '',
           preparedByMe: r.preparedBy === v.userId,
           requestId: r.wfRequestId,
@@ -307,6 +327,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
           preparedRole: roles.find((x) => x.user_id === r.preparedBy)?.name ?? null,
           submittedOn: requests.find((x) => x.id === r.wfRequestId)?.createdAt.toISOString() ?? null,
           variance: { flagged: flagged.find((x) => x.run_id === r.id)?.n ?? 0, threshold: threshold.get(r.legalEntityId) ?? '10' },
+          wageDeadline: deadlines.get(r.id) ?? null,
         };
       });
     });
@@ -365,8 +386,11 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       // PAY-09: the sole payroll admin is asked for a reason in the publish sheet before pressing publish.
       const publishAlone = ['approved', 'paid'].includes(run.status) && !run.publishedAt && v.grants.has('payroll.payslip.publish') ? await publishesAlone(tx, c.organizationId, run.legalEntityId, v.userId!) : false;
       // PAY-29: a weekly or fortnightly group's run opens in the design's step view (its group and frequency).
-      const payGroup = await tx.payGroup.findFirst({ where: { organizationId: c.organizationId, id: run.payGroupId }, select: { name: true, frequency: true } });
-      return { ...this.view(run), entityName: e.name, preparedByMe: run.preparedBy === v.userId, approval, publishAlone, payGroup };
+      const payGroup = await tx.payGroup.findFirst({ where: { organizationId: c.organizationId, id: run.payGroupId }, select: { name: true, frequency: true, payDay: true, payDayHoliday: true } });
+      // Answer 3314: a regular run warns when its pay date, or today, is past the wage-payment deadline (never blocks).
+      const payOn = payGroup ? await payDateIn(tx, c.organizationId, payGroup, dateOf(run.periodEnd)) : dateOf(run.periodEnd);
+      const deadline = await wageDeadline(tx, c, run, await this.rules.published(), payOn, todayIst());
+      return { ...this.view(run), entityName: e.name, preparedByMe: run.preparedBy === v.userId, approval, publishAlone, payGroup: payGroup ? { name: payGroup.name, frequency: payGroup.frequency } : null, payOn, wageDeadline: deadline };
     });
   }
 
@@ -675,7 +699,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
         const time = this.moduleRef.get(TimePeriodsService, { strict: false });
         const rows = time ? await time.feedRows(tx, c, run.legalEntityId, month) : [];
         await tx.payrollFeedRow.updateMany({ where: { organizationId: org, payPeriodId: period.id, supersededAt: null }, data: { supersededAt: new Date() } });
-        if (rows.length) await tx.payrollFeedRow.createMany({ data: rows.map((r) => ({ organizationId: org, payPeriodId: period.id, legalEntityId: run.legalEntityId, periodStart: run.periodStart, employeeId: r.employeeId, mode: r.mode, calendarDays: r.calendarDays, paidDays: r.paidDays, lopDays: r.lopDays, otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, compOffDays: r.compOffDays, timesheetMinutes: r.timesheetMinutes, layoffDays: r.layoffDays, heldDays: r.heldDays, lateLopDays: r.lateLopDays })) });
+        if (rows.length) await tx.payrollFeedRow.createMany({ data: rows.map((r) => ({ organizationId: org, payPeriodId: period.id, legalEntityId: run.legalEntityId, periodStart: run.periodStart, employeeId: r.employeeId, mode: r.mode, calendarDays: r.calendarDays, paidDays: r.paidDays, lopDays: r.lopDays, otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, nightMinutes: r.nightMinutes, compOffDays: r.compOffDays, timesheetMinutes: r.timesheetMinutes, layoffDays: r.layoffDays, heldDays: r.heldDays, lateLopDays: r.lateLopDays })) });
       }
       const skip = new Set(checks.filter((x) => x.checkKey === 'no_compensation').map((x) => x.employeeId));
       const members = await this.members(tx, org, run);
@@ -834,8 +858,17 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
           if (r.calcVersion !== job.version || r.status !== 'calculating') return;
           const snap = await this.snapshot(tx, c, r, employmentId, rules, reads);
           const result = calculatePayslip(snap, rules);
+          // Answer 3300 (7): worked out above in rupees only; then, for someone paid in another currency (where the
+          // company allows it), the net in that currency at the latest rate on or before the period's end.
+          const paidIn = (await tx.employment.findFirstOrThrow({ where: { organizationId: job.org, id: employmentId }, select: { payCurrency: true } })).payCurrency;
+          let foreign: { payCurrency: string; netInPayCurrency: Prisma.Decimal; fxRate: Prisma.Decimal; fxRateDate: Date } | Record<string, never> = {};
+          if (paidIn !== 'INR' && (await settingFor(tx, c, 'payroll.pay_currency.enabled', { legalEntityId: r.legalEntityId })) === 'on') {
+            const fx = await rupeesPerUnit(tx, job.org, paidIn, dateOf(r.periodEnd));
+            if (!fx) throw new NotReady('payCurrency', `There is no ${paidIn} to INR rate on or before ${dateOf(r.periodEnd)}. Add one in Expenses › Exchange rates, then calculate again.`);
+            foreign = { payCurrency: paidIn, netInPayCurrency: netInCurrency(result.net, fx.rupees), fxRate: fx.rupees, fxRateDate: asDate(fx.rateDate) };
+          }
           const slip = await tx.payslip.create({
-            data: { organizationId: job.org, legalEntityId: r.legalEntityId, runId: r.id, runType: r.runType, employmentId, employeeId: re.employeeId, periodStart: r.periodStart, subPeriod: r.subPeriod, calcVersion: job.version, version: await this.nextVersion(tx, job.org, employmentId, r), gross: result.gross, deductions: result.deductions, net: result.net, employerCost: result.employerCost, ruleVersions: result.ruleVersions, snapshotHash: hashOf(snap), resultHash: result.resultHash, verify: result.verify, held: snap.held },
+            data: { organizationId: job.org, legalEntityId: r.legalEntityId, runId: r.id, runType: r.runType, employmentId, employeeId: re.employeeId, periodStart: r.periodStart, subPeriod: r.subPeriod, calcVersion: job.version, version: await this.nextVersion(tx, job.org, employmentId, r), gross: result.gross, deductions: result.deductions, net: result.net, employerCost: result.employerCost, ruleVersions: result.ruleVersions, snapshotHash: hashOf(snap), resultHash: result.resultHash, verify: result.verify, held: snap.held, ...foreign },
           });
           await tx.payslipLine.createMany({ data: result.lines.map((l, i) => ({ organizationId: job.org, legalEntityId: r.legalEntityId, employeeId: re.employeeId, payslipId: slip.id, position: i, componentCode: l.code, name: l.name.slice(0, 80), kind: l.kind, segmentNo: l.segmentNo, amount: l.amount, quantity: l.quantity ?? null, rate: l.rate ?? null, explanation: l.explanation.slice(0, 1000), rule: l.rule ? (l.rule as unknown as Prisma.InputJsonValue) : Prisma.DbNull, verify: !!l.verify, sourceRef: l.sourceRef ?? null, separate: !!l.separate })) });
           // YX-HIS-09: the inputs are frozen with the payslip, so reproduce() can make it again.
@@ -1065,6 +1098,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
         esiCoveredThisPeriod: covered,
         pwd: prof?.pwdCeilingConsent ?? false,
         ptState: prof?.ptState ?? lastState,
+        ...(prof?.ptOff ? { ptOff: true } : {}),
         lwfState: prof?.lwfState ?? lastState,
         gender: personal?.gender ?? null,
         age,
@@ -1227,7 +1261,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private slipView(s: Prisma.PayslipGetPayload<object>) {
-    return { id: s.id, runId: s.runId, employeeId: s.employeeId, month: dateOf(s.periodStart).slice(0, 7), version: s.version, calcVersion: s.calcVersion, status: s.status, gross: s.gross.toFixed(2), deductions: s.deductions.toFixed(2), net: s.net.toFixed(2), employerCost: s.employerCost.toFixed(2), verify: s.verify, held: s.held, paymentStatus: s.paymentStatus };
+    return { id: s.id, runId: s.runId, employeeId: s.employeeId, month: dateOf(s.periodStart).slice(0, 7), version: s.version, calcVersion: s.calcVersion, status: s.status, gross: s.gross.toFixed(2), deductions: s.deductions.toFixed(2), net: s.net.toFixed(2), employerCost: s.employerCost.toFixed(2), verify: s.verify, held: s.held, paymentStatus: s.paymentStatus, ...(s.payCurrency ? { paidIn: { currency: s.payCurrency, net: s.netInPayCurrency!.toFixed(2), rupeesPerUnit: s.fxRate!.toFixed(4), rateDate: dateOf(s.fxRateDate!) } } : {}) };
   }
 
   async payslips(ctx: TenantContext, user: ScopeUser, id: string) {

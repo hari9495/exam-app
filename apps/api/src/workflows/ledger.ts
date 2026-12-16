@@ -24,10 +24,16 @@ export type BeginStep =
   | { ok: true; stepRowId: string; key: string; move: number }
   | { ok: false; why: 'already_done' | 'not_running' | 'stopped' };
 
+/** Answer 3332: a run a person started with a custom button: who, and the record's fields they could see then. */
+export interface StartedBy {
+  userId: string;
+  fields: Record<string, unknown>;
+}
+
 @Injectable()
 export class WorkflowLedger {
   /** A new run on a record, with the workflow's current published version. */
-  async start(tx: Tx, org: string, x: { workflowId: string; recordId: string; trigger: string; eventId?: string | null; chainId?: string; depth?: number; now?: Date }) {
+  async start(tx: Tx, org: string, x: { workflowId: string; recordId: string; trigger: string; eventId?: string | null; chainId?: string; depth?: number; now?: Date; startedBy?: StartedBy }) {
     const now = x.now ?? new Date();
     const depth = x.depth ?? 0;
     if (depth > WF_LIMITS.chainDepth) throw new ConflictException(`A workflow chain stops at depth ${WF_LIMITS.chainDepth}.`);
@@ -37,7 +43,7 @@ export class WorkflowLedger {
     const open = await tx.workflowRun.count({ where: { organizationId: org, workflowId: x.workflowId, status: { in: [...OPEN_RUN] } } });
     if (open >= WF_LIMITS.openRuns) throw new ConflictException(`This workflow already has ${WF_LIMITS.openRuns} runs open; no new run starts until some finish.`);
     return tx.workflowRun.create({
-      data: { organizationId: org, workflowId: x.workflowId, version: wf.current_version, recordType: wf.record_type, recordId: x.recordId, trigger: x.trigger, eventId: x.eventId ?? null, chainId: x.chainId ?? randomUUID(), depth, status: 'queued', startedAt: now, deadlineAt: new Date(now.getTime() + WF_LIMITS.runDays * 24 * HOUR) },
+      data: { organizationId: org, workflowId: x.workflowId, version: wf.current_version, recordType: wf.record_type, recordId: x.recordId, trigger: x.trigger, eventId: x.eventId ?? null, ...(x.startedBy ? { startedByUserId: x.startedBy.userId, context: { fields: x.startedBy.fields } as Prisma.InputJsonValue } : {}), chainId: x.chainId ?? randomUUID(), depth, status: 'queued', startedAt: now, deadlineAt: new Date(now.getTime() + WF_LIMITS.runDays * 24 * HOUR) },
     });
   }
 

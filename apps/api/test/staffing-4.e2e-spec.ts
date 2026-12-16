@@ -260,8 +260,14 @@ describe('Staffing desk round 4', () => {
     const settings = (await api('am', 'put', '/staffing/settings').send({ changes: [{ key: 'staffing.portal.tickets_team', value: full.groups[0].id }] }).expect(want(200))).body;
     expect(settings.values['staffing.portal.tickets_team']).toBe(full.groups[0].id);
     expect(settings.teams).toEqual(expect.arrayContaining([expect.objectContaining({ value: full.groups[0].id })]));
-    const third = (await raise({ category: 'Access', subject: 'Portal access for our new HR' }).expect(want(200))).body;
+    // Answer 3328: Details come from the formatting-only editor: over 4,000 characters of words is refused; the HTML is
+    // cleaned (no script or picture); plain text from before becomes a paragraph as written.
+    expect((await raise({ category: 'Access', subject: 'Portal access for our new HR', details: `<p>${'x'.repeat(4001)}</p>` }).expect(400)).body.message).toMatch(/4,000 characters/);
+    const third = (await raise({ category: 'Access', subject: 'Portal access for our new HR', details: '<p>For <strong>Anita</strong> from Monday.</p><script>x()</script><img src="/x.png">' }).expect(want(200))).body;
     expect((await sd((tx) => tx.sdTicket.findUniqueOrThrow({ where: { id: third.id } }))).groupId).toBe(full.groups[0].id);
+    const bodyOf = async (id: string) => (await sd((tx) => tx.sdTicketMessage.findFirstOrThrow({ where: { ticketId: id }, orderBy: { createdAt: 'asc' } }))).bodyHtml;
+    expect(await bodyOf(third.id)).toBe('<p>For <strong>Anita</strong> from Monday.</p>');
+    expect(await bodyOf(first.id)).toBe('<p>He left on Friday.</p>');
     // The client's tickets, newest first; another client's contact sees none and gets 404 on them.
     const list = (await portal('get', '/tickets', t).expect(200)).body;
     expect(list.map((x: { id: string }) => x.id)).toEqual([third.id, second.id, queued.id, first.id]);

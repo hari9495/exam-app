@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 import { OrgSecretsCryptoService, TenantPrismaService } from '@exam-platform/shared';
 import { Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
+import { formatOnly } from '../common/rich-text-scope';
 import { DeskActor, SEAT_REQUIRED, activeOn, audit, canLead, canWork, deskSystem, emit, has, isAgentOn, isLead, requireSetUp, requireWork } from './desk-access';
 import { EscalateDto, LinkDto, MergeDto, ResolutionCodeDto, ResolveDto, SideConversationDto, SplitDto, StandaloneTaskDto, TaskDto, TemplateDto, UpdateTaskDto } from './dto';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
@@ -505,7 +506,7 @@ export class WorkService {
       const solved = await tx.sdStatus.findFirst({ where: { organizationId: a.ctx.organizationId, deskId: t.deskId, systemState: 'solved', active: true, OR: [{ ticketTypeId: t.typeId }, { ticketTypeId: null }], ...(onward ? { id: { in: onward } } : {}) }, orderBy: [{ ticketTypeId: { sort: 'asc', nulls: 'last' } }, { sortOrder: 'asc' }] });
       if (!solved && onward) throw new ConflictException({ statusCode: 409, code: 'MOVE_NOT_ALLOWED', message: 'This ticket cannot be resolved from its current status. Move it on first.' });
       if (!solved) throw new BadRequestException('This desk has no "resolved" status. Ask the desk admin to add one.');
-      const changes = { statusId: solved.id, resolutionCode: dto.resolutionCode || null, resolutionNote: dto.resolutionNote?.trim() || null, linkedReplyHtml: dto.linkedReplyHtml ?? null };
+      const changes = { statusId: solved.id, resolutionCode: dto.resolutionCode || null, resolutionNote: dto.resolutionNote?.trim() || null, linkedReplyHtml: formatOnly(dto.linkedReplyHtml, { label: 'the message to linked tickets', max: 20_000 })?.html ?? null };
       await this.tickets.checkLifecycle(tx, a, t, solved.id, changes);
       const after = await this.tickets.applyIn(tx, a, t, changes);
       return this.tickets.summary(after);

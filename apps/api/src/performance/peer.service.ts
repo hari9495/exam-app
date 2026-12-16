@@ -436,11 +436,15 @@ export class PerformancePeerService {
     const out = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
       const e = await tx.reviewEntry.findFirst({ where: { organizationId: org, id: entryId, stage: 'peer' } });
-      if (!e) throw new NotFoundException('No such answer.');
-      const people = await this.names(tx, org, [e.authorEmployeeId]);
-      await audit(tx, c, 'perf.review_entry.author_revealed', 'review_entry', entryId, { reason });
+      // 3306 (2): the same audited reveal names the author of an anonymous quick feedback item.
+      const f = e ? null : await tx.feedbackItem.findFirst({ where: { organizationId: org, id: entryId, anonymous: true } });
+      if (!e && !f) throw new NotFoundException('No such answer.');
+      const authorId = e ? e.authorEmployeeId : f!.fromEmployeeId;
+      const people = await this.names(tx, org, [authorId]);
+      if (e) await audit(tx, c, 'perf.review_entry.author_revealed', 'review_entry', entryId, { reason });
+      else await audit(tx, c, 'perf.feedback.author_revealed', 'feedback_item', entryId, { reason });
       const admins = (await tx.user.findMany({ where: { organizationId: org, role: 'org_admin', status: 'active' }, select: { id: true } })).map((u) => u.id);
-      return { author: people.get(e.authorEmployeeId ?? '') ?? '', admins };
+      return { author: people.get(authorId ?? '') ?? '', admins };
     });
     void this.tell(ctx.organizationId!, out.admins, 'perf.feedback.author_revealed', 'The author of an anonymous review answer was revealed', '/yx/admin/audit');
     return { author: out.author };

@@ -521,6 +521,8 @@ export interface PublicCustomFieldDef {
 export interface PublicJob {
   jobTitle: string;
   jobDescription: string | null;
+  /** Answer 3328: the cleaned, formatted description; null for jobs written as plain text. */
+  jobDescriptionHtml?: string | null;
   location?: string | null;
   employmentType?: string | null;
   postedAt?: string;

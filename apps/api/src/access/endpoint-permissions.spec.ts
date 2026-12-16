@@ -41,7 +41,11 @@ import { ApprovalPoliciesController } from '../workflow/approval-policies.contro
 import { TimeController } from '../time/time.controller';
 import { TimeOpsController } from '../time/time-ops.controller';
 import { CalendarFeedController, PublicCalendarFeedController } from '../time/calendar-feed.controller';
-import { PUBLIC_API_THROTTLE } from '../rate-limit-tiers';
+import { CustomButtonsController } from '../custom-buttons/custom-buttons.controller';
+import { PublicWebFormsController, WebFormsController, webFormTracker } from '../web-forms/web-forms.controller';
+import { PublicLetterSignController } from '../documents/letters/letters.controller';
+import { WEB_FORM_POST_THROTTLE } from '../rate-limit-tiers';
+import { PUBLIC_API_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
 
 // P02 YX-SEC-01: every HR endpoint declares its permission. The only exceptions are the routes open to the
 // implicit grants (YX-SEC-04: the person themselves, their managers, colleagues' Public fields) and public
@@ -88,7 +92,8 @@ const IMPLICIT: Record<string, string[]> = {
   ReverificationController: ['forPerson'], // PPL-42: the person, HR in scope or the manager (decided by the service)
   // PPL-03: a manager's read-only view of the team's Public and Internal documents.
   // PPL-30: share links to my own issued letters and pay documents (the service refuses anyone else's).
-  DocumentsController: ['types', 'mine', 'upload', 'file', 'forTeam', 'myShares', 'share', 'revokeShare'],
+  // Answer 3300 (10): my own private locker (the service refuses anyone else, and anyone acting for me).
+  DocumentsController: ['types', 'mine', 'upload', 'file', 'forTeam', 'myShares', 'share', 'revokeShare', 'myLocker', 'addToLocker', 'lockerFile', 'removeFromLocker'],
   // Batch 6b: my letters and my acceptance; the file route decides per letter (self, or HR in scope).
   LettersController: ['mine', 'file', 'signCode', 'sign', 'certificate', 'certificates'], // 6d / PPL-31: my own certificates
   // Batches 6c / 6d: my resignation, interview, assets and clearance items, and my team's probation reviews and exits.
@@ -98,7 +103,7 @@ const IMPLICIT: Record<string, string[]> = {
   ExpensesController: ['categories', 'tiers', 'myLimits'],
   // M05 E2: the service decides per claim (claimant, approver whose turn it is, expense.claim.view in scope, finance).
   // Saved expenses (Keka ideas): the person's own only; the service matches the employee and their own draft claim.
-  ExpenseClaimsController: ['home', 'list', 'create', 'get', 'rename', 'receipt', 'addLine', 'updateLine', 'removeLine', 'receiptFile', 'fxProof', 'fxProofFile', 'check', 'submit', 'withdraw', 'approveAmount', 'decide', 'myItems', 'addItem', 'removeItem', 'claimItems', 'mine'], // mine: batch E, my own claims
+  ExpenseClaimsController: ['home', 'list', 'create', 'get', 'rename', 'receipt', 'addLine', 'updateLine', 'removeLine', 'receiptFile', 'fxProof', 'fxProofFile', 'check', 'submit', 'withdraw', 'approveAmount', 'decide', 'myItems', 'addItem', 'removeItem', 'claimItems', 'mine', 'perDiemFromTrip', 'claimPdf', 'whatsappStatus', 'whatsappOptIn', 'addLines', 'itemize'], // mine: batch E, my own claims; 3303 (3)(10)(13), 3313 (2)(3): the service checks claimant, approver or finance, and each setting
   // E4: the traveller, the approver whose task it is and the travel desk (in scope) are decided per trip or advance.
   ExpenseTripsController: ['list', 'create', 'get', 'update', 'submit', 'cancel', 'addBooking', 'partner', 'removeBooking', 'bookingFile', 'advances', 'request', 'advance', 'amount'],
   ExpenseReportsController: [],
@@ -111,7 +116,8 @@ const IMPLICIT: Record<string, string[]> = {
   // One's own learning, the manager's team, a person's Learning tab (self, team or learning.report.view in scope).
   // G4: the report library (entries follow their area's keys) and company documents (the service decides per folder).
   LibraryController: ['reports', 'favourite', 'documents', 'file', 'schedulesList', 'schedule', 'schedulePreview', 'endSchedule'],
-  LearningController: ['me', 'mySkills', 'teamSkills', 'personSkills', 'assessSkill', 'decideSkill', 'addOwnSkill', 'raiseTeamNeed', 'feedbackDue', 'react', 'checks', 'check', 'roles', 'external', 'sessionList', 'upcoming', 'sessionPage', 'nominate', 'checkinCode', 'closeCheckin', 'mark', 'checkIn', 'decline', 'enrol', 'player', 'markDone', 'scormSave', 'itemFile', 'certificatePdf', 'team', 'person'],
+  // Answer 3300 (11): the company's course categories are not secret (the catalogue filter for everyone).
+  LearningController: ['categories', 'me', 'mySkills', 'teamSkills', 'personSkills', 'assessSkill', 'decideSkill', 'addOwnSkill', 'skillEvidence', 'raiseTeamNeed', 'feedbackDue', 'react', 'checks', 'check', 'roles', 'external', 'sessionList', 'upcoming', 'sessionPage', 'nominate', 'checkinCode', 'closeCheckin', 'mark', 'checkIn', 'decline', 'enrol', 'player', 'markDone', 'scormSave', 'itemFile', 'certificatePdf', 'team', 'person'],
   // PM3: feedback and 1:1s are decided per item (the two people of a 1:1; giver, recipient, manager chain).
   // counts: the record's Performance tab, counts only; the service checks who may ask.
   PerformanceFeedbackController: ['list', 'give', 'withdraw', 'requests', 'request', 'decline', 'meetings', 'createMeeting', 'meeting', 'updateMeeting', 'addAgenda', 'agendaDone', 'privateNote', 'addAction', 'actionDone', 'counts', 'goalOptions', 'myNotes', 'addNote', 'editNote', 'deleteNote', 'agendaTemplates', 'addAgendaTemplate', 'updateAgendaTemplate', 'deleteAgendaTemplate', 'agendaFromTemplate'], // batch F item 32: the author alone (service and RLS)
@@ -128,7 +134,7 @@ const IMPLICIT: Record<string, string[]> = {
   PerformancePipsController: ['list', 'propose', 'get', 'acknowledge', 'checkin'],
   // PRF-13: the new manager's own hand-overs (or HR, checked again); PRF-15: the employee's own dispute; PRF-16: my coach
   // card and the 1:1's manager; PRF-17: the review's current manager. The service decides per record (404 otherwise).
-  PerformanceB3Controller: ['handoverMine', 'handoverOptions', 'handoverDecide', 'myDispute', 'raise', 'addFile', 'coach', 'optOut', 'dismiss', 'agenda', 'assistant', 'draft', 'check', 'flag'],
+  PerformanceB3Controller: ['handoverMine', 'handoverOptions', 'handoverDecide', 'myDispute', 'raise', 'addFile', 'addCheckinFile', 'addSelfFile', 'supportingFile', 'removeSupportingFile', 'coach', 'optOut', 'dismiss', 'agenda', 'assistant', 'draft', 'check', 'flag'],
   // People › Import, buddies, union register and succession: every route has its key.
   EmployeeImportController: [],
   PoliciesAdminController: [],
@@ -153,7 +159,7 @@ const IMPLICIT: Record<string, string[]> = {
   MyEngageController: ['announcements', 'acknowledge', 'feed', 'spaces', 'post', 'like', 'comments', 'comment', 'reportPost', 'reportComment', 'kudosOptions', 'giveKudos', 'wall', 'vote', 'mySurveys', 'toTake', 'answer', 'teamSurveys', 'teamResults', 'myPlan', 'savePlan', 'celebrationsToday', 'myCelebrations', 'setMyCelebrations'],
   SurveysController: [],
   ModerationController: [],
-  ExitsController: ['mine', 'myExit', 'resign', 'withdraw', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only)
+  ExitsController: ['mine', 'myExit', 'resign', 'withdraw', 'dispute', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only); 3308 (6) dispute: one's own HR-recorded resignation
   // Time and leave: the me/* routes are the caller's own (peers-away: only the caller's own peers, the same manager today);
   // team/*, requests/:id and people/:employeeId/* are decided per person by the service (self, the manager chain, HR in
   // scope); set-up, the balance grid and adjustments need their keys.
@@ -166,10 +172,15 @@ const IMPLICIT: Record<string, string[]> = {
   ],
   // Tier 3 item 90: one's own calendar link (the service and the owner-only RLS policy keep it to the person).
   CalendarFeedController: ['myFeed', 'makeFeed', 'turnOffFeed'],
+  // Answer 3332: the buttons on a record page and a press. The service shows and runs only a button of one of the
+  // caller's roles, on a record they can open, with every right the workflow needs (404 or 403 otherwise).
+  CustomButtonsController: ['forRecord', 'press'],
+  // Answer 3332 (2): setting up and reviewing web forms all need the settings key (none implicit).
+  WebFormsController: [],
 };
 
 describe('every HR endpoint declares a permission (P02 YX-SEC-01)', () => {
-  for (const controller of [PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
+  for (const controller of [WebFormsController, CustomButtonsController, PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
     it(`${controller.name}`, () => {
       const proto = controller.prototype as unknown as Record<string, unknown>;
       const handlers = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor' && typeof proto[m] === 'function' && Reflect.getMetadata(PATH_METADATA, proto[m] as object) !== undefined);
@@ -218,5 +229,46 @@ describe('calendar feed (tier 3 item 90)', () => {
   });
   it("one's own link needs a signed-in session (JWT and permissions guards)", () => {
     expect((Reflect.getMetadata('__guards__', CalendarFeedController) as unknown[]).length).toBe(2);
+  });
+});
+
+describe('extra signers of a letter (answer 3327)', () => {
+  const proto = PublicLetterSignController.prototype as unknown as Record<string, object>;
+  it('the signing link has no sign-in and no key (the secret in the link is the key), only its rate limits', () => {
+    expect(Reflect.getMetadata('__guards__', PublicLetterSignController)).toBeUndefined();
+    expect(Reflect.getMetadata(PATH_METADATA, PublicLetterSignController)).toBe('public/letters/sign');
+    for (const m of ['view', 'file', 'code', 'sign', 'decline']) {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto[m])).toBeDefined();
+    }
+    for (const m of ['code', 'sign', 'decline']) expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto[m])).toBe(STRICT_AUTH_THROTTLE.default.limit);
+  });
+  it("HR's letter changes need letter.issue; template signers need letter.template.manage", () => {
+    const keys = (m: string) => Reflect.getMetadata(PERMISSIONS_KEY, (LettersController.prototype as unknown as Record<string, object>)[m]);
+    for (const m of ['recall', 'extend', 'paperCopy']) expect(keys(m)).toEqual(['letter.issue']);
+    expect(keys('cosignerRoles')).toEqual(['letter.template.manage']);
+  });
+});
+
+describe('web forms (answer 3332 part 2)', () => {
+  const proto = PublicWebFormsController.prototype as unknown as Record<string, object>;
+  it('the public form has no sign-in and no key, only its rate limits (per form and IP, and the app-wide IP limit)', () => {
+    const guards = Reflect.getMetadata('__guards__', PublicWebFormsController) as { name: string }[];
+    expect(guards.map((g) => g.name)).toEqual(['WebFormThrottlerGuard']);
+    expect(Reflect.getMetadata(PATH_METADATA, PublicWebFormsController)).toBe('public/web-forms');
+    for (const m of ['show', 'submit']) expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.show)).toBe(PUBLIC_API_THROTTLE.default.limit);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.submit)).toBe(WEB_FORM_POST_THROTTLE.default.limit);
+  });
+  it('the budget is per form and caller IP: another IP or another form has its own', () => {
+    const a = webFormTracker({ ip: '1.1.1.1', params: { token: 'T1' } });
+    expect(a).toBe('web-form:T1:1.1.1.1');
+    expect(webFormTracker({ ip: '2.2.2.2', params: { token: 'T1' } })).not.toBe(a);
+    expect(webFormTracker({ ip: '1.1.1.1', params: { token: 'T2' } })).not.toBe(a);
+  });
+  it('setting up and reviewing need a signed-in session with the settings key', () => {
+    expect((Reflect.getMetadata('__guards__', WebFormsController) as unknown[]).length).toBe(2);
+    const admin = WebFormsController.prototype as unknown as Record<string, object>;
+    for (const m of ['list', 'create', 'update', 'entries', 'entry', 'file', 'accept', 'reject']) expect(Reflect.getMetadata(PERMISSIONS_KEY, admin[m])).toEqual(['org.settings.manage']);
   });
 });

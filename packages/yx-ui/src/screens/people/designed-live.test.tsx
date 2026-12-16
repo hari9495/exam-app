@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { joinerCard, JourneyRecord, OnboardingBoard, ProbationQueue, ReadyToOnboardQueue, type ProbRow, type ReadyRow } from './onboarding';
 import { MyChecklistTasks, LifeEventsList } from './checklists';
-import { AbscondingTimeline, ClearanceSignoffs, ExitCaseWorkspace } from './exits';
+import { AbscondingTimeline, ClearanceSignoffs, ExitCaseWorkspace, StartAbscondingDialog } from './exits';
 import { AssetRegister, type Asset } from './assets';
 import { DocumentVerificationQueue } from './documents';
 import { OrgChartScreen, TeamPage } from './directory';
@@ -241,6 +241,14 @@ describe('Ready to onboard (PPL-12)', () => {
   });
 });
 
+// Answer 3328: the probation review boxes are the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+};
+
 describe('Probation (PPL-16 / PPL-17)', () => {
   const r: ProbRow = { id: 'e', name: 'Arun', role: 'Machine Operator', manager: 'Divya Raghunathan', start: day('2026-08-10'), end: day('2026-10-25'), extended: 0, reviewDone: false, live: { stage: 'review due', reviewDueOn: day('2026-10-10'), canReview: true, maxMonthsLeft: 6 } };
   it('the direct manager reviews: extending sends the months and the comments', async () => {
@@ -250,9 +258,18 @@ describe('Probation (PPL-16 / PPL-17)', () => {
     const sheet = screen.getByRole('dialog');
     await ue.click(within(sheet).getByRole('radio', { name: /Extend/ }));
     await ue.type(within(sheet).getByRole('textbox', { name: /Extend by/ }), '3');
-    await ue.type(within(sheet).getByRole('textbox', { name: /Comments/ }), 'More time on the line');
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), `<p>${'x'.repeat(2001)}</p>`);
+    await setRich(within(sheet).getByRole('textbox', { name: /What needs to improve/ }), `<p>${'y'.repeat(1001)}</p>`);
     await ue.click(within(sheet).getByRole('button', { name: 'Extend probation' }));
-    expect(onReview).toHaveBeenCalledWith('e', 'extend', 3, expect.objectContaining({ comments: 'More time on the line' }));
+    expect(onReview).not.toHaveBeenCalled(); // the words over the limit are refused
+    expect(within(sheet).getByText('Keep your comments to 2,000 characters.')).toBeInTheDocument();
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), '<p>More time <strong>on the line</strong></p>');
+    await ue.click(within(sheet).getByRole('button', { name: 'Extend probation' }));
+    expect(onReview).not.toHaveBeenCalled();
+    expect(within(sheet).getByText('Keep it to 1,000 characters.')).toBeInTheDocument();
+    await setRich(within(sheet).getByRole('textbox', { name: /What needs to improve/ }), '<ul><li>Line audits</li></ul>');
+    await ue.click(within(sheet).getByRole('button', { name: 'Extend probation' }));
+    expect(onReview).toHaveBeenCalledWith('e', 'extend', 3, expect.objectContaining({ comments: '<p>More time <strong>on the line</strong></p>', improve: '<ul><li><p>Line audits</p></li></ul><p></p>' }));
   });
 
   it('HR decides an escalated review with the designed form (recommend ending included); a waiting confirmation opens the change list', async () => {
@@ -266,9 +283,12 @@ describe('Probation (PPL-16 / PPL-17)', () => {
     expect(within(sheet).getByRole('radio', { name: /Recommend ending/ })).toBeInTheDocument();
     await ue.click(within(sheet).getByRole('button', { name: /^Confirm/ }));
     expect(onReview).not.toHaveBeenCalled();
-    await ue.type(within(sheet).getByRole('textbox', { name: /Comments/ }), 'Did well');
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), '<p><em> </em></p>');
     await ue.click(within(sheet).getByRole('button', { name: /^Confirm/ }));
-    expect(onReview).toHaveBeenCalledWith('e', 'confirm', null, expect.objectContaining({ comments: 'Did well' }));
+    expect(onReview).not.toHaveBeenCalled(); // formatting with no words is still empty
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), 'Did well');
+    await ue.click(within(sheet).getByRole('button', { name: /^Confirm/ }));
+    expect(onReview).toHaveBeenCalledWith('e', 'confirm', null, expect.objectContaining({ comments: '<p>Did well</p>' }));
   });
 });
 
@@ -420,6 +440,22 @@ describe('Absconding (PPL-24)', () => {
     expect(screen.getByText('On hold since 15 Oct')).toBeInTheDocument();
     expect(screen.getByText('Sent by registered post RK 4471 2291 IN')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add dispatch proof' })).toBeNull();
+  });
+
+  // Answers 3311 (1) and 3335: the absent-days alert opens the start form filled in; HR still decides and confirms.
+  it('opened from the absent-days alert: person and last day filled in, HR confirms', async () => {
+    const onStart = vi.fn(async () => undefined);
+    wrap(<StartAbscondingDialog people={[{ value: 'e1', label: 'Anil Kumar, SF-030' }]} today={day('2026-12-15')} initial={{ employeeId: 'e1', lastPresentOn: day('2026-12-08') }} onStart={onStart} onClose={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: 'Person' })).toHaveTextContent('Anil Kumar');
+    await ue.click(screen.getByRole('button', { name: 'Start timeline' }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledWith('e1', '2026-12-08'));
+  });
+  it('negative: without the alert nothing is filled in and starting shows what is missing', async () => {
+    const onStart = vi.fn(async () => undefined);
+    wrap(<StartAbscondingDialog people={[{ value: 'e1', label: 'Anil Kumar, SF-030' }]} today={day('2026-12-15')} onStart={onStart} onClose={vi.fn()} />);
+    await ue.click(screen.getByRole('button', { name: 'Start timeline' }));
+    expect(await screen.findByText('Choose the person.')).toBeInTheDocument();
+    expect(onStart).not.toHaveBeenCalled();
   });
 });
 

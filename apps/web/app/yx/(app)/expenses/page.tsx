@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { MobileExpensesScreen } from '@yukthix/ui/frame';
 import { usePhone } from '../../../../lib/yx-phone';
 import { useCopilotDraft } from '../../../../lib/yx-copilot';
-import { ExpensesHomeScreen, EXP_LINKS, claimQuery, parseClaimQuery, type AdvanceSummary, type ClaimSummary, type ExpenseHome, type MyCardLines, type MyClaimsPage, type SavedExpense, type ToPayData, type TripSummary } from '@yukthix/ui/expenses';
+import { ExpensesHomeScreen, EXP_LINKS, claimQuery, parseClaimQuery, type AdvanceSummary, type ClaimSummary, type ExpenseHome, type MyCardLines, type MyClaimsPage, type SavedExpense, type ToPayData, type TripSummary, type WhatsappStatus } from '@yukthix/ui/expenses';
 import { loadState, todayIst, useYxPermissions } from '../../../../lib/yx-org';
 import { useExp, useExpWrite } from '../../../../lib/yx-expenses';
 import { useScopeParams, withParams } from '../../../../lib/yx-shell';
@@ -38,12 +38,16 @@ function ExpensesHome() {
   const mine = useExp<{ advances: AdvanceSummary[] }>('/advances', Boolean(h));
   // EXP-08: my company card lines waiting for me to explain.
   const cardLines = useExp<MyCardLines>('/card-lines/mine', Boolean(h));
+  // Answer 3303 (13): my WhatsApp updates for my claims (the card shows once the company turned them on).
+  const whatsapp = useExp<WhatsappStatus>('/me/whatsapp', Boolean(h));
   const pays = perms.has('expense.payout.manage');
   const toPay = useExp<ToPayData>(withParams('/to-pay', sp.entity), pays);
   const payout = useExp<{ advances: AdvanceSummary[] }>(withParams('/advances?view=payout', sp.entity), pays);
   const review = useExp<{ claims: ClaimSummary[] }>(withParams('/claims?view=review', sp.entity), h?.toReview !== null && h?.toReview !== undefined);
   const finance = pays || (h?.toReview !== null && h?.toReview !== undefined);
   const write = useExpWrite();
+  // Answer 3305 (6): finance may add a claim for someone without a login (a 403 or no one: no button).
+  const claimFor = useExp<{ people: { id: string; name: string }[] }>('/claim-for', perms.has('expense.finance.review'));
   // Keka ideas (2026-11): expenses saved first, claimed later (my own only).
   const saved = useExp<{ items: SavedExpense[] }>('/me/items', Boolean(h));
   const myClaims = useExp<MyClaimsPage>(`/me/claims${claimQuery(filter)}`, Boolean(h));
@@ -90,11 +94,23 @@ function ExpensesHome() {
           router.push(`${EXP_LINKS.claim(c.id)}${then ? `?add=${then}` : ''}`);
         },
         onOpen: (id) => router.push(EXP_LINKS.claim(id)),
+        ...(claimFor.data?.people.length
+          ? {
+              claimFor: {
+                people: claimFor.data.people,
+                onStart: async (title: string, employeeId: string) => {
+                  const c = await write<{ id: string }>('POST', '/claims', { title, employeeId });
+                  router.push(EXP_LINKS.claim(c.id));
+                },
+              },
+            }
+          : {}),
         onOpenTrip: (id) => router.push(EXP_LINKS.trip(id)),
         onOpenAdvance: (id) => router.push(EXP_LINKS.advance(id)),
         onRequestTrip: () => router.push(`${EXP_LINKS.trips}?new=1`),
         onGo: (href) => router.push(href),
         cardLines: cardLines.data?.lines.length ?? null,
+        whatsapp: { status: whatsapp.data ?? null, onChange: (optedIn) => write('PUT', '/me/whatsapp', { optedIn }) },
         myClaims: {
           ...filter,
           state: loadState(myClaims),

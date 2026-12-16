@@ -15,12 +15,16 @@ import { ownOf, reachesPerson } from '../person-access';
 import { dscSigner } from '../signing';
 import { DSC_REVOCATION, DSC_ROOTS, SignatureRefused, verifySignedPdf, type RevocationChecker, type TrustedRoots } from '../signed-pdf';
 import { VERIFY_CODE, referenceNo, registerVerifier, verifyCode, verifyLink } from '../verify-code';
+import { issueEach } from './bulk-issue';
 import { TemplateProblem, buildDocx, docxBlocks, fillDocx, renameFields, templateFields, type Block } from './docx';
 import { FieldAccessService } from '../../field-access/field-access.service';
 import { fieldOf } from '../../field-access/field-access-rules';
 import { FIELDS, STARTER_LETTERS, letterData, longDate, missingFields, monthlyGross, sampleData, starterDocx, suggest, type CertificateRequest, type LetterFnf, type LetterPay, type LetterDiscipline } from './fields';
 import { PdfConverter, acceptanceCopy, converterFromEnv, previewMark, stampPdf } from './pdf';
 import { appUrl, button, noticeEmail, text } from '../../email/account-emails';
+import { settingFor } from '../../people/probation';
+import { addDays } from '../../lifecycle/journey-rules';
+import { LetterCosignService, type CosignLink } from './cosign.service';
 
 // LIFE-2.04 … 2.07 letters (P05 §4.3 / §4.4; design §9.3–§9.6), reusing payroll 5a's pieces (D10): the reference
 // number format, the verify code and public page, and the DSC signing adapter with its signed-PDF check.
@@ -40,7 +44,7 @@ export const SELF_CERTIFICATES = ['salary_certificate', 'address_proof', 'employ
 /** The approval subject of a certificate the employee asked for (its decision notice links back to their page). */
 const SELF_REQUEST = 'certificate_request';
 type BulkInput = { templateId: string; source: 'people' | 'no_appointment'; personIds?: string[] };
-type IssueInput = { letterType: string; personId: string; signatoryId?: string | null; subjectType?: string; subjectId?: string; supersedesId?: string | null; templateId?: string; pay?: LetterPay; fnf?: LetterFnf; request?: CertificateRequest; discipline?: LetterDiscipline };
+type IssueInput = { cosigners?: { name: string; email: string; mobile?: string | null }[]; letterType: string; personId: string; signatoryId?: string | null; subjectType?: string; subjectId?: string; supersedesId?: string | null; templateId?: string; pay?: LetterPay; fnf?: LetterFnf; request?: CertificateRequest; discipline?: LetterDiscipline };
 /** PPL-28: a system letter made held (an exit with its letters on hold): who held it and why, shown in the register. */
 export type LetterHold = { reason: string; by: string | null };
 const KEYS = ['letter.template.manage', 'letter.issue', 'letter.signatory.manage', 'employee.personal.view', 'employee.salary.view'] as const;
@@ -83,6 +87,7 @@ const pid = (l: { personId: string | null }) => {
 };
 type Template = Prisma.LetterTemplateGetPayload<object>;
 type Letter = Prisma.LetterIssueGetPayload<object>;
+type Cosigner = Prisma.LetterCosignerGetPayload<object>;
 export interface SignEvidence {
   ip: string | null;
   device: string | null;
@@ -114,6 +119,7 @@ export class LettersService implements OnModuleInit {
     @Inject(DSC_ROOTS) private readonly roots: TrustedRoots,
     @Inject(DSC_REVOCATION) private readonly revocation: RevocationChecker,
     private readonly email: EmailService,
+    private readonly cosign: LetterCosignService,
   ) {}
 
   onModuleInit() {
@@ -146,7 +152,7 @@ export class LettersService implements OnModuleInit {
   // ------------------------------------------------------------------------------------------ templates (LIFE-2.04)
 
   private templateView(t: Template) {
-    return { id: t.id, letterType: t.letterType, name: t.name, legalEntityId: t.legalEntityId, language: t.language, source: t.source, fields: t.fields, requiresApproval: t.requiresApproval, personSigns: t.personSigns, companyDsc: t.companyDsc, onePerPerson: t.onePerPerson, version: t.version, status: t.status, previewViewed: Boolean(t.previewViewedAt), createdAt: t.createdAt.toISOString() };
+    return { id: t.id, letterType: t.letterType, name: t.name, legalEntityId: t.legalEntityId, language: t.language, source: t.source, fields: t.fields, requiresApproval: t.requiresApproval, personSigns: t.personSigns, companyDsc: t.companyDsc, onePerPerson: t.onePerPerson, cosignerRoles: t.cosignerRoles, version: t.version, status: t.status, previewViewed: Boolean(t.previewViewedAt), createdAt: t.createdAt.toISOString() };
   }
 
   private requireKey(v: Viewer, key: string, legalEntityId?: string | null) {
@@ -173,6 +179,8 @@ export class LettersService implements OnModuleInit {
           return { letterType: s.letterType, name: s.name, onePerPerson: s.onePerPerson, added: added.length > 0, update: added.length > 0 && !added.some((r) => (r.starterRevision ?? 1) >= s.revision) };
         }),
         fields: Object.entries(FIELDS).map(([key, f]) => ({ key, label: f.label, cls: f.cls, flag: Boolean(f.flag), optional: Boolean(f.optional) })),
+        // Answer 3325: the letter changes the company switched on (the register offers only these).
+        switches: { recall: (await settingFor(tx, c, 'letters.recall.enabled', { legalEntityId: '' })) === 'on', extend: (await settingFor(tx, c, 'letters.extend.enabled', { legalEntityId: '' })) === 'on', paperCopy: (await settingFor(tx, c, 'letters.paper_copy.enabled', { legalEntityId: '' })) === 'on', cosigners: (await settingFor(tx, c, 'letters.cosigners.enabled', { legalEntityId: '' })) === 'on' },
       };
     });
   }
@@ -322,17 +330,8 @@ export class LettersService implements OnModuleInit {
     if (!ready.length) throw new BadRequestException('No one on this list can get the letter now. Check the preview again.');
     const phrase = `ISSUE ${ready.length} ${ready.length === 1 ? 'LETTER' : 'LETTERS'}`;
     if (dto.confirm !== phrase) throw new BadRequestException({ statusCode: 400, code: 'BULK_CONFIRM', message: `Type ${phrase} to confirm. If you typed another number, the list changed since the preview: go back and check it again.` });
-    const out = { issued: 0, failed: [] as { personId: string; name: string | null; message: string }[] };
-    for (const r of ready) {
-      try {
-        await this.issueAs(ctx, v, { letterType, personId: r.personId, templateId: dto.templateId });
-        out.issued++;
-      } catch (e) {
-        if (!(e instanceof HttpException)) this.logger.warn(`Bulk letter for ${r.personId} not issued: ${(e as Error).message}`);
-        out.failed.push({ personId: r.personId, name: r.name, message: e instanceof HttpException ? e.message : 'The letter could not be made.' });
-      }
-    }
-    return out;
+    const out = await issueEach(ready, (r) => this.issueAs(ctx, v, { letterType, personId: r.personId, templateId: dto.templateId }), this.logger);
+    return { issued: out.issued, failed: out.failed.map((f) => ({ personId: f.item.personId, name: f.item.name, message: f.message })) };
   }
 
   useStarter(ctx: TenantContext, user: ScopeUser, letterType: string) {
@@ -383,6 +382,28 @@ export class LettersService implements OnModuleInit {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const t = await this.templateRow(tx, c.organizationId, id);
       return { file: await this.fileBytes(tx, c.organizationId, t.fileId), name: `${t.letterType}-v${t.version}.docx`, contentType: DOCX };
+    });
+  }
+
+  /**
+   * Answer 3327: the template's extra signers (up to 2 role labels, in signing order), after the person accepts. Only
+   * when the company switched extra signers on, and only on a template the person accepts. Letters already issued keep
+   * the signers they were issued with.
+   */
+  async setCosignerRoles(ctx: TenantContext, user: ScopeUser, id: string, roles: string[]) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.template.manage');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const t = await this.templateRow(tx, c.organizationId, id);
+      this.requireKey(v, 'letter.template.manage', t.legalEntityId);
+      if ((await settingFor(tx, c, 'letters.cosigners.enabled', { legalEntityId: t.legalEntityId ?? '' })) !== 'on') throw new ForbiddenException('Extra signers are switched off for your company. An admin can turn them on in Settings › Signatories & e-sign.');
+      const clean = roles.map((r) => r.trim().replace(/\s+/g, ' ')).filter(Boolean);
+      if (clean.length && !t.personSigns) throw new BadRequestException('Extra signers sign after the person accepts: switch on "the person accepts" for this template first.');
+      if (new Set(clean.map((r) => r.toLowerCase())).size !== clean.length) throw new BadRequestException('Give each extra signer a different role.');
+      if (clean.some((r) => r.length < 2)) throw new BadRequestException('Each role needs 2 characters or more.');
+      await tx.letterTemplate.update({ where: { id: t.id }, data: { cosignerRoles: clean } });
+      await audit(tx, c, 'letter.template.cosigners', 'letter_template', t.id, { roles: clean });
+      return this.templateView({ ...t, cosignerRoles: clean });
     });
   }
 
@@ -620,6 +641,13 @@ export class LettersService implements OnModuleInit {
           requestedBy: c.userId ?? null,
         },
       });
+      // Answer 3327: the template's extra signers, named by HR at issue (a system letter never has them).
+      const roles = v && t.cosignerRoles.length && (await settingFor(tx, c, 'letters.cosigners.enabled', { legalEntityId })) === 'on' ? t.cosignerRoles : [];
+      if ((dto.cosigners?.length ?? 0) !== roles.length) throw new BadRequestException(roles.length ? `Name the ${roles.join(' and the ')} who sign after ${p.preferredName || p.givenName} accepts.` : 'This letter has no extra signers.');
+      for (const [i, role] of roles.entries()) {
+        const s = dto.cosigners![i];
+        await tx.letterCosigner.create({ data: { organizationId: org, letterIssueId: l.id, step: i + 1, roleLabel: role, name: s.name.trim(), email: s.email.trim().toLowerCase(), mobile: s.mobile?.replace(/\s+/g, '') || null } });
+      }
       if (t.requiresApproval && !hold) notices = await this.requestApproval(tx, c, l, t, signer, dto.request);
       await audit(tx, c, hold ? 'letter.held' : 'letter.requested', 'letter_issue', l.id, { letterType: t.letterType, templateVersion: t.version, personId: dto.personId, approval: t.requiresApproval, supersedes: dto.supersedesId ?? null, ...(hold ? { heldBy: hold.by } : {}) });
       return { l, org };
@@ -818,6 +846,118 @@ export class LettersService implements OnModuleInit {
     });
   }
 
+  /** Answer 3325: the company switched this letter change on (Settings › Signatories & e-sign), else a plain refusal. */
+  private async letterSwitch(tx: Tx, c: CompanyContext, key: 'letters.recall.enabled' | 'letters.extend.enabled' | 'letters.paper_copy.enabled', legalEntityId: string, what: string) {
+    if ((await settingFor(tx, c, key, { legalEntityId })) !== 'on') throw new ForbiddenException(`${what} is switched off for your company. An admin can turn it on in Settings › Signatories & e-sign.`);
+  }
+
+  /**
+   * Answer 3325 (1): HR recalls an issued letter nobody has accepted yet, with a reason (company setting, audited). The
+   * person sees it as recalled and can no longer accept it (their open code is dropped). Once anyone has signed: 409.
+   */
+  async recall(ctx: TenantContext, user: ScopeUser, id: string, reason: string) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.issue');
+    const r = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, candidateId: null } });
+      if (!l) throw new NotFoundException('No such letter.');
+      await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
+      await this.letterSwitch(tx, c, 'letters.recall.enabled', l.legalEntityId, 'Recalling letters');
+      // Answer 3327: recall applies to every step, so until the letter is final: before the person accepts, or after it
+      // while an extra signer still has to sign. The database guard (202617z0001131) holds the same line.
+      if (l.status !== 'issued' || !l.personSigns) throw new ConflictException('Only an issued letter still waiting for a signature can be recalled.');
+      const signers = await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: id }, orderBy: { step: 'asc' } });
+      if (l.completedAt || (l.acceptedAt && !signers.some((s) => s.status === 'waiting' || s.status === 'open'))) throw new ConflictException('Nobody is still to sign this letter (it is final, or a signer declined), so it cannot be recalled. Issue a correction instead.');
+      const why = reason.trim().slice(0, 500);
+      const n = await tx.letterIssue.updateMany({ where: { organizationId: c.organizationId, id, status: 'issued', completedAt: null, acceptedAt: l.acceptedAt }, data: { status: 'recalled', recallReason: why, recalledBy: v.userId ?? null, recalledAt: new Date() } });
+      if (!n.count) throw new ConflictException('This letter was signed or changed meanwhile. Reload the letters.');
+      await tx.signatureRequest.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, data: { status: 'cancelled' } });
+      // Every waiting signer's link stops working: the step is cancelled and its link's hash dropped.
+      await tx.letterCosigner.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: { in: ['waiting', 'open'] } }, data: { status: 'cancelled', tokenHash: null } });
+      await audit(tx, c, 'letter.recalled', 'letter_issue', id, { referenceNo: l.referenceNo, personId: l.personId, reason: why, afterAcceptance: Boolean(l.acceptedAt) });
+      const emp = await tx.employee.findFirst({ where: { organizationId: c.organizationId, personId: l.personId!, userId: { not: null } }, select: { userId: true } });
+      const company = await tx.organization.findUnique({ where: { id: c.organizationId }, select: { name: true } });
+      return {
+        org: c.organizationId,
+        personId: l.personId!,
+        what: l.title.split(':')[0],
+        ref: l.referenceNo,
+        why,
+        company: company?.name ?? 'Your company',
+        userId: emp?.userId ?? null,
+        signed: signers.filter((s) => s.status === 'signed').map((s) => ({ to: s.email, name: s.name })),
+        view: this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }), { cosigners: await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: id }, orderBy: { step: 'asc' } }) }),
+      };
+    });
+    await this.otp.discard(this.otpKey(r.org, id, r.personId));
+    // The person, and every extra signer who already signed, are told it was recalled.
+    const text = `${r.company} recalled the ${r.what.toLowerCase()} (${r.ref}): ${r.why}`;
+    if (r.userId) await this.notifications.notifySystem({ organizationId: r.org, isSuperAdmin: false }, [r.userId], 'letter.recalled', { entityType: 'letter_issue', entityId: id, contextText: text, linkPath: '/yx/me/documents' }, { subject: 'A letter was recalled', html: `<p>${text.replace(/[<>&]/g, '')}.</p>` }).catch(() => undefined);
+    for (const s of r.signed) await this.cosign.sendRecalled(r.org, s, text);
+    return r.view;
+  }
+
+  /**
+   * Answer 3325 (2): HR moves the accept-by date of a letter still waiting for acceptance to a later day (company
+   * setting, audited). Reminders go on to the new date, and HR is told again if that one passes too.
+   */
+  async extend(ctx: TenantContext, user: ScopeUser, id: string, acceptBy: string) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.issue');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, candidateId: null } });
+      if (!l) throw new NotFoundException('No such letter.');
+      await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
+      await this.letterSwitch(tx, c, 'letters.extend.enabled', l.legalEntityId, 'Extending the accept-by date');
+      const waits = l.status === 'issued' && l.personSigns && (l.acceptedAt ? !l.completedAt && (await tx.letterCosigner.count({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' } })) > 0 : Boolean(await tx.signatureRequest.findFirst({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, select: { id: true } })));
+      if (!waits) throw new ConflictException('Only a letter still waiting for acceptance gets a new accept-by date.');
+      // Answer 3327: after acceptance the date is the waiting extra signer's own.
+      const step = l.acceptedAt ? await tx.letterCosigner.findFirst({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' } }) : null;
+      const today = todayIst();
+      const was = (step ? step.acceptBy : l.acceptBy)?.toISOString().slice(0, 10) ?? null;
+      if (Number.isNaN(Date.parse(`${acceptBy}T00:00:00Z`)) || new Date(`${acceptBy}T00:00:00Z`).toISOString().slice(0, 10) !== acceptBy) throw new BadRequestException('Choose a real date.');
+      if (acceptBy <= today || (was && acceptBy <= was)) throw new BadRequestException(`Choose a day after ${was && was > today ? was : today}.`);
+      if (acceptBy > addDays(today, 365)) throw new BadRequestException('Choose a day within a year.');
+      if (step) await tx.letterCosigner.update({ where: { id: step.id }, data: { acceptBy: new Date(`${acceptBy}T00:00:00Z`), overdueToldAt: null } });
+      else await tx.letterIssue.update({ where: { id }, data: { acceptBy: new Date(`${acceptBy}T00:00:00Z`), overdueToldAt: null } });
+      await audit(tx, c, 'letter.accept_by_extended', 'letter_issue', id, { referenceNo: l.referenceNo, from: was, to: acceptBy, ...(step ? { step: step.step } : {}) });
+      return this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }), { cosigners: await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: id }, orderBy: { step: 'asc' } }) });
+    });
+  }
+
+  /**
+   * Answer 3325 (3): HR keeps a scanned paper-signed copy of an issued letter (company setting, audited). It is
+   * virus-scanned and opened only once clean. Uploaded while the letter waits for acceptance, it closes the acceptance
+   * as "signed on paper" (the person can no longer accept it in the app). Kept once; a letter accepted in the app: 409.
+   */
+  async paperCopy(ctx: TenantContext, user: ScopeUser, id: string, upload: { originalname: string; buffer: Buffer } | undefined) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.issue');
+    if (!upload?.buffer?.length) throw new BadRequestException('Add the scanned copy (PDF, JPG or PNG).');
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, candidateId: null } });
+      if (!l) throw new NotFoundException('No such letter.');
+      await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
+      await this.letterSwitch(tx, c, 'letters.paper_copy.enabled', l.legalEntityId, 'Keeping paper-signed copies');
+      if (l.status !== 'issued') throw new ConflictException('Only an issued letter gets a paper-signed copy.');
+      if (l.paperFileId) throw new ConflictException('This letter already has its paper-signed copy.');
+      if (l.acceptedAt) throw new ConflictException('This letter was already accepted in YukthiX, so it needs no paper copy.');
+      const file = await this.files.storeIn(tx, c, { area: 'letters-paper', name: upload.originalname, data: upload.buffer, allowedMime: ['application/pdf', 'image/jpeg', 'image/png'], maxMb: 20, via: 'staff' });
+      const at = new Date();
+      const n = await tx.letterIssue.updateMany({ where: { organizationId: c.organizationId, id, status: 'issued', acceptedAt: null, paperFileId: null }, data: { paperFileId: file.id, paperBy: v.userId ?? null, paperAt: at, ...(l.personSigns ? { acceptedAt: at } : {}) } });
+      if (!n.count) throw new ConflictException('This letter was accepted or changed meanwhile. Reload the letters.');
+      // The waiting acceptance closes as signed on paper; the code the person may hold no longer works.
+      const closed = await tx.signatureRequest.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, data: { status: 'signed', signedAt: at, evidence: { at: at.toISOString(), channel: 'paper', fileId: file.id, by: v.userId ?? null } } });
+      // Signed on paper: the extra signers signed that paper too, so no links go out (answer 3327).
+      await tx.letterCosigner.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'waiting' }, data: { status: 'cancelled' } });
+      await audit(tx, c, 'letter.paper_copy', 'letter_issue', id, { referenceNo: l.referenceNo, fileId: file.id, closedAcceptance: closed.count > 0 });
+      return { org: c.organizationId, fileId: file.id, personId: l.personId, view: this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } })) };
+    });
+    if (out.personId) await this.otp.discard(this.otpKey(out.org, id, out.personId));
+    await this.files.scan(out.org, out.fileId);
+    return out.view;
+  }
+
   /** A letter that could not be made is made again: the same reference (numbers stay gap-free). */
   async retryRender(ctx: TenantContext, user: ScopeUser, id: string) {
     const v = await this.viewer(user);
@@ -939,7 +1079,9 @@ export class LettersService implements OnModuleInit {
 
   private async issuedIn(tx: Tx, c: CompanyContext, l: Letter, fileId: string, hash: string, signatureRef: string | null) {
     const org = c.organizationId;
-    const n = await tx.letterIssue.updateMany({ where: { organizationId: org, id: l.id, status: { in: ['rendering', 'awaiting_signature'] } }, data: { status: 'issued', fileId, sha256: hash, signatureRef, issuedBy: l.requestedBy, issuedAt: new Date(), renderError: null } });
+    // Answer 3318 (1): with the company's reminders on, a letter waiting for acceptance gets its accept-by date.
+    const acceptBy = l.personSigns && l.personId ? await this.acceptByFor(tx, c, l.legalEntityId) : null;
+    const n = await tx.letterIssue.updateMany({ where: { organizationId: org, id: l.id, status: { in: ['rendering', 'awaiting_signature'] } }, data: { status: 'issued', fileId, sha256: hash, signatureRef, issuedBy: l.requestedBy, issuedAt: new Date(), renderError: null, acceptBy } });
     if (!n.count) throw new ConflictException('This letter was issued meanwhile.');
     if (l.supersedesId) await tx.letterIssue.update({ where: { id: l.supersedesId }, data: { status: 'superseded', supersededById: l.id } });
     // A candidate's offer letter is accepted on the offer's own page (OffersService), not by a signature request.
@@ -947,6 +1089,102 @@ export class LettersService implements OnModuleInit {
     await audit(tx, c, 'letter.issued', 'letter_issue', l.id, { referenceNo: l.referenceNo, sha256: hash, letterType: l.letterType, supersedes: l.supersedesId, dsc: Boolean(signatureRef) });
     // The checklist's letter task closes from the issued letter (YX-LC-26), and other modules hear of it.
     await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'document.issued', payload: { letterIssueId: l.id, personId: l.personId, letterType: l.letterType, referenceNo: l.referenceNo } } });
+  }
+
+  private async acceptByFor(tx: Tx, c: CompanyContext, legalEntityId: string): Promise<Date | null> {
+    if ((await settingFor(tx, c, 'letters.accept.reminders', { legalEntityId })) !== 'on') return null;
+    return new Date(`${addDays(todayIst(), Number(await settingFor(tx, c, 'letters.accept.within_days', { legalEntityId })))}T00:00:00Z`);
+  }
+
+  /**
+   * Answer 3318 (1), daily: a letter still waiting for acceptance reminds whoever must accept it every N days until its
+   * accept-by date; the day after that date HR (who asked for it, else who issued it) is told once that it is overdue.
+   * Acceptance is never blocked by the date. A company that switches reminders off stops both at once.
+   */
+  async acceptSweep(today = todayIst()): Promise<{ reminded: number; overdue: number }> {
+    const waiting = { status: 'issued', personSigns: true, acceptedAt: null, acceptBy: { not: null } } as const;
+    const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.letterIssue.findMany({ where: waiting, distinct: ['organizationId'], select: { organizationId: true } }));
+    let reminded = 0;
+    let overdue = 0;
+    for (const { organizationId: org } of orgs) {
+      const ctx = { organizationId: org, isSuperAdmin: false } as CompanyContext;
+      const sends = await this.tenantPrisma.forTenant(ctx, async (tx) => {
+        const out: { to: string[]; type: 'letter.accept_reminder' | 'letter.overdue'; id: string; text: string; link: string }[] = [];
+        for (const l of await tx.letterIssue.findMany({ where: { organizationId: org, ...waiting }, take: 500 })) {
+          if ((await settingFor(tx, ctx, 'letters.accept.reminders', { legalEntityId: l.legalEntityId })) !== 'on') continue;
+          if (!(await tx.signatureRequest.findFirst({ where: { organizationId: org, letterIssueId: l.id, status: 'open' }, select: { id: true } }))) continue;
+          const by = l.acceptBy!.toISOString().slice(0, 10);
+          const what = l.title.split(':')[0];
+          if (today > by) {
+            if (l.overdueToldAt) continue;
+            await tx.letterIssue.update({ where: { id: l.id }, data: { overdueToldAt: new Date() } });
+            await audit(tx, ctx, 'letter.overdue', 'letter_issue', l.id, { acceptBy: by });
+            const hr = l.requestedBy ?? l.issuedBy;
+            if (hr) out.push({ to: [hr], type: 'letter.overdue', id: l.id, text: `${what} (${l.referenceNo}) was not accepted by ${by}`, link: '/yx/people/letters' });
+            continue;
+          }
+          const every = Number(await settingFor(tx, ctx, 'letters.accept.remind_every_days', { legalEntityId: l.legalEntityId }));
+          if (addDays(todayIst(l.remindedAt ?? l.issuedAt!), every) > today) continue;
+          const emp = await tx.employee.findFirst({ where: { organizationId: org, personId: l.personId!, userId: { not: null } }, select: { userId: true } });
+          // The start of the sweep's day in India: the next reminder counts whole days from it.
+          await tx.letterIssue.update({ where: { id: l.id }, data: { remindedAt: new Date(`${today}T00:00:00+05:30`) } });
+          await audit(tx, ctx, 'letter.reminded', 'letter_issue', l.id, { acceptBy: by });
+          if (emp?.userId) out.push({ to: [emp.userId], type: 'letter.accept_reminder', id: l.id, text: `Please read and accept your ${what.toLowerCase()} by ${by}`, link: '/yx/me/documents' });
+        }
+        return out;
+      });
+      for (const m of sends) {
+        if (m.type === 'letter.overdue') overdue++;
+        else reminded++;
+        await this.notifications.notifySystem(ctx, m.to, m.type, { entityType: 'letter_issue', entityId: m.id, contextText: m.text, linkPath: m.link }, { subject: m.type === 'letter.overdue' ? 'A letter was not accepted in time' : 'A letter is waiting for your acceptance', html: `<p>${m.text.replace(/[<>&]/g, '')}.</p>` }).catch(() => undefined);
+      }
+    }
+    const cosign = await this.cosignSweep(today);
+    return { reminded: reminded + cosign.reminded, overdue: overdue + cosign.overdue };
+  }
+
+  /**
+   * Answer 3327: the accept-by date, reminders and the overdue notice apply to every extra signer's step too. A reminder
+   * sends a fresh link (only the link's hash is kept, so the earlier link stops working).
+   */
+  private async cosignSweep(today: string): Promise<{ reminded: number; overdue: number }> {
+    const waiting = { status: 'issued', personSigns: true, acceptedAt: { not: null }, completedAt: null } as const;
+    const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.letterCosigner.findMany({ where: { status: 'open' }, distinct: ['organizationId'], select: { organizationId: true } }));
+    let reminded = 0;
+    let overdue = 0;
+    for (const { organizationId: org } of orgs) {
+      const ctx = { organizationId: org, isSuperAdmin: false } as CompanyContext;
+      const out = await this.tenantPrisma.forTenant(ctx, async (tx) => {
+        const links: CosignLink[] = [];
+        const told: { to: string; id: string; text: string }[] = [];
+        // Each step has its own accept-by date (set when its link first goes out) and its own overdue notice.
+        for (const s of await tx.letterCosigner.findMany({ where: { organizationId: org, status: 'open', acceptBy: { not: null } }, take: 500 })) {
+          const l = await tx.letterIssue.findFirst({ where: { organizationId: org, id: s.letterIssueId, ...waiting } });
+          if (!l || (await settingFor(tx, ctx, 'letters.accept.reminders', { legalEntityId: l.legalEntityId })) !== 'on') continue;
+          const by = s.acceptBy!.toISOString().slice(0, 10);
+          if (today > by) {
+            if (s.overdueToldAt) continue;
+            await tx.letterCosigner.update({ where: { id: s.id }, data: { overdueToldAt: new Date() } });
+            await audit(tx, ctx, 'letter.overdue', 'letter_issue', l.id, { acceptBy: by, step: s.step });
+            const hr = l.requestedBy ?? l.issuedBy;
+            if (hr) told.push({ to: hr, id: l.id, text: `${l.title.split(':')[0]} (${l.referenceNo}) was not signed by the ${s.roleLabel} by ${by}` });
+            continue;
+          }
+          const every = Number(await settingFor(tx, ctx, 'letters.accept.remind_every_days', { legalEntityId: l.legalEntityId }));
+          if (addDays(todayIst(s.remindedAt ?? s.createdAt), every) > today) continue; // remindedAt: when the last link went out
+          const link = await this.cosign.openStep(tx, org, l.id, s.step, true);
+          await tx.letterCosigner.update({ where: { id: s.id }, data: { remindedAt: new Date(`${today}T00:00:00+05:30`) } });
+          await audit(tx, ctx, 'letter.reminded', 'letter_issue', l.id, { acceptBy: by, step: s.step });
+          if (link) links.push(link);
+        }
+        return { links, told };
+      });
+      for (const link of out.links) await this.cosign.sendLink(link);
+      for (const m of out.told) await this.notifications.notifySystem(ctx, [m.to], 'letter.overdue', { entityType: 'letter_issue', entityId: m.id, contextText: m.text, linkPath: '/yx/people/letters' }, { subject: 'A letter was not signed in time', html: `<p>${m.text.replace(/[<>&]/g, '')}.</p>` }).catch(() => undefined);
+      reminded += out.links.length;
+      overdue += out.told.length;
+    }
+    return { reminded, overdue };
   }
 
   private async afterIssue(ctx: CompanyContext, id: string) {
@@ -1029,7 +1267,10 @@ export class LettersService implements OnModuleInit {
 
   // ------------------------------------------------------------------------------------------ reading
 
-  letterView(l: Letter, extra: { person?: string; signature?: { status: string; signedAt: string | null } | null; heldBy?: string | null } = {}) {
+  letterView(l: Letter, extra: { person?: string; signature?: { status: string; signedAt: string | null } | null; heldBy?: string | null; recalledBy?: string | null; cosigners?: Cosigner[] } = {}) {
+    const step = l.acceptedAt && !l.completedAt ? extra.cosigners?.find((s) => s.status === 'open') : undefined;
+    const cosignOpen = Boolean(step);
+    const by = step ? step.acceptBy : l.acceptBy; // while an extra signer's step waits, its own date
     return {
       id: l.id,
       title: l.title,
@@ -1044,10 +1285,20 @@ export class LettersService implements OnModuleInit {
       issuedAt: l.issuedAt?.toISOString() ?? null,
       personSigns: l.personSigns,
       acceptedAt: l.acceptedAt?.toISOString() ?? null,
+      // Answer 3318 (1): the accept-by date, and whether it has passed with the letter still waiting.
+      acceptBy: by?.toISOString().slice(0, 10) ?? null,
+      overdue: Boolean(l.status === 'issued' && ((l.personSigns && !l.acceptedAt) || cosignOpen) && by && by.toISOString().slice(0, 10) < todayIst()),
       signature: extra.signature ?? null,
       supersededById: l.supersededById,
       // PPL-28: HR's register says who held a letter, when and why ('heldBy' is passed only there).
       hold: l.status === 'held' && extra.heldBy !== undefined ? { reason: l.holdReason ?? '', by: extra.heldBy, at: l.heldAt?.toISOString() ?? null } : null,
+      // Answer 3325 (1): HR's register says who recalled it, when and why (the person sees only that it was recalled).
+      recall: l.status === 'recalled' && extra.recalledBy !== undefined ? { reason: l.recallReason ?? '', by: extra.recalledBy, at: l.recalledAt?.toISOString() ?? null } : null,
+      // Answer 3325 (3): when a scanned paper-signed copy was kept.
+      paperAt: l.paperAt?.toISOString() ?? null,
+      // Answer 3327: the extra signers (HR's register only), and when the last one signed (the letter is then final).
+      cosigners: extra.cosigners?.map((s) => ({ step: s.step, role: s.roleLabel, name: s.name, email: s.email, status: s.status, signedAt: s.signedAt?.toISOString() ?? null, declineReason: s.declineReason, acceptBy: s.acceptBy?.toISOString().slice(0, 10) ?? null })) ?? null,
+      completedAt: l.completedAt?.toISOString() ?? null,
     };
   }
 
@@ -1067,7 +1318,9 @@ export class LettersService implements OnModuleInit {
         const p = await tx.person.findFirstOrThrow({ where: { organizationId: c.organizationId, id: who } });
         const sr = await tx.signatureRequest.findFirst({ where: { organizationId: c.organizationId, letterIssueId: r.id } });
         const holder = r.status === 'held' && r.heldBy ? await tx.user.findFirst({ where: { organizationId: c.organizationId, id: r.heldBy }, select: { name: true, email: true } }) : null;
-        out.push(this.letterView(r, { person: [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' '), signature: sr ? { status: sr.status, signedAt: sr.signedAt?.toISOString() ?? null } : null, heldBy: holder ? holder.name || holder.email : null }));
+        const recaller = r.status === 'recalled' && r.recalledBy ? await tx.user.findFirst({ where: { organizationId: c.organizationId, id: r.recalledBy }, select: { name: true, email: true } }) : null;
+        const cosigners = await tx.letterCosigner.findMany({ where: { organizationId: c.organizationId, letterIssueId: r.id }, orderBy: { step: 'asc' } });
+        out.push(this.letterView(r, { person: [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' '), signature: sr ? { status: sr.status, signedAt: sr.signedAt?.toISOString() ?? null } : null, heldBy: holder ? holder.name || holder.email : null, recalledBy: recaller ? recaller.name || recaller.email : null, cosigners }));
       }
       return out;
     });
@@ -1141,7 +1394,8 @@ export class LettersService implements OnModuleInit {
 
   async lettersOf(tx: Tx, org: string, personId: string) {
     const offerLetters = await this.acceptedOfferLetterIds(tx, org, personId);
-    const rows = await tx.letterIssue.findMany({ where: { organizationId: org, status: { in: ['issued', 'superseded'] }, OR: [{ personId }, { id: { in: offerLetters } }] }, orderBy: { issuedAt: 'desc' } });
+    // Answer 3325 (1): a recalled letter stays in the list as recalled (it can no longer be accepted or opened).
+    const rows = await tx.letterIssue.findMany({ where: { organizationId: org, status: { in: ['issued', 'superseded', 'recalled'] }, OR: [{ personId }, { id: { in: offerLetters } }] }, orderBy: { issuedAt: 'desc' } });
     const srs = await tx.signatureRequest.findMany({ where: { organizationId: org, personId, letterIssueId: { in: rows.map((r) => r.id) } } });
     const consent = await tx.consentRecord.findFirst({ where: { organizationId: org, personId, purpose: 'esign', withdrawnAt: null }, select: { id: true } });
     const sizes = new Map((await tx.file.findMany({ where: { organizationId: org, id: { in: rows.flatMap((r) => (r.fileId ? [r.fileId] : [])) } }, select: { id: true, size: true } })).map((f) => [f.id, f.size]));
@@ -1155,7 +1409,7 @@ export class LettersService implements OnModuleInit {
   }
 
   /** The issued PDF (or the acceptance copy) for the person or HR in scope. */
-  async file(ctx: TenantContext, user: ScopeUser, id: string, which: 'letter' | 'acceptance') {
+  async file(ctx: TenantContext, user: ScopeUser, id: string, which: 'letter' | 'acceptance' | 'paper') {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id } });
@@ -1178,35 +1432,55 @@ export class LettersService implements OnModuleInit {
     });
   }
 
-  async letterFile(tx: Tx, c: CompanyContext, l: Letter, which: 'letter' | 'acceptance', by: string) {
-    const fileId = which === 'acceptance' ? l.acceptanceFileId : l.fileId;
+  async letterFile(tx: Tx, c: CompanyContext, l: Letter, which: 'letter' | 'acceptance' | 'paper', by: string) {
+    const base = (l.referenceNo ?? 'letter').replace(/[^A-Za-z0-9]+/g, '-');
+    if (which === 'paper') {
+      // Answer 3325 (3): the scanned copy opens only once the virus check passed.
+      const f = l.paperFileId ? await tx.file.findFirst({ where: { organizationId: c.organizationId, id: l.paperFileId } }) : null;
+      if (!f) throw new NotFoundException('No paper-signed copy.');
+      if (f.scanStatus !== 'clean') throw new ConflictException(f.scanStatus === 'pending' ? 'The paper-signed copy is still being checked for viruses. Try again in a minute.' : 'The paper-signed copy failed the virus check and cannot be opened.');
+      if (by !== 'self') await audit(tx, c, 'letter.viewed', 'letter_issue', l.id, { which, by });
+      return { file: await this.files.bytes(f), name: `${base}-signed-on-paper.${f.mime === 'application/pdf' ? 'pdf' : f.mime === 'image/png' ? 'png' : 'jpg'}`, contentType: f.mime };
+    }
+    // Answer 3327: once every extra signer signed, the accepted copy is the one with all their certificate pages.
+    const fileId = which === 'acceptance' ? (l.finalFileId ?? l.acceptanceFileId) : l.fileId;
     if (!fileId) throw new NotFoundException(which === 'acceptance' ? 'Not accepted yet.' : 'Not issued yet.');
     if (by !== 'self') await audit(tx, c, 'letter.viewed', 'letter_issue', l.id, { which, by });
-    return { file: await this.fileBytes(tx, c.organizationId, fileId), name: `${(l.referenceNo ?? 'letter').replace(/[^A-Za-z0-9]+/g, '-')}${which === 'acceptance' ? '-accepted' : ''}.pdf`, contentType: 'application/pdf' };
+    return { file: await this.fileBytes(tx, c.organizationId, fileId), name: `${base}${which === 'acceptance' ? '-accepted' : ''}.pdf`, contentType: 'application/pdf' };
   }
 
   // ------------------------------------------------------------------------------------------ e-sign (LIFE-2.07)
 
   private otpKey = (org: string, letterId: string, personId: string) => `letter-sign:${org}:${letterId}:${personId}`;
 
-  /** Step 1 for an employee in the app: a one-time code to their email. */
+  /**
+   * Step 1 for an employee in the app: a one-time code to their email or, when the company chose text messages (answer
+   * 3318 (2)), to their verified mobile (email when they have none or no text can go to the company now).
+   */
   async signCode(ctx: TenantContext, user: ScopeUser, id: string, ip: string | null) {
     const v = await this.viewer(user);
-    const { email, personId, org } = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    const { email, personId, org, mobile } = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const own = await ownOf(tx, c, v);
       const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, personId: own.personId ?? undefined } });
       if (!own.personId || !l) throw new NotFoundException('No such letter.');
-      const u = await tx.user.findFirstOrThrow({ where: { organizationId: c.organizationId, id: v.userId! }, select: { email: true } });
-      return { email: u.email, personId: own.personId, org: c.organizationId };
+      const u = await tx.user.findFirstOrThrow({ where: { organizationId: c.organizationId, id: v.userId! }, select: { id: true, email: true, mobileNumber: true, mobileVerifiedAt: true } });
+      const bySms = u.mobileNumber && u.mobileVerifiedAt && (await settingFor(tx, c, 'letters.accept.code_channel', { legalEntityId: l.legalEntityId })) === 'sms';
+      return { email: u.email, personId: own.personId, org: c.organizationId, mobile: bySms ? { to: u.mobileNumber!, userId: u.id } : null };
     });
-    return this.sendCode(org, id, personId, email, ip);
+    return this.sendCode(org, id, personId, email, ip, mobile && (await this.otp.channelAvailable('sms', org)) ? mobile : null);
   }
 
-  async sendCode(org: string, letterId: string, personId: string, email: string, ip: string | null) {
+  /** The code itself is never logged or stored: the OTP store keeps only its keyed hash, with the channel it went by. */
+  async sendCode(org: string, letterId: string, personId: string, email: string, ip: string | null, sms: { to: string; userId: string } | null = null) {
     await this.otp.reserveSend(`letter-sign:${org}:${personId}`, ip);
-    const code = await this.otp.issue(this.otpKey(org, letterId, personId), { email });
+    const code = await this.otp.issue(this.otpKey(org, letterId, personId), { email, channel: sms ? 'sms' : 'email' });
+    if (sms) {
+      // No email fallback: the evidence must say truly how the code went (a text that cannot go is never offered).
+      this.otp.deliver('sms', sms.to, code, 'mfa', org, { userId: sms.userId });
+      return { sent: true, channel: 'sms' as const, to: `${'•'.repeat(6)}${sms.to.slice(-4)}` };
+    }
     this.otp.deliver('email', email, code, 'mfa', org, { userId: '' });
-    return { sent: true, to: email.replace(/^(.).*(@.*)$/, '$1•••$2') };
+    return { sent: true, channel: 'email' as const, to: email.replace(/^(.).*(@.*)$/, '$1•••$2') };
   }
 
   async sign(ctx: TenantContext, user: ScopeUser, id: string, dto: { code: string; accept: boolean; disclosureAccepted?: boolean }, meta: { ip: string | null; device: string | null; assurance: string }) {
@@ -1234,10 +1508,13 @@ export class LettersService implements OnModuleInit {
     });
     const data = await this.otp.check(this.otpKey(org, id, personId), dto.code);
     if (!data) throw new UnauthorizedException('That code is not right or has expired. Ask for a new one.');
+    // Answer 3318 (2): the evidence and the certificate page say which way the code went.
+    if (data.channel === 'sms') ev = { ...ev, channel: 'sms' };
     const at = new Date();
     const pdf = await this.tenantPrisma.forTenant(ctx, (tx) => this.fileBytes(tx, org, l.fileId!));
+    let link: CosignLink | null = null;
     const copy = await acceptanceCopy(pdf, { title: l.title, referenceNo: l.referenceNo!, letterSha256: l.sha256!, who: ev.who, at: at.toISOString(), channel: ev.channel === 'email' ? 'email' : 'text message', ip: ev.ip, device: ev.device, assurance: ev.assurance });
-    await this.tenantPrisma.forTenant(ctx, async (tx) => {
+    link = await this.tenantPrisma.forTenant(ctx, async (tx) => {
       if (!(await tx.consentRecord.findFirst({ where: { organizationId: org, personId, purpose: 'esign', withdrawnAt: null } }))) {
         await tx.consentRecord.create({ data: { organizationId: org, personId, purpose: 'esign', noticeVersion: ESIGN_NOTICE, itemsShown: ['Electronic records', 'One-time code acceptance', 'Your copy'], evidence: { ip: ev.ip, device: ev.device, at: at.toISOString() } } });
       }
@@ -1249,7 +1526,10 @@ export class LettersService implements OnModuleInit {
       await tx.letterIssue.update({ where: { id }, data: { acceptedAt: at, acceptanceFileId: file.id } });
       await audit(tx, ctx, 'letter.accepted', 'letter_issue', id, evidence);
       await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'signature.completed', payload: { letterIssueId: id, personId } } });
+      // Answer 3327: the first extra signer's link goes out now (none: the letter is final with the acceptance).
+      return this.cosign.openStep(tx, org, id, 1);
     });
+    await this.cosign.sendLink(link);
     if (l.requestedBy) await this.notifications.notifySystem(ctx, [l.requestedBy], 'letter.signed', { entityType: 'letter_issue', entityId: id, contextText: `${l.title} was accepted`, linkPath: '/yx/people/letters' }, { subject: 'A letter was accepted', html: '<p>A letter you issued was accepted in YukthiX.</p>' }).catch(() => undefined);
     return { accepted: true, acceptedAt: at.toISOString() };
   }

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from './index';
+import { TermsProvider } from '../lib/terms';
 import { RoleHomeScreen } from '../screens/platform-a/shell-home';
 import { ApprovalsInboxPhone, ApprovalsInboxScreen, MyRequestsPhone, MyRequestsScreen } from '../screens/platform-a/inbox';
 import { MobileRequestsTabScreen } from '../screens/settings/mobile-me';
@@ -28,6 +29,18 @@ describe('Home', () => {
     expect(screen.getByText('इस हफ़्ते कौन छुट्टी पर है')).toBeInTheDocument();
     expect(screen.getByText('इस हफ़्ते आपकी टीम में कोई छुट्टी पर नहीं है।')).toBeInTheDocument();
     expect(screen.getAllByText('अभी आपके लिए कोई काम नहीं है।').length).toBeGreaterThan(0);
+  });
+  it('3306 (11): the goals card takes the company word (KRA) in Hindi and English; YukthiX words otherwise', () => {
+    const goalsLive = { ...(live as object), goals: [] } as never;
+    const kra = { goal: { one: 'KRA', many: 'KRAs' } };
+    const { unmount } = render(<TermsProvider terms={kra}><YxI18nProvider locale="hi"><RoleHomeScreen persona="employee" data={{ actions: [] }} live={goalsLive} /></YxI18nProvider></TermsProvider>);
+    expect(screen.getByText('KRAs और 1:1 बैठकें')).toBeInTheDocument();
+    unmount();
+    const again = hi(<RoleHomeScreen persona="employee" data={{ actions: [] }} live={goalsLive} />);
+    expect(screen.getByText('लक्ष्य और 1:1 बैठकें')).toBeInTheDocument();
+    again.unmount();
+    render(<TermsProvider terms={kra}><RoleHomeScreen persona="employee" data={{ actions: [] }} live={goalsLive} /></TermsProvider>);
+    expect(screen.getByText('KRAs and 1:1s')).toBeInTheDocument();
   });
   it('negative: English without the provider', () => {
     render(<RoleHomeScreen persona="employee" data={{ actions: [] }} live={live} />);

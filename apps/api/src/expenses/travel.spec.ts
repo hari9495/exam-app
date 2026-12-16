@@ -1,4 +1,28 @@
-import { DevFakeTravelPartner, NoTravelPartner, openBalance, settleClaim, travelPartnerFromEnv, tripBudget } from './travel';
+import { DevFakeTravelPartner, NoTravelPartner, lateNotice, perDiemSegments, openBalance, settleClaim, travelPartnerFromEnv, tripBudget } from './travel';
+
+describe('answer 3303 (3): per diem places from the trip legs', () => {
+  const leg = (fromCity: string, toCity: string, departOn: string, country = 'IN') => ({ fromCity, toCity, country, departOn });
+  it('one place per stop; the journey home adds to the last stop', () => {
+    expect(perDiemSegments('2026-11-02', '2026-11-07', [leg('Mumbai', 'Pune', '2026-11-02'), leg('Pune', 'Delhi', '2026-11-04'), leg('Delhi', 'Mumbai', '2026-11-07')])).toEqual([
+      { city: 'Pune', country: 'IN', from: '2026-11-02', days: 2 },
+      { city: 'Delhi', country: 'IN', from: '2026-11-04', days: 4 },
+    ]);
+  });
+  it('a one-way trip runs the last stop to the end; two legs on one day skip the place passed through', () => {
+    expect(perDiemSegments('2026-11-02', '2026-11-03', [leg('Mumbai', 'Dubai', '2026-11-02', 'AE')])).toEqual([{ city: 'Dubai', country: 'AE', from: '2026-11-02', days: 2 }]);
+    expect(perDiemSegments('2026-11-02', '2026-11-04', [leg('Mumbai', 'Delhi', '2026-11-02'), leg('Delhi', 'Agra', '2026-11-02')])).toEqual([{ city: 'Agra', country: 'IN', from: '2026-11-02', days: 3 }]);
+    expect(perDiemSegments('2026-11-02', '2026-11-04', [])).toEqual([]);
+  });
+});
+
+describe('answer 3303 (6): trip notice', () => {
+  it('flags fewer days than asked; enough days or off is fine', () => {
+    expect(lateNotice('2026-12-20', '2026-12-15', false, '7')).toEqual({ kind: 'domestic', needed: 7, given: 5 });
+    expect(lateNotice('2026-12-20', '2026-12-15', true, '14')).toEqual({ kind: 'international', needed: 14, given: 5 });
+    expect(lateNotice('2026-12-22', '2026-12-15', false, '7')).toBeNull();
+    expect(lateNotice('2026-12-16', '2026-12-15', false, 'off')).toBeNull();
+  });
+});
 
 describe('expenses E4: travel partner seam (XP-4.03)', () => {
   const leg = { fromCity: 'Bengaluru', toCity: 'Mumbai', departOn: '2026-11-02', mode: 'air', stayNights: 0 };

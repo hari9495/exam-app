@@ -70,3 +70,12 @@ export const commentsText = (c: readonly (string | null | undefined)[] | null | 
     .map((t, k) => (t ? `${DAY_NAMES[k]}: ${t}` : ''))
     .filter(Boolean)
     .join('\n');
+
+/** Answer 3300 (5): what is wrong with a week's total against its limits (null: fine, or not checked). */
+export function weekHoursProblem(totalMinutes: number, lim: { check: string; min: number | null; max: number | null }): string | null {
+  if (lim.check === 'off') return null;
+  const h = Math.round((totalMinutes / 60) * 100) / 100;
+  if (lim.min !== null && h < lim.min) return `The week has ${h} h, under the ${lim.min} h minimum`;
+  if (lim.max !== null && h > lim.max) return `The week has ${h} h, over the ${lim.max} h maximum`;
+  return null;
+}

@@ -104,6 +104,11 @@ export class LifeEventsService {
         if (back && ret >= back) out.push({ kind: 'return_to_work', subjectType: 'leave_request', subjectId: r.id, employeeId: r.employeeId, anchorOn: ret });
       }
     }
+    // Answer 3300 (1) / 3247: a pause's first day back starts the return-to-work tasks too.
+    if (back) {
+      const rows = await tx.longAbsence.findMany({ where: { organizationId: org, kind: 'pause', toOn: { gte: asDate(addDays(back, -1)) } }, select: { id: true, employeeId: true, toOn: true } });
+      out.push(...rows.map((r) => ({ kind: 'return_to_work' as const, subjectType: 'long_absence' as const, subjectId: r.id, employeeId: r.employeeId, anchorOn: addDays(iso(r.toOn), 1) })));
+    }
     if (!out.length) return out;
     const have = await tx.journey.findMany({ where: { organizationId: org, subjectId: { in: out.map((c) => c.subjectId) } }, select: { subjectId: true, kind: true } });
     return out.filter((c) => !have.some((h) => h.subjectId === c.subjectId && h.kind === c.kind));

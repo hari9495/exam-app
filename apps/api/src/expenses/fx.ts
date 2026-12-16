@@ -26,6 +26,11 @@ export function toPay(receiptAmount: Prisma.Decimal.Value, rate: Prisma.Decimal.
   return D(receiptAmount).mul(D(rate)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
 }
 
+/** Answer 3303 (11): an amount with the company's forex mark-up (percent, bank mark-up plus GST) added (2 places, half up). */
+export function withMarkup(amount: Prisma.Decimal.Value, pct: Prisma.Decimal.Value): string {
+  return D(amount).mul(D(100).add(D(pct))).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
+}
+
 /** How far an entered rate is from the reference, in percent (F12 flags above the company's tolerance, setting expense.fx_tolerance_pct, B18). */
 export function variancePct(entered: Prisma.Decimal.Value, reference: Prisma.Decimal.Value): string {
   return D(entered).sub(D(reference)).div(D(reference)).mul(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);

@@ -17,6 +17,8 @@ import YxTeamClaimsPage from './(app)/expenses/team/page';
 import YxExpenseToPayPage from './(app)/expenses/to-pay/page';
 import YxCardStatementsPage from './(app)/expenses/cards/page';
 import YxCardLinesPage from './(app)/expenses/card-lines/page';
+import YxPettyCashPage from './(app)/expenses/petty-cash/page';
+import YxBudgetsPage from './(app)/expenses/budgets/page';
 
 jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
 jest.mock('../../lib/api-client', () => ({ apiFetch: jest.fn() }));
@@ -61,6 +63,21 @@ describe('Settings › Expenses', () => {
     expect(screen.queryByRole('button', { name: 'Use the starters' })).toBeNull();
   });
 
+  it('answer 3303 (9): ticking "Ask for a description on every bill" saves it on the category; unticked it saves false', async () => {
+    const MEALS = { id: 'k1', code: 'meals', name: 'Meals', kind: 'spend', receiptAbove: '500', gstEligible: false, itcBlockedReason: null, taxable: 'never', ledgerCode: '6100', active: true, descriptionRequired: false, version: 1 };
+    const sent: Record<string, unknown>[] = [];
+    route({ ...EMPTY, 'GET /expenses/setup-check': { ready: true, problems: [] }, 'GET /expenses/categories': [MEALS], 'GET /rbac/me/permissions': ['expense.policy.manage'], 'GET /expenses/fx-rates': [], 'PUT /expenses/categories/k1': (_p: string, init: RequestInit) => (sent.push(JSON.parse(String(init.body))), MEALS) });
+    wrap(<YxExpenseSetupPage />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Receipts & over-limit' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save category' }));
+    await waitFor(() => expect(sent[0]).toMatchObject({ code: 'meals', descriptionRequired: false }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'Ask for a description on every bill' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save category' }));
+    await waitFor(() => expect(sent[1]).toMatchObject({ code: 'meals', descriptionRequired: true }));
+  });
+
   it('a new company copies the YukthiX starters', async () => {
     const posted: string[] = [];
     route({ ...EMPTY, 'GET /rbac/me/permissions': ['expense.policy.manage'], 'GET /expenses/fx-rates': [], 'POST /expenses/setup/from-starter': (p: string) => (posted.push(p), { categories: 11, tiers: 4, policies: 1, rates: 5 }) });
@@ -88,6 +105,15 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     expect(posted).toEqual([{ title: 'Mumbai client visit' }]);
   });
 
+  it('answer 3303 (13): the home offers WhatsApp updates once the company turned them on; the yes is saved', async () => {
+    const put = jest.fn(async () => ({ enabled: true, connected: true, mobile: true, optedIn: true }));
+    route({ ...LISTS, 'GET /expenses/me/home': { claims: [], waitingForMe: 0, toReview: null, toReceive: '0.00', team: null, payroll: { cutoffDay: 23, month: '2026-10' } }, 'GET /expenses/me/whatsapp': { enabled: true, connected: true, mobile: true, optedIn: false }, 'PUT /expenses/me/whatsapp': put });
+    wrap(<YxExpensesPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Get WhatsApp updates' }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(JSON.parse((put.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ optedIn: true });
+  });
+
   it('a claim page loads the claim and its categories, and sends it with its version', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     const sent: unknown[] = [];
@@ -95,6 +121,21 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     wrap(<YxClaimPage />);
     await userEvent.click(await screen.findByRole('button', { name: 'Submit claim' }));
     await waitFor(() => expect(sent).toEqual([{ version: 1 }]));
+  });
+
+  it('answer 3303 (1): a sent claim withdraws while the company allows it; once blocked after an approval, the reason shows instead', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const posted: string[] = [];
+    const SENT = { ...CLAIM, status: 'submitted', can: { ...CLAIM.can, edit: false, withdraw: true } };
+    route({ 'GET /expenses/claims/c1': SENT, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/withdraw': (p: string) => (posted.push(p), { ...CLAIM }) });
+    const { unmount } = wrap(<YxClaimPage />);
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Withdraw to change it' }))[0]);
+    await waitFor(() => expect(posted).toEqual(['/expenses/claims/c1/withdraw']));
+    unmount();
+    route({ 'GET /expenses/claims/c1': { ...SENT, can: { ...SENT.can, withdraw: false, withdrawLocked: true } }, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText(/does not let you withdraw a claim after an approver has approved it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Withdraw to change it' })).toBeNull();
   });
 
   it('my draft claim offers my saved expenses when adding a line; the ticked ones go to the claim (answer 2251)', async () => {
@@ -122,6 +163,80 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     wrap(<YxClaimPage />);
     await userEvent.click(await screen.findByRole('button', { name: 'Approve all' }));
     await waitFor(() => expect(sent).toEqual([{ decision: 'approve' }]));
+  });
+
+  it('answer 3303 (4): a claim with a bill older than the company accepts is refused with the reason; a recent one goes', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-08-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };
+    const text = 'Line 1: the bill is more than 60 days old; your company does not accept bills that old.';
+    let refuse = true;
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [LINE] }, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/submit': () => { if (refuse) throw Object.assign(new Error(text), { status: 400, body: { blockers: [{ lineId: 'l1', text }] } }); return { ...CLAIM, status: 'submitted' }; } });
+    wrap(<YxClaimPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit claim' }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+    refuse = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Submit claim' }));
+    expect(await screen.findByText('Claim submitted')).toBeInTheDocument();
+  });
+
+  it('answer 3303 (8): the claim shows who attended a meal; a line without names shows no such row', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, attendees: ['Asha Rao', 'Vikram'], hasReceipt: false, selfDeclared: true, claimed: '900.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [LINE, { ...LINE, id: 'l2', lineNo: 2, attendees: [] }] }, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText('Asha Rao, Vikram')).toBeInTheDocument();
+    expect(screen.getAllByText('Who attended')).toHaveLength(1);
+  });
+
+  it("answer 3303 (11): a foreign bill shows the company's forex mark-up when one was added; none when not", async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Souk', city: 'Dubai', country: 'AE', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '235.46', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1, fx: { currency: 'AED', amount: '10.00', rate: '22.75000000', source: 'company_table', rateDate: '2026-09-28', variancePct: null, markupPct: '3.5', hasProof: false } };
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [LINE] }, 'GET /expenses/categories': [] });
+    const { unmount } = wrap(<YxClaimPage />);
+    expect(await screen.findByText(/plus the company's 3.5 % forex mark-up/)).toBeInTheDocument();
+    unmount();
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [{ ...LINE, claimed: '227.50', fx: { ...LINE.fx, markupPct: null } }] }, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText(/company rate/)).toBeInTheDocument();
+    expect(screen.queryByText(/forex mark-up/)).toBeNull();
+  });
+
+  it('answer 3303 (3): "Add per diem from the trip" posts to the claim; a refusal shows its reason', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const posted: string[] = [];
+    let refuse = false;
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, tripId: 't1', can: { ...CLAIM.can, perDiemFromTrip: true } }, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/per-diem-from-trip': (p: string) => { if (refuse) throw new Error('The per diem from this trip is already on the claim.'); posted.push(p); return CLAIM; } });
+    wrap(<YxClaimPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add per diem from the trip' }));
+    await waitFor(() => expect(posted).toEqual(['/expenses/claims/c1/per-diem-from-trip']));
+    refuse = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Add per diem from the trip' }));
+    expect((await screen.findAllByText('The per diem from this trip is already on the claim.')).length).toBeGreaterThan(0);
+  });
+
+  it('answer 3303 (12): a per diem line shows its supplement; a meals bill the per diem covers is refused with the reason', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const PD = { id: 'l1', lineNo: 1, categoryCode: 'per_diem', spentOn: '2026-10-01', merchant: null, city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: false, claimed: '1800.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: { fullDays: 1, partialDays: 0, meals: {}, ratePerDay: '1200.00', supplement: { label: 'Own stay', amount: '600.00' } }, ocr: null, gst: null, version: 1 };
+    const text = 'Line 2: Meals on a trip is covered by the per diem. Claim the per diem instead.';
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, tripId: 't1', lines: [PD, { ...PD, id: 'l2', lineNo: 2, categoryCode: 'meals', perDiem: null, claimed: '300.00' }] }, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/submit': () => { throw Object.assign(new Error(text), { status: 400, body: { blockers: [{ lineId: 'l2', text }] } }); } });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText(/plus Own stay ₹600.00/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit claim' }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  });
+
+  it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };
+    const REVIEW = { ...CLAIM, status: 'submitted', submittedAt: '2026-10-10T05:00:00Z', tripId: 't1', lines: [LINE], can: { own: false, edit: false, withdraw: false, decide: true, changeAmounts: true, review: false } };
+    route({ 'GET /expenses/claims/c1': { ...REVIEW, flags: [{ id: 'f1', lineId: 'l1', kind: 'outside_trip', detail: 'Line 1 is dated 2026-10-01, outside the trip (2026-10-05 to 2026-10-08).', status: 'open', note: null }] }, 'GET /expenses/categories': [] });
+    const { unmount } = wrap(<YxClaimPage />);
+    expect((await screen.findAllByText(/Outside the trip dates/)).length).toBeGreaterThan(0);
+    unmount();
+    route({ 'GET /expenses/claims/c1': REVIEW, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    await screen.findByRole('button', { name: 'Approve all' });
+    expect(screen.queryByText(/Outside the trip dates/)).toBeNull();
   });
 
   it('a person who pays claims sees the finance view with what is to pay', async () => {
@@ -165,6 +280,18 @@ describe('Trips and advances (M05 batch E4)', () => {
       ['/workflow/approvals/tasks/task1/decide', { decision: 'approve' }],
       ['/expenses/claims', { title: 'Pune distributor meetings', tripId: 't1' }],
     ]);
+  });
+
+  it('answer 3303 (6): a trip sent with too little notice shows the late-notice warning; without it there is none', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 't1' });
+    route({ 'GET /expenses/trips/t1': { ...TRIP, lateNotice: { kind: 'domestic', needed: 7, given: 2 } } });
+    const { unmount } = wrap(<YxTripPage />);
+    expect(await screen.findByText("2 days' notice; your company asks for 7 days for domestic trips. It can still be approved.")).toBeInTheDocument();
+    unmount();
+    route({ 'GET /expenses/trips/t1': { ...TRIP, lateNotice: null } });
+    wrap(<YxTripPage />);
+    expect(await screen.findByText('Pune distributor meetings')).toBeInTheDocument();
+    expect(screen.queryByText('Late notice')).toBeNull();
   });
 
   it('finance records a payment with the advance version', async () => {
@@ -305,3 +432,66 @@ describe('Card statements (EXP-08, the designed screen with live data)', () => {
     await waitFor(() => expect(posted).toEqual([{ choice: 'personal', version: 2 }]));
   });
 });
+
+describe('Expenses › Petty cash (answer 3303 (7))', () => {
+  const BOX = { id: 'b1', name: 'Pune office', holder: { id: 'e1', name: 'Meera Joshi' }, currency: 'INR', status: 'open', balance: '2000.00', reconcile: { period: '2026-11', expected: '2000.00' }, can: { topUp: true, spend: false, reconcile: true }, entries: [{ id: 't1', kind: 'top_up', status: 'pending', amount: '500.00', onDate: '2026-11-20', categoryCode: null, description: null, hasBill: false, period: null, expected: null, difference: null, reason: null, requestedBy: 'Meera Joshi', decidedBy: null, canDecide: true }] };
+  it('finance sees the boxes, opens one and approves a waiting top-up', async () => {
+    const push = jest.fn();
+    (useRouter as jest.Mock).mockReturnValue({ push, replace: jest.fn() });
+    const decide = jest.fn(async () => BOX);
+    route({ 'GET /expenses/petty-cash': { enabled: true, finance: true, boxes: [{ ...BOX, topUpsWaiting: 1, lastReconciled: null }] } });
+    const { unmount } = wrap(<YxPettyCashPage />);
+    expect(await screen.findByText('Pune office')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(push).toHaveBeenCalledWith('/yx/expenses/petty-cash?id=b1');
+    unmount();
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('id=b1'));
+    route({ 'GET /expenses/petty-cash': { enabled: true, finance: true, boxes: [] }, 'GET /expenses/petty-cash/b1': BOX, 'POST /expenses/petty-cash/b1/top-ups/t1/decide': decide });
+    wrap(<YxPettyCashPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decide).toHaveBeenCalled());
+    expect(JSON.parse((decide.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ decision: 'approve' });
+  });
+
+  it('the holder is refused approving their own top-up: the server says why, nothing changes', async () => {
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('id=b1'));
+    const text = 'You hold this box, so you can’t approve its top-up. Another finance person decides.';
+    route({ 'GET /expenses/petty-cash': { enabled: true, finance: true, boxes: [] }, 'GET /expenses/petty-cash/b1': BOX, 'POST /expenses/petty-cash/b1/top-ups/t1/decide': () => { throw Object.assign(new Error(text), { status: 403 }); } });
+    wrap(<YxPettyCashPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  });
+
+  it('off: the page says so', async () => {
+    route({ 'GET /expenses/petty-cash': { enabled: false, finance: false, boxes: [] } });
+    wrap(<YxPettyCashPage />);
+    expect(await screen.findByText('Petty cash is off.')).toBeInTheDocument();
+  });
+});
+
+describe('Expenses › Budgets (answer 3313 (1))', () => {
+  const ROW = { id: 'g1', scopeType: 'category', scopeKey: 'meals', label: 'Meals', fromOn: '2026-11-01', toOn: '2026-11-30', amount: '50000.00', currency: 'INR', used: '41000.00', left: '9000.00', pct: 82, version: 3 };
+  const LIST = { mode: 'warn', warnPct: 80, canEdit: true, options: { category: [{ value: 'meals', label: 'Meals' }], department: [], cost_centre: [] }, budgets: [ROW] };
+
+  it('finance sees budget against actual and changes a budget with its version', async () => {
+    const patch = jest.fn(async () => LIST);
+    route({ 'GET /expenses/budgets': LIST, 'PATCH /expenses/budgets/g1': patch });
+    wrap(<YxBudgetsPage />);
+    expect(await screen.findByRole('meter', { name: 'Meals used' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: /Budget/ });
+    await userEvent.clear(box);
+    await userEvent.type(box, '60000');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(JSON.parse((patch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ amount: '60000', version: 3 });
+  });
+
+  it('someone who is neither finance nor a manager is told so', async () => {
+    route({ 'GET /expenses/budgets': () => { throw Object.assign(new Error('Budgets are for finance and managers.'), { status: 403 }); } });
+    wrap(<YxBudgetsPage />);
+    expect(await screen.findByText(/budgets/i, { selector: 'h2, h3, p' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set a budget' })).toBeNull();
+  });
+});
+

@@ -131,6 +131,7 @@ export function jobDetail(job: PublicJob, slug: string, fallbackId: string) {
     slug,
     pay: job.salary ? { min: job.salary.min, max: job.salary.max, period: `a ${job.salary.period}`, currency: job.salary.currency } : null,
     about: job.jobDescription ?? '',
+    aboutHtml: job.jobDescriptionHtml ?? null,
     // Careers answer 353: shown on the job page only when the job sets them.
     experience: job.experience ?? null,
     closesOn: job.applyBy ? new Date(`${job.applyBy}T00:00:00`) : null,

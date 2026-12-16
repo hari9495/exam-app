@@ -195,6 +195,12 @@ export class AttendanceOpsController {
     return this.ops.hoursReport(ctx, this.user(req), q.month, q.legalEntityId);
   }
 
+  // Answer 3311 (1): absent days in a row (a manager's team, or attendance.view in scope).
+  @Get('reports/absent-runs')
+  absentRuns(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: EntityQueryDto) {
+    return this.ops.absentRunsReport(ctx, this.user(req), q.legalEntityId);
+  }
+
   @Get('reports/night')
   @RequirePermissions('attendance.view')
   nightRegister(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: OpsMonthQueryDto) {

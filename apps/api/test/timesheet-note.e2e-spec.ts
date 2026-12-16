@@ -133,7 +133,8 @@ describe('Timesheet comment per day (1787)', () => {
     ids.kav = await project('KAV', { billingModel: 'time_material', clientId: ids.ka, managerUserId: users.pmB, clientApprovesHours: true });
     ids.int = await project('INT', { billingModel: 'non_billable' });
     for (const [pid, percent] of [['nrp', 50], ['kav', 50], ['int', 10]] as const) await api('pmA', 'post', `/projects/${ids[pid]}/allocations`).send({ employeeId: ids.empEmp, fromOn: week, percent }).expect(want(201));
-    await api('pmA', 'post', `/projects/${ids.int}/allocations`).send({ employeeId: ids.peerEmp, fromOn: week, percent: 10 }).expect(want(201));
+    // From the week before: the 3300 (5)/(6) tests log hours in it.
+    await api('pmA', 'post', `/projects/${ids.int}/allocations`).send({ employeeId: ids.peerEmp, fromOn: addDays(week, -7), percent: 10 }).expect(want(201));
   }, 300_000);
 
   afterAll(async () => {
@@ -248,5 +249,71 @@ describe('Timesheet comment per day (1787)', () => {
       await owner.$disconnect();
     }
     expect(await inA((tx) => tx.timesheetLine.findUniqueOrThrow({ where: { id: line.id }, select: { note: true, dayComments: true } }))).toEqual({ note: null, dayComments: ['', '', 'Old row note', '', '', '', ''] });
+  });
+
+  // Answer 3300 (6): hours on a holiday or a full day of leave: warn by default (the approver is told), block refuses the
+  // week, allow says nothing; a location may differ; only settings holders change it.
+  it('3300 (6): hours on a holiday: warn tells the approver, block refuses, a location may allow', async () => {
+    await setRule([{ key: 'timesheet.note.required', value: 'off' }]);
+    const wk = addDays(week, -7);
+    await inA(async (tx) => {
+      const cal = (await tx.holidayCalendar.findFirst({ where: { locationId: null } })) ?? (await tx.holidayCalendar.create({ data: { organizationId: org.A.id, name: 'Company holidays' } }));
+      await tx.holiday.create({ data: { organizationId: org.A.id, calendarId: cal.id, holidayOn: day(wk), name: 'Founders day' } });
+    });
+    const line = [{ projectId: ids.int, activity: null, billable: false, minutes: [120, 60, 0, 0, 0, 0, 0] }];
+    expect((await api('peer', 'get', `/time/me/timesheet?week=${wk}`).expect(want(200))).body.offDayHours).toBe('warn');
+    await api('peer', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'tenant', value: 'block' }).expect(403);
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'tenant', value: 'sometimes' }).expect(400);
+    // Block: refused, naming the day; the week stays a draft.
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'tenant', value: 'block' }).expect(want(200));
+    await api('peer', 'put', '/time/me/timesheet').send({ week: wk, lines: line }).expect(want(200));
+    const no = (await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(400)).body;
+    expect(no.code).toBe('OFF_DAY_HOURS');
+    expect(no.message).toMatch(/Mon [^(]+\(Founders day, 2 h\)/);
+    expect(no.message).not.toMatch(/Tue/);
+    // The person's location allows it: the week goes with no warning.
+    const loc = (await inA((tx) => tx.employeeAssignment.findFirstOrThrow({ where: { employeeId: ids.peerEmp } }))).locationId;
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'location', scopeId: loc, value: 'allow' }).expect(want(200));
+    expect((await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(want(200))).body.warnings).toEqual([]);
+    // Warn: the week goes, the person and the approver are told (kept in the audit).
+    const sid = (await inA((tx) => tx.timesheet.findFirstOrThrow({ where: { employeeId: ids.peerEmp, weekStart: day(wk) } }))).id;
+    await api('peer', 'post', `/time/me/timesheet/${sid}/withdraw`).expect(want(200));
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'location', scopeId: loc, value: 'warn' }).expect(want(200));
+    const sent = (await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(want(200))).body;
+    expect(sent.warnings).toEqual([expect.stringMatching(/^Hours on a holiday or a day of leave: Mon .*Founders day/)]);
+    const logged = await inA((tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'time.timesheet.submitted', entityId: sid }, orderBy: { createdAt: 'desc' } }));
+    expect(logged.metadataJson).toMatch(/Founders day/);
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'tenant', value: 'warn' }).expect(want(200));
+  });
+
+  // Answer 3300 (5): the week's minimum and maximum hours, off by default; warn tells the approver, block refuses; the
+  // minimum loses a fifth for each weekday on holiday (Founders day above).
+  it('3300 (5): weekly minimum and maximum hours: off by default, warn, block, lowered for a holiday', async () => {
+    const wk = addDays(week, -7);
+    const set = (key: string, value: string) => api('admin', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(want(200));
+    expect((await api('peer', 'get', `/time/me/timesheet?week=${wk}`).expect(want(200))).body.weekHours).toEqual({ check: 'off', min: null, max: null });
+    await api('peer', 'put', '/org/settings').send({ key: 'timesheet.week_hours.check', scopeType: 'tenant', value: 'block' }).expect(403);
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.week_hours.min', scopeType: 'tenant', value: '33' }).expect(400);
+    await set('timesheet.week_hours.check', 'block');
+    await set('timesheet.week_hours.min', '40');
+    // Monday is Founders day: 40 h less a fifth = 32 h.
+    expect((await api('peer', 'get', `/time/me/timesheet?week=${wk}`).expect(want(200))).body.weekHours).toEqual({ check: 'block', min: 32, max: null });
+    const sid = (await inA((tx) => tx.timesheet.findFirstOrThrow({ where: { employeeId: ids.peerEmp, weekStart: day(wk) } }))).id;
+    await api('peer', 'post', `/time/me/timesheet/${sid}/withdraw`).expect(want(200));
+    await set('timesheet.off_day_hours', 'allow');
+    const week31 = [{ projectId: ids.int, activity: null, billable: false, minutes: [0, 480, 480, 480, 420, 0, 0] }];
+    await api('peer', 'put', '/time/me/timesheet').send({ week: wk, lines: week31 }).expect(want(200));
+    const no = (await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(400)).body;
+    expect(no).toMatchObject({ code: 'WEEK_HOURS' });
+    expect(no.message).toMatch(/^The week has 31 h, under the 32 h minimum/);
+    // Over a maximum is refused too; at the limits it goes.
+    await set('timesheet.week_hours.max', '40');
+    await api('peer', 'put', '/time/me/timesheet').send({ week: wk, lines: [{ ...week31[0], minutes: [0, 600, 600, 600, 660, 0, 0] }] }).expect(want(200));
+    expect((await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(400)).body.message).toMatch(/^The week has 41 h, over the 40 h maximum/);
+    // Warn: the same week goes, and the person is told.
+    await set('timesheet.week_hours.check', 'warn');
+    expect((await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(want(200))).body.warnings).toEqual(['The week has 41 h, over the 40 h maximum']);
+    await set('timesheet.week_hours.check', 'off');
+    await set('timesheet.off_day_hours', 'warn');
   });
 });

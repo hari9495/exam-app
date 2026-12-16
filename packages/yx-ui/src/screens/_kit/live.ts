@@ -67,6 +67,7 @@ export { PAY_ACCESS_DAYS, PayAccessDialog, PayAccessNote, PayAccessRequests, typ
 export { DocumentVerificationQueue, type LiveDocQueue } from '../people/documents';
 export { BulkLetterWizard, IssuedLettersRegister, type LiveBulkLetters, type LiveLetters } from '../people/documents';
 export { LetterTemplatesList, type LiveLetterTemplates, type TemplateSpec } from '../people/documents';
+export { LetterCosignScreen, type CosignView, type LetterCosignProps } from '../people/letter-cosign';
 // PPL-30 Me › Documents and letters: uploads, letters and pay documents in one list, with expiring share links.
 export { MyDocuments, MyDocumentsPhone, type LiveMyDocuments, type MyDocSource, type MyLetter, type MyPayDocument } from '../people/documents';
 // PPL-31 Me › Request a certificate: the kinds the company switched on, made at once or sent to HR.
@@ -82,6 +83,7 @@ export { AssetLicencesScreen, type LicenceInput, type LicenceRow, type LiveLicen
 // Answer 2715: asset bookings (mine, and IT's list).
 export { AssetBookingsScreen, MyAssetBookingsScreen, type BookingInput, type FreeAssets, type ItBookingRow, type LiveItBookings, type LiveMyBookings, type MyBookingRow, type TakeBackInput } from '../people/asset-bookings';
 // IT assets part 1 (answer 2712): Settings 2.8 Assets, the company's asset categories.
+export { ExitInterviewFormDrawer, exitInterviewFormPage, EXIT_INTERVIEW_FORM_KEY, type ExitInterviewForms, type ExitInterviewFormInput } from '../settings/exit-interview-form-live';
 export { AssetCategoryDrawer, assetSettingsPage, type AssetCategoryInput, type AssetCategoryRow } from '../settings/asset-settings-live';
 // People › Import (PPL-07), Buddies (PPL-41), Succession (PPL-26) and Union register (PPL-39) with live data.
 export { EmployeeImportWizard } from '../people/changes';
@@ -103,6 +105,10 @@ export { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDe
 export { AiBuildPanelScreen, RunDetailScreen, RunLogScreen, TemplateGalleryScreen, WorkflowStudioScreen, WorkflowVersionsScreen, type LiveRunDetail, type LiveRunLog, type LiveRunRow } from '../platform-b/studio-screens';
 export { LiveWorkflowsScreen, type LiveTemplates, type LiveWorkflowStudio, type LiveWorkflowVersions, type LiveWorkflows, type WorkflowDryRun, type WorkflowRecord, type WorkflowRow, type WorkflowRecordType } from '../platform-b/workflows-live';
 export type { FlowLayout, ServerDefinition } from '../../lib/workflow-flow';
+// Answer 3332: custom buttons (Settings › Custom buttons, and the bar on record pages).
+export { CustomButtonBar, CustomButtonsScreen, type CustomButton, type CustomButtonInput, type CustomButtonsProps, type RecordButton } from '../platform-b/custom-buttons-screens';
+// Answer 3332 (2): web forms (Settings › Web forms with the review list, and the public form page).
+export { PublicWebFormScreen, WebFormsScreen, embedSnippet, type PublicWebForm, type PublicWebFormSend, type WebFormEntryDetail, type WebFormEntryRow, type WebFormInput, type WebFormRow, type WebFormTarget, type WebFormsProps } from '../platform-b/web-forms-screens';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.
@@ -127,6 +133,8 @@ export {
   type LivePlayer,
   type LivePlayerItem,
   type LiveRule,
+  type LivePlan,
+  type PlanInput as LearningPlanInput,
   type LiveRules,
   type LiveTeamLearning,
   type RuleInput as LearningRuleInput,
@@ -160,6 +168,10 @@ export { ReportLibraryScreen } from '../proctoring/analytics';
 export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
 export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
+// Answer 3336: Analytics home (ANL-01), dashboards (ANL-03) and Ask (ANL-09).
+export { AnalyticsHomeScreen, AskAnalyticsScreen, DashboardBuilderScreen } from '../proctoring/analytics';
+export type { AskAnswer, AskTurn, LiveAskAnalytics } from '../proctoring/ask-analytics-live';
+export { PERIOD_LABEL as DASH_PERIOD_LABEL, type DashCard, type DashChart, type DashPeriod, type DashSeries, type DashShare, type DashWidgetQuery, type LiveAnalyticsHome, type LiveDashWidget, type LiveDashboardBuilder } from '../proctoring/dashboards-live';
 // Report builder part 4 (ANL-07): the live metric catalogue and calculated metrics.
 export { MetricCatalogueScreen } from '../proctoring/analytics';
 export { type LiveMetricCatalogue, type MetricCatalogueView, type CatalogueMetric, type MetricDraftInput, type MetricPreview } from '../proctoring/metric-catalogue-live';
@@ -171,6 +183,8 @@ export { CompanyDocumentsScreen } from '../people/company-docs';
 export type { CompanyDocRow, CompanyDocsData, LiveCompanyDocs, UploadInput } from '../people/company-docs';
 // G4 (2690-2692): scheduled report emails and the export log (ANL-08).
 export { SchedulesScreen } from '../proctoring/analytics';
+// Answers 3316 (1), 3317 (4): metric alerts.
+export { LiveMetricAlertsScreen, type AlertDay, type LiveMetricAlerts, type MetricAlertInput, type MetricAlertRow } from '../proctoring/metric-alerts-live';
 export type { LiveExportRow, LiveImportRow, LiveReportSchedules, LiveScheduleRow, ScheduleFrequency } from '../proctoring/report-schedules-live';
 // T2-E 51 (answer 2874): Home cards for a window that is closing.
 export { HomeReminderCards, dismissedToday, dismissForToday, type HomeReminder } from '../platform-a/home-reminders';

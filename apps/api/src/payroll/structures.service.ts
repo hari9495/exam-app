@@ -1,3 +1,5 @@
+import { fxRateFor } from '../expenses/setup.service';
+import { settingFor } from '../people/probation';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -11,6 +13,7 @@ import { StatutoryRulesService } from '../statutory/statutory.service';
 import { StatutoryError, empDefaults, inForce, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf } from '../time/time-core';
 import { addDays } from '../time/time-maths';
+import { issueEach } from '../documents/letters/bulk-issue';
 import { PayDocumentsService } from './documents.service';
 import { CompensationChangeDto, CompensationInputDto, ComponentDto, FormulaCheckDto, LetterDto, StatutoryProfileDto, TemplateDto, TemplateVersionDto } from './dto-5b';
 import { entitiesFor, payScope, payViewer, requireEntity, requireSelf } from './pay-access';
@@ -408,6 +411,34 @@ export class PayStructuresService {
     return out;
   }
 
+  /**
+   * Answer 3300 (7): the currency a person's net pay is paid in (HR with the salary grant; never one's own). Pay stays
+   * worked out in rupees: PF, ESI, professional tax and income tax never see the other currency. Only where the company
+   * turned it on, and only a currency with a rate to rupees in the company's rate table (INR is always allowed).
+   */
+  setPayCurrency(ctx: TenantContext, user: ScopeUser, employeeId: string, currency: string, reason: string) {
+    return this.history.viewer(user).then((v) =>
+      this.history.run(ctx, async (tx, c) => {
+        requireSelf(v);
+        const today = todayIst();
+        const e = await this.employmentOn(tx, c.organizationId, employeeId, today);
+        if (!(await this.history.reachesFrom(tx, c, v, 'employee.salary.manage', e, today))) throw new NotFoundException('Not found');
+        if ((await this.history.ownEmployeeId(tx, c, v)) === employeeId) throw new ForbiddenException('Someone else changes your own pay (YX-SEC-11).');
+        if (currency !== 'INR' && (await settingFor(tx, c, 'payroll.pay_currency.enabled', { legalEntityId: e.legalEntityId })) !== 'on') throw new BadRequestException('Your company pays in rupees only. Turn on "Pay some people in another currency" in Settings › Payroll first.');
+        if (currency !== 'INR' && !(await fxRateFor(tx, c.organizationId, currency, 'INR', today)) && !(await fxRateFor(tx, c.organizationId, 'INR', currency, today))) throw new BadRequestException(`There is no ${currency} to INR rate yet. Add one in Expenses › Exchange rates first.`);
+        if (e.payCurrency === currency) return { employeeId, payCurrency: currency, changed: false };
+        await tx.employment.update({ where: { id: e.id }, data: { payCurrency: currency } });
+        await audit(tx, c, 'payroll.pay_currency.changed', 'employee', employeeId, { from: e.payCurrency, to: currency, reason });
+        return { employeeId, payCurrency: currency, changed: true };
+      }),
+    );
+  }
+
+  /** Answer 3300 (8): the company's kinds of pay change (company-wide list). */
+  revisionReasons(ctx: TenantContext) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => ({ reasons: (await settingFor(tx, c, 'payroll.revision.reasons', { legalEntityId: '' })).split(',').map((x) => x.trim()).filter(Boolean) }));
+  }
+
   /** A new or revised compensation: a P06 change (approved by someone else) with its breakup kept by change id. */
   change(ctx: TenantContext, user: ScopeUser, dto: CompensationChangeDto) {
     return this.history.viewer(user).then((v) =>
@@ -417,11 +448,15 @@ export class PayStructuresService {
         if (!(await this.history.reachesFrom(tx, c, v, 'employee.salary.manage', e, dto.effectiveDate))) throw new NotFoundException('Not found');
         if ((await this.history.ownEmployeeId(tx, c, v)) === dto.employeeId) throw new ForbiddenException('Someone else changes your own pay (YX-SEC-11).');
         await payScope(tx, [e.legalEntityId]);
+        // Answer 3300 (8): the kind of change, as the company lists it (its own words kept).
+        const kinds = (await settingFor(tx, c, 'payroll.revision.reasons', { legalEntityId: e.legalEntityId })).split(',').map((x) => x.trim()).filter(Boolean);
+        const revisionReason = dto.revisionReason ? kinds.find((k) => k.toLowerCase() === dto.revisionReason!.toLowerCase()) : undefined;
+        if (dto.revisionReason && !revisionReason) throw new BadRequestException('Choose a kind of pay change from your company\'s list.');
         const { b, components } = await this.work(tx, c.organizationId, e, dto);
         const { ch } = await this.history.createChange(tx, c, v, { employeeId: dto.employeeId, changeType: 'salary_revision', effectiveDate: dto.effectiveDate, payload: { compensation: { currency: 'INR', annualCtc: b.annualCtc.toFixed(2) } }, reason: dto.reason, overrideReason: dto.overrideReason });
         await payScope(tx, [e.legalEntityId]);
         const pkg = await tx.compensationPackage.create({
-          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId: e.employeeId, employmentId: e.id, changeId: ch.id, templateVersionId: dto.templateVersionId, entryMode: dto.entryMode, payBasis: dto.payBasis ?? 'monthly', annualCtc: b.annualCtc, rate: dto.rate ?? null, otMultiplier: dto.otMultiplier ?? null, holidayMultiplier: dto.holidayMultiplier ?? null, monthlyGross: b.monthlyGross, minWageCheck: (breakupJson(b).minWage ?? {}) as Prisma.InputJsonValue, codeWageAddBack: b.codeWageAddBack, createdBy: c.userId },
+          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId: e.employeeId, employmentId: e.id, changeId: ch.id, templateVersionId: dto.templateVersionId, revisionReason: revisionReason ?? null, entryMode: dto.entryMode, payBasis: dto.payBasis ?? 'monthly', annualCtc: b.annualCtc, rate: dto.rate ?? null, otMultiplier: dto.otMultiplier ?? null, holidayMultiplier: dto.holidayMultiplier ?? null, monthlyGross: b.monthlyGross, minWageCheck: (breakupJson(b).minWage ?? {}) as Prisma.InputJsonValue, codeWageAddBack: b.codeWageAddBack, createdBy: c.userId },
         });
         await tx.compensationLine.createMany({ data: b.lines.map((l) => ({ organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId: e.employeeId, packageId: pkg.id, componentId: components.find((x) => x.code === l.code)!.id, monthly: l.monthly, annual: l.annual, citation: l.citation ? (l.citation as unknown as Prisma.InputJsonValue) : Prisma.DbNull })) });
         // No amounts in the audit log (Confidential).
@@ -461,7 +496,13 @@ export class PayStructuresService {
         const proofsPending = tax ? await tx.taxDeclarationLine.count({ where: { organizationId: c.organizationId, workspaceId: tax.id, proofStatus: 'pending' } }) : 0;
         // The next pay change already approved for a later date (a scheduled revision or promotion with pay).
         const next = (await tx.employeeChange.findMany({ where: { organizationId: c.organizationId, employeeId, status: 'scheduled', effectiveDate: { gt: asDate(asOn) } }, orderBy: { effectiveDate: 'asc' }, select: { effectiveDate: true, payload: true } })).find((x) => (x.payload as { compensation?: { annualCtc?: string } } | null)?.compensation?.annualCtc);
+        // Answer 3300 (7): the currency net pay is paid in (pay itself is always worked out in rupees).
+        const enabled = (await settingFor(tx, c, 'payroll.pay_currency.enabled', { legalEntityId: e.legalEntityId })) === 'on';
+        // The currencies with a rate to rupees in the company's table (either direction), for HR's choice.
+        const pairs = enabled && own !== employeeId ? await tx.fxRate.findMany({ where: { organizationId: c.organizationId, OR: [{ quote: 'INR' }, { base: 'INR' }] }, distinct: ['base', 'quote'], select: { base: true, quote: true } }) : [];
+        const payCurrency = { currency: e.payCurrency, enabled, choices: [...new Set(['INR', ...pairs.map((p) => (p.base === 'INR' ? p.quote : p.base))])].sort() };
         return {
+          payCurrency,
           lastNetPay: slip ? { month: slip.periodStart.toISOString().slice(0, 7), net: slip.net.toFixed(2), paid: slip.paymentStatus === 'paid', paidOn: paidOn ? iso(paidOn.recordedAt) : null } : null,
           taxRegime: tax ? { regime: tax.regime, taxYear: tax.taxYear, proofsPending } : null,
           next: next ? { annualCtc: String((next.payload as { compensation: { annualCtc: string } }).compensation.annualCtc), from: iso(next.effectiveDate) } : null,
@@ -500,7 +541,7 @@ export class PayStructuresService {
         }
         const comps = await tx.compensation.findMany({ where: { organizationId: org, employmentId: e.id, supersededAt: null }, orderBy: { validFrom: 'desc' }, take: 100 });
         const changes = await tx.employeeChange.findMany({ where: { organizationId: org, employmentId: e.id, OR: [{ id: { in: comps.map((x) => x.changeId) } }, { status: { in: ['pending', 'rejected'] }, changeType: 'salary_revision' }] }, orderBy: { requestedAt: 'desc' }, take: 200 });
-        const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, changeId: { in: changes.map((x) => x.id) } }, select: { changeId: true, templateVersionId: true, payBasis: true } });
+        const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, changeId: { in: changes.map((x) => x.id) } }, select: { changeId: true, templateVersionId: true, payBasis: true, revisionReason: true } });
         const vers = await tx.salaryTemplateVersion.findMany({ where: { organizationId: org, id: { in: pkgs.map((x) => x.templateVersionId).filter((x): x is string => !!x) } }, select: { id: true, templateId: true, version: true } });
         const tpls = await tx.salaryTemplate.findMany({ where: { organizationId: org, id: { in: vers.map((x) => x.templateId) } }, select: { id: true, name: true } });
         const userIds = [...new Set(changes.flatMap((x) => [x.requestedBy, x.decidedBy]).filter((x): x is string => !!x))];
@@ -515,11 +556,11 @@ export class PayStructuresService {
           ...comps.map((x, i) => {
             const ch = changes.find((k) => k.id === x.changeId);
             const before = comps[i + 1];
-            return { kind: 'salary' as const, changeId: x.changeId, status: 'approved', validFrom: iso(x.validFrom), validTo: iso(x.validTo), annualCtc: x.annualCtc.toFixed(2), previousCtc: before ? before.annualCtc.toFixed(2) : null, changeType: ch?.changeType ?? null, reason: ch?.reason ?? null, requestedBy: who(ch?.requestedBy ?? null), requestedAt: ch?.requestedAt ?? null, decidedBy: who(ch?.decidedBy ?? null), decidedAt: ch?.decidedAt ?? null, template: template(x.changeId) };
+            return { kind: 'salary' as const, changeId: x.changeId, status: 'approved', validFrom: iso(x.validFrom), validTo: iso(x.validTo), annualCtc: x.annualCtc.toFixed(2), previousCtc: before ? before.annualCtc.toFixed(2) : null, changeType: ch?.changeType ?? null, reason: ch?.reason ?? null, revisionReason: pkgs.find((k) => k.changeId === x.changeId)?.revisionReason ?? null, requestedBy: who(ch?.requestedBy ?? null), requestedAt: ch?.requestedAt ?? null, decidedBy: who(ch?.decidedBy ?? null), decidedAt: ch?.decidedAt ?? null, template: template(x.changeId) };
           }),
           ...changes
             .filter((k) => !comps.some((x) => x.changeId === k.id) && ['pending', 'rejected'].includes(k.status))
-            .map((k) => ({ kind: 'request' as const, changeId: k.id, status: k.status, validFrom: iso(k.effectiveDate), validTo: null, annualCtc: ctcOf(k), previousCtc: null, changeType: k.changeType, reason: k.reason, requestedBy: who(k.requestedBy), requestedAt: k.requestedAt, decidedBy: who(k.decidedBy), decidedAt: k.decidedAt, template: template(k.id), decisionNote: k.decisionNote })),
+            .map((k) => ({ kind: 'request' as const, changeId: k.id, status: k.status, validFrom: iso(k.effectiveDate), validTo: null, annualCtc: ctcOf(k), previousCtc: null, changeType: k.changeType, reason: k.reason, revisionReason: pkgs.find((p) => p.changeId === k.id)?.revisionReason ?? null, requestedBy: who(k.requestedBy), requestedAt: k.requestedAt, decidedBy: who(k.decidedBy), decidedAt: k.decidedAt, template: template(k.id), decisionNote: k.decisionNote })),
         ].sort((x, y) => (y.validFrom ?? '').localeCompare(x.validFrom ?? ''));
         if (own !== employeeId) await audit(tx, c, 'payroll.compensation.history_viewed', 'employee', employeeId, { asOn, items: items.length });
         // Answer 2860: a person's own history is their approved salaries only, without who asked or approved.
@@ -533,19 +574,57 @@ export class PayStructuresService {
   letter(ctx: TenantContext, user: ScopeUser, changeId: string, dto: LetterDto) {
     return this.run(ctx, user, async (tx, c, v) => {
       if (dto.confirmation.phrase !== 'ISSUE RL') throw new BadRequestException('Type ISSUE RL to confirm.');
-      await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
-      const pkg = await tx.compensationPackage.findFirst({ where: { organizationId: c.organizationId, changeId } });
-      if (!pkg) throw new NotFoundException('Not found');
-      if (pkg.letterDocumentId) throw new ConflictException('This change already has its letter; correct it from the documents list.');
-      const ch = await tx.employeeChange.findFirstOrThrow({ where: { organizationId: c.organizationId, id: changeId } });
-      if (!['scheduled', 'effective'].includes(ch.status)) throw new ConflictException('The letter is issued once the change is approved.');
-      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: c.organizationId, id: pkg.employeeId }, select: { userId: true, givenName: true, familyName: true, preferredName: true } });
-      if (emp.userId === v.userId) throw new ForbiddenException('Someone else must issue your own pay documents.');
-      const fields = { employeeName: [emp.preferredName ?? emp.givenName, emp.familyName].filter(Boolean).join(' '), effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: pkg.annualCtc.toFixed(2), signatory: dto.signatory };
-      const d = await this.documents.issueIn(tx, c, { employeeId: pkg.employeeId, legalEntityId: pkg.legalEntityId, kind: 'revision_letter', month: null, fields, supersedes: null, by: v.userId!, confirmation: dto.confirmation });
-      await tx.compensationPackage.update({ where: { id: pkg.id }, data: { letterDocumentId: d.id } });
-      return { documentId: d.id, referenceNo: d.referenceNo, status: d.status };
+      return this.issueLetter(tx, c, v, changeId, dto);
     });
+  }
+
+  /** Answer 3305 (7): approved pay changes with no revision letter yet, in the entities one may issue in (never one's own). */
+  lettersDue(ctx: TenantContext, user: ScopeUser) {
+    return this.run(ctx, user, async (tx, c, v) => {
+      const org = c.organizationId;
+      await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
+      const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, letterDocumentId: null }, select: { changeId: true, employeeId: true, employmentId: true, annualCtc: true }, take: 2000 });
+      const changes = await tx.employeeChange.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.changeId) }, status: { in: ['scheduled', 'effective'] } }, select: { id: true, effectiveDate: true } });
+      const emps = await tx.employee.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employeeId) } }, select: { id: true, userId: true, givenName: true, familyName: true, preferredName: true } });
+      const codes = new Map((await tx.employment.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employmentId) } }, select: { id: true, employeeCode: true } })).map((x) => [x.id, x.employeeCode]));
+      return pkgs
+        .flatMap((p) => {
+          const ch = changes.find((x) => x.id === p.changeId);
+          const e = emps.find((x) => x.id === p.employeeId);
+          if (!ch || !e || (v.userId && e.userId === v.userId)) return [];
+          return [{ changeId: ch.id, employeeId: e.id, name: [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' '), code: codes.get(p.employmentId) ?? '', effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: p.annualCtc.toFixed(2) }];
+        })
+        .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.name.localeCompare(b.name))
+        .slice(0, 500);
+    });
+  }
+
+  /**
+   * Answer 3305 (7): revision letters for many approved changes at once, one transaction each like the bulk letters;
+   * the typed phrase carries the count ("ISSUE 12 RL"). Each failure is reported; the others stand.
+   */
+  async lettersBulk(ctx: TenantContext, user: ScopeUser, dto: LetterDto & { changeIds: string[] }) {
+    const ids = [...new Set(dto.changeIds)];
+    const phrase = `ISSUE ${ids.length} RL`;
+    if (dto.confirmation.phrase !== phrase) throw new BadRequestException(`Type ${phrase} to confirm.`);
+    // The letters bulk loop (documents/letters/bulk-issue.ts); each letter is a DSC-signed pay document in its own transaction.
+    const out = await issueEach(ids, (id) => this.run(ctx, user, (tx, c, v) => this.issueLetter(tx, c, v, id, dto)));
+    return { issued: out.issued, failed: out.failed.map((f) => ({ changeId: f.item, message: f.message })) };
+  }
+
+  private async issueLetter(tx: Tx, c: CompanyContext, v: Viewer, changeId: string, dto: LetterDto) {
+    await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
+    const pkg = await tx.compensationPackage.findFirst({ where: { organizationId: c.organizationId, changeId } });
+    if (!pkg) throw new NotFoundException('Not found');
+    if (pkg.letterDocumentId) throw new ConflictException('This change already has its letter; correct it from the documents list.');
+    const ch = await tx.employeeChange.findFirstOrThrow({ where: { organizationId: c.organizationId, id: changeId } });
+    if (!['scheduled', 'effective'].includes(ch.status)) throw new ConflictException('The letter is issued once the change is approved.');
+    const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: c.organizationId, id: pkg.employeeId }, select: { userId: true, givenName: true, familyName: true, preferredName: true } });
+    if (emp.userId === v.userId) throw new ForbiddenException('Someone else must issue your own pay documents.');
+    const fields = { employeeName: [emp.preferredName ?? emp.givenName, emp.familyName].filter(Boolean).join(' '), effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: pkg.annualCtc.toFixed(2), signatory: dto.signatory };
+    const d = await this.documents.issueIn(tx, c, { employeeId: pkg.employeeId, legalEntityId: pkg.legalEntityId, kind: 'revision_letter', month: null, fields, supersedes: null, by: v.userId!, confirmation: dto.confirmation });
+    await tx.compensationPackage.update({ where: { id: pkg.id }, data: { letterDocumentId: d.id } });
+    return { documentId: d.id, referenceNo: d.referenceNo, status: d.status };
   }
 
   // ------------------------------------------------------------------------------------------ statutory profile (PAY-2.10)
@@ -574,7 +653,7 @@ export class PayStructuresService {
   }
 
   private profileView(r: Prisma.EmployeeStatutoryGetPayload<object>) {
-    return { id: r.id, validFrom: iso(r.validFrom), validTo: iso(r.validTo), pf: r.pf, eps: r.eps, pre2014Member: r.pre2014Member, higherPension: r.higherPension, vpfPercent: r.vpfPercent.toFixed(2), pfOnActualWage: r.pfOnActualWage, internationalWorker: r.internationalWorker, esi: r.esi, pwdCeilingConsent: r.pwdCeilingConsent, ptState: r.ptState, lwfState: r.lwfState, reason: r.reason };
+    return { id: r.id, validFrom: iso(r.validFrom), validTo: iso(r.validTo), pf: r.pf, eps: r.eps, pre2014Member: r.pre2014Member, higherPension: r.higherPension, vpfPercent: r.vpfPercent.toFixed(2), pfOnActualWage: r.pfOnActualWage, internationalWorker: r.internationalWorker, esi: r.esi, pwdCeilingConsent: r.pwdCeilingConsent, ptState: r.ptState, ptOff: r.ptOff, lwfState: r.lwfState, reason: r.reason };
   }
 
   statutoryProfile(ctx: TenantContext, user: ScopeUser, employeeId: string) {
@@ -608,9 +687,9 @@ export class PayStructuresService {
           await tx.employeeStatutory.update({ where: { id: open.id }, data: { validTo: asDate(addDays(dto.validFrom, -1)) } });
         }
         const row = await tx.employeeStatutory.create({
-          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId, employmentId: e.id, validFrom: asDate(dto.validFrom), pf: dto.pf, eps: dto.eps ?? dto.pf === 'yes', pre2014Member: !!dto.pre2014Member, higherPension: !!dto.higherPension, vpfPercent: dto.vpfPercent ?? '0', pfOnActualWage: dto.pfOnActualWage ?? null, internationalWorker: !!dto.internationalWorker, esi: dto.esi, pwdCeilingConsent: !!dto.pwdCeilingConsent, ptState: dto.ptState ?? null, lwfState: dto.lwfState ?? null, reason: dto.reason, createdBy: c.userId },
+          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId, employmentId: e.id, validFrom: asDate(dto.validFrom), pf: dto.pf, eps: dto.eps ?? dto.pf === 'yes', pre2014Member: !!dto.pre2014Member, higherPension: !!dto.higherPension, vpfPercent: dto.vpfPercent ?? '0', pfOnActualWage: dto.pfOnActualWage ?? null, internationalWorker: !!dto.internationalWorker, esi: dto.esi, pwdCeilingConsent: !!dto.pwdCeilingConsent, ptState: dto.ptState ?? null, ptOff: !!dto.ptOff, lwfState: dto.lwfState ?? null, reason: dto.reason, createdBy: c.userId },
         });
-        await audit(tx, c, 'payroll.statutory_profile.saved', 'employee', employeeId, { validFrom: dto.validFrom, pf: dto.pf, esi: dto.esi });
+        await audit(tx, c, 'payroll.statutory_profile.saved', 'employee', employeeId, { validFrom: dto.validFrom, pf: dto.pf, esi: dto.esi, ...(dto.ptOff ? { ptOff: true, reason: dto.reason } : {}) });
         return this.profileView(row);
       }),
     );

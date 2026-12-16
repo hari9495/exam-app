@@ -10,7 +10,7 @@ import { CompanyContext, Tx, audit, companyContext } from '../org-structure/org-
 import { todayIst } from '../org-structure/org-validation';
 import { settingFor } from '../people/probation';
 import { safeName } from '../service-desk/attachments.service';
-import { cleanHtml, htmlToText } from '../service-desk/rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 import { toCsv } from '../time/leave-rules';
 import type { AcknowledgeDto, DraftDto, NewPolicyDto, PolicyChangeDto, PublishDto, RemindDto, SendBackDto, SubmitDto } from './dto';
 import { ackVersionNumber, daysBetween, daysSetting, dueOn, isDone, policyCode, remindNow, sameName, statusOf, tellManagerNow } from './policy-rules';

@@ -62,8 +62,9 @@ export function day(iso: string): Date {
 export function usePerfUpload() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
-  return async <T = unknown>(path: string, file: File): Promise<T> => {
+  return async <T = unknown>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> => {
     const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
     form.append('file', file);
     const result = await apiFetch(`/performance${path}`, { method: 'POST', body: form }, accessToken ?? undefined);
     await queryClient.invalidateQueries({ queryKey: ['performance'] });

@@ -12,7 +12,7 @@ import { ApprovalsEngine, type Notice, type Outcome } from '../workflow/approval
 import { workflowPolicyKey } from '../workflow/approval-policies';
 import type { Prisma } from '@prisma/client';
 import type { Definition, Step } from './definition';
-import { OPEN_RUN, WorkflowLedger } from './ledger';
+import { OPEN_RUN, WorkflowLedger, type StartedBy } from './ledger';
 
 // Workflow runner part 2 (3062, 3071; workflow-runner-design.md §3-§6): runs move one step at a time.
 //  - Starting: the business events of the outbox (the runner's own marker, workflow_at) and the time triggers (every 5
@@ -128,7 +128,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
    * started: no start step, an open run of the same workflow on the record, the chain already ran it or is too deep,
    * or the company started its runs-per-minute (shared with the automations' limit).
    */
-  async startIn(tx: Tx, org: string, wf: { id: string; currentVersion: number | null }, recordId: string, trigger: string, chain: Chain, eventId: string | null): Promise<string | null> {
+  async startIn(tx: Tx, org: string, wf: { id: string; currentVersion: number | null }, recordId: string, trigger: string, chain: Chain, eventId: string | null, startedBy?: StartedBy): Promise<string | null> {
     if (!wf.currentVersion) return null;
     if (chain.fired.includes(`wf:${wf.id}`) || chain.depth >= MAX_DEPTH) return null;
     const v = await tx.workflowVersion.findFirst({ where: { organizationId: org, workflowId: wf.id, version: wf.currentVersion } });
@@ -139,7 +139,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`workflow ${wf.id}: the company started ${COMPANY_RUNS_PER_MINUTE} runs in the last minute; not started on ${recordId}`);
       return null;
     }
-    const run = await this.ledger.start(tx, org, { workflowId: wf.id, recordId, trigger, eventId, chainId: chain.id, depth: chain.depth });
+    const run = await this.ledger.start(tx, org, { workflowId: wf.id, recordId, trigger, eventId, chainId: chain.id, depth: chain.depth, startedBy });
     await tx.workflowMove.create({ data: { organizationId: org, runId: run.id, stepId: def.start } });
     return run.id;
   }
@@ -349,7 +349,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Runs one step and says where the run goes next. Throws to fail the step (the caller rolls it back). */
-  private async runStep(tx: Tx, org: string, h: RecordTypeHandler, wf: { id: string; name: string; scopeId: string | null }, run: { id: string; recordId: string; chainId: string; depth: number }, step: Step, loaded: { values: Record<string, unknown>; hide?: boolean; label?: string }, stepRowId: string, notices: Notice[]): Promise<Next> {
+  private async runStep(tx: Tx, org: string, h: RecordTypeHandler, wf: { id: string; name: string; scopeId: string | null }, run: { id: string; recordId: string; chainId: string; depth: number; trigger: string; context?: unknown }, step: Step, loaded: { values: Record<string, unknown>; hide?: boolean; label?: string }, stepRowId: string, notices: Notice[]): Promise<Next> {
     switch (step.kind) {
       case 'condition': {
         const fields = await h.fields(tx, org, wf.scopeId);
@@ -358,7 +358,18 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
         return { next: e.pass ? step.then : step.else };
       }
       case 'action': {
-        if (step.action.type === 'webhook') throw new Error('Webhook steps do not run in workflows yet.');
+        if (step.action.type === 'webhook') {
+          // Answer 3332: the engine's signed delivery. A run a person started with a custom button sends only the fields
+          // they could see when they pressed it (kept on the run); the record type's own body is ids and plain fields.
+          // shortcut: queued inside the move's transaction (a rollback after this line still sends), move it after the
+          // commit with the notices if a step after a webhook ever fails in the same move.
+          const fields = (run.context as { fields?: Record<string, unknown> } | null | undefined)?.fields;
+          const body = { event: `${h.key}.${run.trigger}`, workflow: { id: wf.id, name: wf.name }, ...h.webhookBody(loaded as never, run.recordId), ...(fields ? { fields } : {}) };
+          await this.engine.queueWorkflowHook(org, { stepRowId, webhookId: step.action.webhookId as string, body });
+          await this.ledger.finishStep(tx, org, stepRowId, { status: 'done', result: 'Queued' });
+          await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.step_done', entityType: 'workflow', entityId: wf.id, metadata: { runId: run.id, stepId: step.id, action: 'webhook', recordType: h.key } });
+          return { next: step.next };
+        }
         // The module's events from this action carry the chain on (loop protection with the automations).
         withChain(tx, { id: run.chainId, depth: run.depth + 1, fired: [`wf:${wf.id}`] });
         const result = await h.execute(tx, org, run.recordId, step.action, { id: wf.id, name: wf.name });

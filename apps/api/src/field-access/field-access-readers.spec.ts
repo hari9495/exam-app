@@ -96,6 +96,7 @@ const NOT_A_VIEW: Record<string, string> = {
   'lifecycle/contract-conversion.service.ts#start': JOINER,
   'lifecycle/exit-extras.service.ts#policySweepIn': 'retirement age from the date of birth; ' + NONE,
   'lifecycle/exit-extras.service.ts#upcoming': 'retirement date from the date of birth (the age, never the date); ' + NONE,
+  'lifecycle/exits.service.ts#recordResignation': 'checks the resignation letter HR attached is this person\'s (its id only, never a field-proving document); ' + NONE,
   'lifecycle/exits.service.ts#myVrs': "the person's own VRS eligibility from their own date of birth; " + NONE,
   'lifecycle/joiners.service.ts#addIn': JOINER,
   'lifecycle/joiners.service.ts#board': JOINER,

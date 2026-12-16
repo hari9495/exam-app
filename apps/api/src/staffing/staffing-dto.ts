@@ -308,7 +308,7 @@ export class ExportQueryDto {
 export class PortalTicketDto {
   @IsIn(['Replacement', 'Billing', 'Timesheets', 'Access', 'Complaint about a worker', 'Other']) category!: string;
   @trim() @IsString() @MinLength(3) @MaxLength(200) @Matches(/^[^<>]*$/, { message: 'Write the subject without < or >.' }) subject!: string;
-  @IsOptional() @trim() @IsString() @MaxLength(4000) details?: string;
+  @IsOptional() @trim() @IsString() @MaxLength(100_000) details?: string; // answer 3328: the words are counted after cleaning (4,000)
 }
 
 export class PortalTicketReplyDto {

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
@@ -8,6 +8,12 @@ import { SpeakUpSetupScreen } from './helpdesk-speakup-live';
 import { liveCaseList } from './cases-live-samples';
 import { liveSetup } from './helpdesk-speakup-live-samples';
 import { IRD_APPROVED, IRD_CLOSED, IRD_FILED, IRD_MINE, IRD_PROPOSED, IRD_SENT_BACK, liveDispute } from './dispute-live-samples';
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
 
 // HLP-13 Collective dispute, live (the designed screen with real records): positive and negative.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -66,11 +72,11 @@ describe('HLP-13 dispute workspace (live)', () => {
     await ue.type(within(d).getByRole('textbox', { name: /Held on/ }), '03 Nov 2026');
     await ue.type(within(d).getByRole('textbox', { name: /Conciliation officer/ }), 'Assistant Labour Commissioner, Hosur');
     await ue.type(within(d).getByRole('textbox', { name: /Attended/ }), 'Union office bearers, HR-IR');
-    await ue.type(within(d).getByRole('textbox', { name: /What was discussed/ }), 'Transport for all shifts agreed in principle.');
+    await typeRich(within(d).getByRole('textbox', { name: /What was discussed/ }), 'Transport for all shifts agreed in principle.');
     await ue.upload(d.querySelector('input[type="file"]') as HTMLInputElement, new File(['%PDF-1.4'], 'minutes.pdf', { type: 'application/pdf' }));
     await vi.waitFor(() => expect(onPaper).toHaveBeenCalledWith('Minutes, conciliation meeting 2026-11-03', expect.any(File)));
     await ue.click(within(d).getByRole('button', { name: 'Log meeting' }));
-    expect(onMeeting).toHaveBeenCalledWith({ kind: 'conciliation', on: '2026-11-03', officer: 'Assistant Labour Commissioner, Hosur', attended: 'Union office bearers, HR-IR', minutes: 'Transport for all shifts agreed in principle.', paperId: 'f-9' });
+    expect(onMeeting).toHaveBeenCalledWith({ kind: 'conciliation', on: '2026-11-03', officer: 'Assistant Labour Commissioner, Hosur', attended: 'Union office bearers, HR-IR', minutes: '<p>Transport for all shifts agreed in principle.</p>', paperId: 'f-9' });
   });
 
   it('record settlement: pressed too early lists every gap and sends nothing; a refusal stays in the dialog', async () => {
@@ -86,14 +92,14 @@ describe('HLP-13 dispute workspace (live)', () => {
     await ue.type(within(d).getByRole('textbox', { name: /Signed on/ }), '03 Nov 2026');
     await ue.type(within(d).getByRole('textbox', { name: /Takes effect/ }), '01 Apr 2026');
     await ue.type(within(d).getByRole('textbox', { name: /Workers covered/ }), 'All plant workers');
-    await ue.type(within(d).getByRole('textbox', { name: /Agreed terms/ }), 'Basic +11 % from 1 April 2026.');
+    await typeRich(within(d).getByRole('textbox', { name: /Agreed terms/ }), 'Basic +11 % from 1 April 2026.');
     await ue.click(within(d).getByRole('combobox', { name: 'Worker category 1' }));
     await ue.click(await screen.findByRole('option', { name: 'Skilled' }));
     await ue.type(within(d).getByRole('textbox', { name: /Monthly increase 1/ }), '1650');
     await ue.upload(d.querySelector('input[type="file"]') as HTMLInputElement, new File(['%PDF-1.4'], 'signed.pdf', { type: 'application/pdf' }));
     await vi.waitFor(() => expect(onPaper).toHaveBeenCalled());
     await ue.click(within(d).getByRole('button', { name: 'Record settlement' }));
-    expect(onPropose).toHaveBeenCalledWith({ kind: 'conciliation', signedOn: '2026-11-03', effectiveFrom: '2026-04-01', covered: 'All plant workers', terms: 'Basic +11 % from 1 April 2026.', rates: [{ category: 'skilled', monthlyIncrease: '1650' }], paperId: 'f-signed' });
+    expect(onPropose).toHaveBeenCalledWith({ kind: 'conciliation', signedOn: '2026-11-03', effectiveFrom: '2026-04-01', covered: 'All plant workers', terms: '<p>Basic +11 % from 1 April 2026.</p>', rates: [{ category: 'skilled', monthlyIncrease: '1650' }], paperId: 'f-signed' });
     expect(await within(d).findByText('A settlement is already waiting for approval.')).toBeInTheDocument();
   });
 
@@ -141,9 +147,9 @@ describe('HLP-13 dispute workspace (live)', () => {
     await ue.click(within(d).getByRole('button', { name: 'Close dispute' }));
     expect(await within(d).findByText('Choose how it ended.')).toBeInTheDocument();
     await ue.click(within(d).getByRole('radio', { name: 'Withdrawn' }));
-    await ue.type(within(d).getByRole('textbox', { name: /What happened/ }), 'The union withdrew it.');
+    await typeRich(within(d).getByRole('textbox', { name: /What happened/ }), 'The union withdrew it.');
     await ue.click(within(d).getByRole('button', { name: 'Close dispute' }));
-    expect(onClose).toHaveBeenCalledWith({ how: 'withdrawn', note: 'The union withdrew it.' });
+    expect(onClose).toHaveBeenCalledWith({ how: 'withdrawn', note: '<p>The union withdrew it.</p>' });
   });
 
   it('not on the IR team: Not found; loading and error in the same look', () => {

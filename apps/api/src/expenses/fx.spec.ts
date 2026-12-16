@@ -1,4 +1,12 @@
-import { LOOK_ALIKE_BITS, exchangeDifference, hamming, rateOn, toPay, variancePct } from './fx';
+import { LOOK_ALIKE_BITS, exchangeDifference, hamming, rateOn, toPay, variancePct, withMarkup } from './fx';
+
+describe('answer 3303 (11): forex mark-up', () => {
+  it('adds the percent to the converted amount, half up', () => {
+    expect(withMarkup('27300.00', '3.5')).toBe('28255.50');
+    expect(withMarkup('100.01', '2.95')).toBe('102.96');
+    expect(withMarkup('500.00', '0')).toBe('500.00');
+  });
+});
 
 describe('expenses E5: exchange rates (XP-5.01, 5.02)', () => {
   const rows = [

@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { parseGroup } from '../src/rules-engine/conditions';
 import { parseForm } from '../src/rules-engine/forms';
 import { parseSteps } from '../src/workflow/approvals-engine.service';
-import { cleanHtml } from '../src/service-desk/rich-text';
+import { cleanHtml } from '../src/common/rich-text';
 
 // Service Desk phase 3b-2 batch 1 demo for Kaveri Foods (fictional throughout):
 //   - Arjun Kulkarni signs in as arjun@demo-org.test; his manager is Divya Raghunathan (panel@demo-org.test);

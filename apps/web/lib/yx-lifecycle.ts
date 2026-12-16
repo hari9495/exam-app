@@ -39,6 +39,15 @@ export function useDocumentDownload() {
   };
 }
 
+/** Answer 3300 (10): one of my private locker files. */
+export function useLockerDownload() {
+  const { accessToken } = useAuth();
+  return async (id: string, fallbackName: string) => {
+    const { blob, filename } = await apiFetchBlob(`/documents/me/locker/${encodeURIComponent(id)}/file`, {}, accessToken ?? undefined);
+    saveBlob(blob, filename ?? fallbackName);
+  };
+}
+
 /** Complete, skip and (HR, on one person's checklist) upload, preview and issue actions on checklist tasks. */
 /**
  * Task actions. A journey record passes its person (or null when the viewer does not manage it); My checklist tasks
@@ -91,7 +100,7 @@ export function useJoinerPlaces(enabled: boolean): JoinerPlaces {
 /** Downloads one of a letter's PDFs (the issued letter, or the sealed acceptance copy). */
 export function useLetterDownload() {
   const { accessToken } = useAuth();
-  return async (letterId: string, which: 'letter' | 'acceptance', fallbackName: string) => {
+  return async (letterId: string, which: 'letter' | 'acceptance' | 'paper', fallbackName: string) => {
     const { blob, filename } = await apiFetchBlob(`/letters/${encodeURIComponent(letterId)}/file?which=${which}`, {}, accessToken ?? undefined);
     saveBlob(blob, filename ?? fallbackName);
   };

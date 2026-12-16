@@ -105,6 +105,11 @@ const LATER_SUPPORT_EXCLUDED = [
   'assessment_slots', 'slot_bookings', 'test_centres', 'centre_invigilators', 'portal_sessions', 'slot_checkins',
   // Proctoring part 6: the company's own proctor shifts and drive capacity plans.
   'proctor_shifts', 'drive_capacity_plans',
+  // Attendance and roster (answers 3320 (2), (3)): staff availability and shift giveaways.
+  'staff_unavailability', 'shift_giveaways',
+  // Payroll (answer 3305 (13)): bonus rates kept for a bonus year.
+  'bonus_rate_locks',
+  'pay_notices',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.
@@ -131,11 +136,22 @@ const LATER_SUPPORT_EXCLUDED = [
   'it_suppliers', 'asset_contracts', 'asset_contract_assets', 'asset_licences', 'asset_licence_seats', 'asset_bookings',
   // Expenses cards; performance market rates, coach and disputes.
   'expense_cards', 'expense_card_lines', 'expense_card_mappings', 'expense_card_statements',
-  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'analytics_shown_sets', 'metric_definitions', 'metric_versions', 'report_snapshots', 'perf_disputes', 'perf_home_snapshots',
+  // Answer 3303 (7): petty cash boxes and their entries.
+  'petty_cash_boxes', 'petty_cash_entries', 'expense_budgets',
+  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'perf_supporting_files', 'perf_review_digests', 'exit_interview_forms', 'locker_items', 'letter_cosigners', 'learning_plans', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'analytics_shown_sets', 'metric_definitions', 'metric_versions', 'report_snapshots', 'perf_disputes', 'perf_home_snapshots',
   // Batch C item 6: late-mark penalty waivers (they change pay); answer 2527: a manager's requests for them.
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).
   'perf_person_notes',
+  // Answer 3336: saved analytics dashboards (widget queries only, never figures).
+  'analytics_dashboards',
+  // Answers 3316 (1), 3317 (4): metric alert rules and their followers.
+  'metric_alerts',
+  'metric_alert_subscriptions',
+  // Answer 3332: custom buttons on record pages.
+  'custom_buttons',
+  // Answer 3332 (2): public web forms and the entries they received (HR reviews them).
+  'web_forms', 'web_form_entries',
   // Batch G1 answer 2593: the Internal Committee's awareness log and annual report (also RESTRICTIVE ic_member_only).
   'posh_awareness_sessions', 'posh_annual_reports',
   // Batch G2 item 12 (M09 Engage): feed posts and who read / acknowledged them.

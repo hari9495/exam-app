@@ -93,6 +93,8 @@ export const FLAG_TEXT: Record<string, string> = {
   einvoice_invalid: 'E-invoice signature mismatch',
   over_limit: 'Over the limit',
   fx_rate: 'Rate far from the company rate',
+  outside_trip: 'Outside the trip dates',
+  budget: 'Budget',
 };
 export const PAY_MODE: Record<ClaimLine['payMode'], string> = { personal: 'Personal', company_card: 'Company card', company_paid: 'Company paid' };
 
@@ -120,6 +122,7 @@ export function toLineInput(l: ClaimLine, change: Partial<LineInput> = {}): Line
     payMode: l.payMode,
     description: l.description,
     justification: l.justification,
+    ...(l.attendees?.length ? { attendees: l.attendees } : {}),
     // Answer 1419: a line keeps its project when another part of it changes.
     ...(l.projectId ? { projectId: l.projectId, rebill: Boolean(l.rebill) } : {}),
     ...(l.mileage ? { mileage: { vehicle: l.mileage.vehicle, km: l.mileage.km, ...(l.mileage.from ? { from: l.mileage.from } : {}), ...(l.mileage.to ? { to: l.mileage.to } : {}) } } : l.perDiem ? { perDiem: { fullDays: l.perDiem.fullDays, partialDays: l.perDiem.partialDays } } : l.fx?.amount ? { fx: { currency: l.fx.currency, amount: l.fx.amount, ...(l.fx.source === 'manual' ? { rate: l.fx.rate } : {}) } } : { amount: l.claimed }),

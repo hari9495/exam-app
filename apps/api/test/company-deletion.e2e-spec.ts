@@ -75,6 +75,17 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
         await tx.documentType.create({ data: { organizationId: org[k], key: `c_badge_${k.toLowerCase()}`, name: `Badge ${k}`, sensitivity: 'internal', requiresVerification: false, allowedMime: ['application/pdf'], maxMb: 5, expiryTracked: false, uploadBy: ['hr'] } });
         users[`admin${k}`] = (await tx.user.create({ data: { organizationId: org[k], email: `admin-${k.toLowerCase()}-${run}@deletion.test`, name: `Admin ${k}`, passwordHash, role: 'org_admin' } })).id;
         await AuditService.recordIn(tx, ctx, { actorUserId: users[`admin${k}`]!, action: 'organization.settings_changed', entityType: 'organization', entityId: org[k] });
+        // Answer 3336: a saved analytics dashboard goes with the company.
+        await tx.analyticsDashboard.create({ data: { organizationId: org[k], ownerUserId: users[`admin${k}`]!, name: `Board ${k}`, widgets: [{ id: 'w1', metric: 'workforce.headcount', by: 'department', period: 'last_12', compare: false, chart: 'bar' }] } });
+        // Answers 3316 (1), 3317 (4): a metric alert and its follower.
+        const al = await tx.metricAlert.create({ data: { organizationId: org[k], name: `Alert ${k}`, metricKey: 'workforce.headcount', period: 'last_1', operator: 'above', threshold: 1, nextCheckAt: new Date(), createdBy: users[`admin${k}`]! } });
+        await tx.metricAlertSubscription.create({ data: { organizationId: org[k], alertId: al.id, userId: users[`admin${k}`]! } });
+        // Answer 3332: a custom button (and the workflow it starts) goes with the company.
+        const wf = await tx.workflow.create({ data: { organizationId: org[k], name: `Send ${k}`, recordType: 'person', ownerModule: 'people' } });
+        await tx.customButton.create({ data: { organizationId: org[k], label: `Send ${k}`, workflowId: wf.id, profileIds: [randomUUID()], createdBy: users[`admin${k}`]! } });
+        // Answer 3332 (2): a web form and an entry it received go with the company.
+        const form = await tx.webForm.create({ data: { organizationId: org[k], name: `Enquiry ${k}`, targetKind: 'object', targetId: randomUUID(), fieldKeys: ['name'], consentText: 'I agree to be contacted.', privacyText: 'We keep this for 90 days.', responseLimit: 10, token: randomUUID().replace(/-/g, ''), createdBy: users[`admin${k}`]! } });
+        await tx.webFormEntry.create({ data: { organizationId: org[k], formId: form.id, answers: { name: 'A visitor' }, consentAt: new Date(), ipHash: '0'.repeat(64) } });
       });
       await sup((tx) => tx.organizationProduct.create({ data: { organizationId: org[k], productCode: 'hrms' } }));
     }
@@ -83,6 +94,17 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
     await tenantPrisma.forTenant({ organizationId: org.T, isSuperAdmin: false }, async (tx) => {
       await tx.file.create({ data: { organizationId: org.T, area: 'documents', storageRef: refs[0]!, fileName: 'a.bin', mime: 'application/octet-stream', size: 10, sha256: '0'.repeat(64), uploadedVia: 'staff' } });
       await tx.companyExport.create({ data: { organizationId: org.T, requestedBy: users.adminT!, fileRef: refs[1]!, sizeBytes: BigInt(10), tables: 1, rows: 1, expiresAt: new Date(Date.now() + 3_600_000) } });
+    });
+    // Answer 3303 (7): a petty cash box with a spend and its bill (a stored file): both go with the company.
+    refs.push(await store.put(`test/deletion-${run}/petty-bill.bin`, Buffer.from(`bill ${run}`)));
+    await tenantPrisma.forTenant({ organizationId: org.T, isSuperAdmin: false }, async (tx) => {
+      const x = { organizationId: org.T };
+      const entity = await tx.legalEntity.findFirstOrThrow({ where: x, select: { id: true } });
+      const person = await tx.person.create({ data: { ...x, givenName: 'Holder' } });
+      const holder = await tx.employee.create({ data: { ...x, personId: person.id, givenName: 'Holder' } });
+      const bill = await tx.file.create({ data: { ...x, area: 'expense', storageRef: refs[2]!, fileName: 'bill.bin', mime: 'application/octet-stream', size: 10, sha256: '1'.repeat(64), uploadedVia: 'self' } });
+      const box = await tx.pettyCashBox.create({ data: { ...x, legalEntityId: entity.id, name: 'Front desk', holderEmployeeId: holder.id, currency: 'INR' } });
+      await tx.pettyCashEntry.create({ data: { ...x, boxId: box.id, kind: 'spend', status: 'recorded', amount: '10', onDate: new Date(), categoryCode: 'meals', description: 'Tea', billFileId: bill.id } });
     });
     token.adminK = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: `del-k-${run}`, email: `admin-k-${run}@deletion.test`, password: PASSWORD }).expect(200)).body.accessToken;
     await markSteppedUp(tenantPrisma, token.adminK!);
@@ -175,7 +197,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 1, company_exports: 1 });
+    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, metric_alerts: 1, metric_alert_subscriptions: 1, custom_buttons: 1, web_forms: 1, web_form_entries: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));
@@ -198,7 +220,8 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
     expect(person).toEqual({ passwordHash: '!', status: 'deactivated' });
     const left = await footprint(org.T);
     // company_record_groups: the kept groups and their days (answer 1976), written as the deletion is done.
-    expect(Object.keys(left).sort()).toEqual(['audit_logs', 'company_deletions', 'company_record_groups', 'legal_entities', 'users']);
+    // employees, persons: the petty cash holder seeded above is one of the company's people, kept with the records (1975).
+    expect(Object.keys(left).sort()).toEqual(['audit_logs', 'company_deletions', 'company_record_groups', 'employees', 'legal_entities', 'persons', 'users']);
     // (A refused sign-in writes its own login event, after the deletion.)
     await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: `del-t-${run}`, email: `admin-t-${run}@deletion.test`, password: PASSWORD }).expect((r) => expect(r.status).toBeGreaterThanOrEqual(400));
 
@@ -208,8 +231,8 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
     await expect(sup((tx) => tx.organization.update({ where: { id: org.T }, data: { lifecycle: 'active' } }))).rejects.toThrow(/kept read-only until/);
 
     // Stored files (1972): dropped.
-    expect(out.storedFilesDropped).toBe(2);
-    expect(out.certificate.storedFiles).toEqual({ dropped: 2, keptWithRecords: 0 });
+    expect(out.storedFilesDropped).toBe(3);
+    expect(out.certificate.storedFiles).toEqual({ dropped: 3, keptWithRecords: 0 });
     for (const ref of refs) await expect(store.get(ref)).rejects.toThrow();
 
     // Another company: not one row changed.

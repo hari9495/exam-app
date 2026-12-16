@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../components/notify';
 import { CompensationScreen, ComponentLibraryScreen, PayslipLayoutScreen, TemplateBuilderScreen } from './comp-setup';
 import type { LiveCompensation, LiveComponentLibrary, LivePayslipLayout, LiveTemplates } from './comp-setup-live';
 import { BREAKUP, BREAKUP_BELOW, COMPONENTS, IN_FORCE, PAYSLIP_LAYOUTS, PEOPLE_HITS, SETUP_ENTITIES, STAT_PROFILE, TEMPLATES, TODAY } from './live/fixtures-5ab';
@@ -67,6 +68,45 @@ describe('Compensation (PAY-12 live)', () => {
     await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     await waitFor(() => expect(live.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ annualCtc: '726000', templateVersionId: 'v2', reason: 'Annual review' })));
     await toastSays('Sent for approval. It takes effect once someone else approves it.');
+  });
+
+  it('3300 (7): the pay currency: shown and changed with a reason; off for the company: neither shown nor offered', async () => {
+    const onPayCurrency = vi.fn(async () => ({}));
+    const { unmount } = render(<ToastProvider><CompensationScreen live={compLive({ current: { ...IN_FORCE, payCurrency: { currency: 'INR', enabled: true, choices: ['INR', 'USD'] } }, onPayCurrency })} /></ToastProvider>);
+    expect(screen.getByText('Rupees (INR)')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Change pay currency' }));
+    const dialog = screen.getByRole('dialog');
+    await pickOption(/Paid in/, 'USD', dialog);
+    // Negative: no reason, not saved.
+    await ue.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByText('Say why (at least 3 letters).')).toBeInTheDocument();
+    expect(onPayCurrency).not.toHaveBeenCalled();
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Posted to the US office');
+    await ue.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onPayCurrency).toHaveBeenCalledWith('USD', 'Posted to the US office'));
+    await toastSays(/is paid in USD from the next calculation/);
+    unmount();
+    render(<CompensationScreen live={compLive({ current: { ...IN_FORCE, payCurrency: { currency: 'INR', enabled: false } }, onPayCurrency })} />);
+    expect(screen.queryByText('Rupees (INR)')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change pay currency' })).toBeNull();
+  });
+
+  it('3300 (8): the kind of change is picked from the company list and sent; without a list there is no picker', async () => {
+    const live = compLive({ revisionReasons: ['Annual hike', 'Promotion'] });
+    const { unmount } = render(<CompensationScreen live={live} />);
+    let dialog = await openRevise();
+    await pickOption(/Salary template/, /Staff standard · version 2/, dialog);
+    await ue.type(within(dialog).getByRole('textbox', { name: /New annual CTC/ }), '726000');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await within(dialog).findAllByText('Provident fund 2025-v1');
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Moved to lead');
+    await pickOption(/Kind of change/, 'Promotion', dialog);
+    await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(live.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Moved to lead', revisionReason: 'Promotion' })));
+    unmount();
+    render(<CompensationScreen live={compLive()} />);
+    dialog = await openRevise();
+    expect(within(dialog).queryByRole('combobox', { name: /Kind of change/ })).toBeNull();
   });
 
   it('PAY-12 Arrears: a back-dated revision shows the arrears month by month with the total, from the preview', async () => {
@@ -159,6 +199,49 @@ describe('Compensation (PAY-12 live)', () => {
     expect(live.onLetter).toHaveBeenCalledWith('ch1', 'Lakshmi Iyer');
   });
 
+  // Answer 3305 (7): revision letters for every approved change still without one, at once.
+  const DUE = [
+    { changeId: 'c1', employeeId: 'e1', name: 'Asha Rao', code: 'KF-001', effectiveFrom: '2026-10-01', newAnnualCtc: '726000.00' },
+    { changeId: 'c2', employeeId: 'e2', name: 'Bala K', code: 'KF-002', effectiveFrom: '2026-10-01', newAnnualCtc: '600000.00' },
+  ];
+  it('answer 3305 (7): revision letters due are issued at once with one signatory; a toast, and who failed and why', async () => {
+    const onLettersBulk = vi.fn(async () => ({ issued: 1, failed: [{ changeId: 'c2', message: 'The letter is issued once the change is approved.' }] }));
+    render(<CompensationScreen live={compLive({ lettersDue: DUE, onLettersBulk })} />);
+    await ue.click(screen.getByRole('button', { name: 'Revision letters due (2)' }));
+    const drawer = screen.getByRole('dialog', { name: 'Revision letters due' });
+    expect(within(drawer).getByText('Asha Rao')).toBeInTheDocument();
+    await ue.click(within(drawer).getByRole('button', { name: 'Issue 2 letters' }));
+    expect(within(drawer).getByText('Give the name of the person who signs the letters.')).toBeInTheDocument();
+    expect(onLettersBulk).not.toHaveBeenCalled();
+    await ue.type(within(drawer).getByRole('textbox', { name: /Letters signed by/ }), 'Lakshmi Iyer');
+    await ue.click(within(drawer).getByRole('button', { name: 'Issue 2 letters' }));
+    expect(onLettersBulk).toHaveBeenCalledWith(['c1', 'c2'], 'Lakshmi Iyer');
+    await toastSays('1 revision letter issued.');
+    expect(within(drawer).getByText('Bala K: The letter is issued once the change is approved.')).toBeInTheDocument();
+  });
+
+  it('answer 3305 (7) negative: none due says so and sends nothing; a refused issue says why; without the key no button', async () => {
+    const none = vi.fn(async () => ({ issued: 0, failed: [] }));
+    const { unmount } = render(<CompensationScreen live={compLive({ lettersDue: [], onLettersBulk: none })} />);
+    await ue.click(screen.getByRole('button', { name: 'Revision letters due (0)' }));
+    const drawer = screen.getByRole('dialog', { name: 'Revision letters due' });
+    expect(within(drawer).getAllByText('Every approved change has its letter.')[0]).toBeInTheDocument();
+    await ue.type(within(drawer).getByRole('textbox', { name: /Letters signed by/ }), 'Lakshmi Iyer');
+    await ue.click(within(drawer).getByRole('button', { name: 'Issue 0 letters' }));
+    expect(within(drawer).getByText('No approved change is waiting for its letter.')).toBeInTheDocument();
+    expect(none).not.toHaveBeenCalled();
+    unmount();
+    const refused = vi.fn(async () => Promise.reject(new Error('Confirm it is you again.')));
+    const r = render(<CompensationScreen live={compLive({ lettersDue: DUE, onLettersBulk: refused })} />);
+    await ue.click(screen.getByRole('button', { name: 'Revision letters due (2)' }));
+    await ue.type(screen.getByRole('textbox', { name: /Letters signed by/ }), 'Lakshmi Iyer');
+    await ue.click(screen.getByRole('button', { name: 'Issue 2 letters' }));
+    expect(await screen.findByText('The letters were not issued')).toBeInTheDocument();
+    r.unmount();
+    render(<CompensationScreen live={compLive()} />);
+    expect(screen.queryByRole('button', { name: /Revision letters due/ })).toBeNull();
+  });
+
   it('the statutory profile is saved only with a reason', async () => {
     const live = compLive();
     render(<CompensationScreen live={live} />);
@@ -170,6 +253,21 @@ describe('Compensation (PAY-12 live)', () => {
     await ue.click(screen.getByRole('button', { name: 'Save statutory profile' }));
     await waitFor(() => expect(live.onSaveProfile).toHaveBeenCalledWith(expect.objectContaining({ pf: 'yes', esi: 'by_wage', reason: 'Opted out of VPF' })));
     await toastSays('Statutory profile saved.');
+  });
+
+  it('answer 3305 (17): professional tax off for one person needs the reason, then saves with ptOff; by default it stays on', async () => {
+    const live = compLive();
+    render(<CompensationScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Statutory profile' }));
+    const pt = screen.getByRole('radiogroup', { name: 'Professional tax' });
+    expect(within(pt).getByRole('radio', { name: "By the state's rule" })).toBeChecked();
+    await ue.click(within(pt).getByRole('radio', { name: 'Off for this person' }));
+    await ue.click(screen.getByRole('button', { name: 'Save statutory profile' }));
+    expect(screen.getByText('Say why (at least 5 letters).')).toBeInTheDocument();
+    expect(live.onSaveProfile).not.toHaveBeenCalled();
+    await ue.type(screen.getByRole('textbox', { name: /Reason/ }), 'Exempt: person with a disability');
+    await ue.click(screen.getByRole('button', { name: 'Save statutory profile' }));
+    await waitFor(() => expect(live.onSaveProfile).toHaveBeenCalledWith(expect.objectContaining({ ptOff: true, reason: 'Exempt: person with a disability' })));
   });
 
   it('someone who can see pay but not change it gets no Revise button', () => {

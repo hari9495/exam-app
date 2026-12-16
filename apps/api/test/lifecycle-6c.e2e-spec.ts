@@ -107,6 +107,8 @@ describe('Lifecycle batch 6c', () => {
       // The notice policy is dated (YX-LC-04): 45 days today, 2 months from tomorrow.
       await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.notice.confirmed', value: '45d', validFrom: new Date('2026-01-01T00:00:00Z') } });
       await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.notice.confirmed', value: '2m', validFrom: new Date(`${addDays(today, 1)}T00:00:00Z`) } });
+      // Answer 3323 (2): these tests count the plain notice; the weekend and holiday move is tested in exit-zoho.
+      await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.lwd.non_working', value: 'keep' } });
     });
     const hire = async (who: Who | 'none', given: string, code: string, status: 'confirmed' | 'probation', joinedOn: string, manager: string | null) =>
       (await api('adminA', 'post', '/people/employees').send({ legalEntityId: ids.entity, status, reason: 'Joined', givenName: given, familyName: run, employeeCode: code, joinedOn, userId: who === 'none' ? undefined : users[who], workEmail: who === 'none' ? `${code.toLowerCase()}@life6c-${run}.test` : `${who}@life6c-${run}.test`, assignment: { locationId: ids.blr, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).then((r) => { if (r.status !== 201) throw new Error(`hire ${code}: ${JSON.stringify(r.body)}`); return r; })).body.id as string;
@@ -156,13 +158,18 @@ describe('Lifecycle batch 6c', () => {
   it('resignation: notice from the policy in force today; the manager then HR accept; on notice with checklist, clearance and interview', async () => {
     const before = (await api('ravi', 'get', '/lifecycle/me/resignation').expect(200)).body;
     expect(before.notice).toMatchObject({ period: '45d', standardLwd: addDays(today, 45) });
-    const r = (await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: 'Moving to a role closer to home.' }).expect(201)).body;
+    // Answer 3328: formatted text only; the limits count the words (tags alone are too short; 1,001 words' characters too long).
+    await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: '<p><strong><em>a</em></strong></p>' }).expect(400);
+    await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: `<p>${'a'.repeat(1001)}</p>` }).expect(400);
+    const html = `<p>Moving to a role <strong>closer to home</strong>, said <span data-type="mention" data-id="${users.mgr}" data-label="Mgr">@Mgr</span>. ${'x'.repeat(900)}</p><img src="/api/v1/x" data-file-id="${randomUUID()}"><script>alert(1)</script>`;
+    const r = (await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: html }).expect(201)).body;
     ids.raviCase = r.id;
     expect(r.current).toMatchObject({ status: 'submitted', standardLwd: addDays(today, 45) });
     await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'other', reasonText: 'Again' }).expect(409);
     // D8: the manager reads the reason; HR-only facts are not there for them.
     const m = (await api('mgr', 'get', `/lifecycle/exits/${ids.raviCase}`).expect(200)).body;
-    expect(m.reasonText).toMatch(/closer to home/);
+    expect(m.reasonText).toContain('Moving to a role <strong>closer to home</strong>, said @Mgr.');
+    expect(m.reasonText).not.toMatch(/data-type="mention"|<img|script/);
     expect(m.hr).toBeNull();
     await decide('mgr');
     expect((await api('hr', 'get', `/lifecycle/exits/${ids.raviCase}`).expect(200)).body.status).toBe('submitted');
@@ -271,6 +278,12 @@ describe('Lifecycle batch 6c', () => {
     const hr = (await api('hr', 'get', `/lifecycle/exits/${ids.raviCase}/interview`).expect(200)).body;
     expect(hr.answers).toMatchObject({ main_reason: 'manager', rating: 2 });
     await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes: 'Spoke to the manager' }).expect(200);
+    expect((await api('hr', 'get', `/lifecycle/exits/${ids.raviCase}/interview`).expect(200)).body.hrNotes).toBe('Spoke to the manager'); // plain text stays as written
+    await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes: `<p>${'n'.repeat(2001)}</p>` }).expect(400);
+    const notes = `<p><strong>${'n'.repeat(1990)}</strong></p><img src="/api/v1/x" data-file-id="${randomUUID()}">`; // over 2,000 with tags, within on the words
+    const saved = (await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes }).expect(200)).body;
+    expect(saved.hrNotes).toBe(`<p><strong>${'n'.repeat(1990)}</strong></p>`);
+    expect((await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes: '<p></p>' }).expect(200)).body.hrNotes).toBeNull();
   });
 
   it('withdrawal: alone before acceptance; after acceptance the manager and HR decide, the notice ends and the checklist stops', async () => {
@@ -331,9 +344,16 @@ describe('Lifecycle batch 6c', () => {
     await api('ravi', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: 'Needs more time' }).expect(404);
     await api('arun', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'confirm', comments: 'I am great' }).expect(403);
     expect((await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 12, comments: 'Too long' }).expect(400)).body.message).toMatch(/at most 12 months/);
-    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: 'Needs more time on the line', rating: 3 }).expect(200);
+    // Answer 3328: the review is written in the editor: tags with no words or over 2,000 characters of words are refused;
+    // it is kept formatted and cleaned (no mention, picture or script); plain text stays as written.
+    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: '<p><strong> </strong></p>' }).expect(400).expect((r) => expect(String(r.body.message)).toMatch(/at least 3 characters/));
+    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: `<p>${'x'.repeat(2001)}</p>` }).expect(400).expect((r) => expect(String(r.body.message)).toMatch(/2,000 characters/));
+    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: '<p>Needs more time <strong>on the line</strong></p><p><strong>To improve:</strong></p><ul><li>Line audits</li></ul><img src="/x.png"><script>x()</script>', rating: 3 }).expect(200);
+    const firstReview = await inA((tx) => tx.probationReview.findFirstOrThrow({ where: { reviewerUserId: users.mgr }, orderBy: { createdAt: 'desc' } }));
+    expect(firstReview.comments).toBe('<p>Needs more time <strong>on the line</strong></p><p><strong>To improve:</strong></p><ul><li>Line audits</li></ul>');
     // PPL-16: HR decides with the same review (its job-change grant reaches Arun); payroll's keys do not.
     await api('hr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 1, comments: 'One more month on the line', rating: 3 }).expect(200);
+    expect((await inA((tx) => tx.probationReview.findFirstOrThrow({ where: { reviewerUserId: users.hr }, orderBy: { createdAt: 'desc' } }))).comments).toBe('One more month on the line');
     const arunJob = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.arun } }));
     expect((await inA((tx) => tx.probation.findFirstOrThrow({ where: { employmentId: arunJob.id } }))).extendedMonths).toBe(3);
     // A missed review went to HR (escalated on the end date): the manager no longer reviews, HR does (founder 23 Oct 2026).

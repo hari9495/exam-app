@@ -12,7 +12,7 @@ const CONTROLS: [string, string, number][] = [
   ['expenses/trips.service.ts', 'Finance', 1],
   ['time/attendance.service.ts', 'HR', 2],
   ['time/leave-v2.service.ts', 'HR', 1],
-  ['time/roster.service.ts', 'Colleague agrees', 1],
+  ['time/roster.service.ts', 'Colleague agrees', 2], // shift swap and shift giveaway (3320)
   ['payroll/inputs.service.ts', 'Payroll approval', 2],
   ['hiring/requisitions.service.ts', 'Outside the plan', 1],
   ['hiring/requisitions.service.ts', 'Recruiting', 1],

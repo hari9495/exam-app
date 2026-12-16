@@ -33,3 +33,6 @@ export const INBOUND_MAIL_THROTTLE = { default: { limit: isTest ? 10_000 : 1200,
 export const STRICT_WALK_IN_THROTTLE = { default: { limit: isTest ? 10_000 : 20, ttl: seconds(60) } };
 // M10 AT3: public job applications per IP (with the honeypot, the bot protection; no third-party CAPTCHA).
 export const PUBLIC_APPLY_THROTTLE = { default: { limit: isTest ? 10_000 : 5, ttl: seconds(60) } };
+// Answer 3332 (2): a public web form's entries, per form and IP (with the honeypot, the signed fill time and the
+// per-form hourly cap in the service; no third-party CAPTCHA).
+export const WEB_FORM_POST_THROTTLE = { default: { limit: isTest ? 10_000 : 10, ttl: seconds(60) } };

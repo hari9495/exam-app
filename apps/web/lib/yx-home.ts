@@ -30,7 +30,7 @@ export interface HomeWidgets {
 
 /** Amounts are rupees as decimal strings. */
 export interface FinanceHome {
-  runs?: { id: string; month: string; entity: string; status: string; people: number | null; net: string | null; payOn: string; preparedBy: string; preparedByMe: boolean; requestId: string | null; approveNow: boolean; preparedRole?: string | null; submittedOn?: string | null; variance?: { flagged: number; threshold: string } }[];
+  runs?: { id: string; month: string; entity: string; status: string; people: number | null; net: string | null; payOn: string; preparedBy: string; preparedByMe: boolean; requestId: string | null; approveNow: boolean; preparedRole?: string | null; submittedOn?: string | null; variance?: { flagged: number; threshold: string }; wageDeadline?: { due: string; late: boolean } | null }[];
   claims?: { count: number; amount: string; previous?: number; batches: { id: string; rows: number; total: string; payOn: string; madeBy: string; madeByMe: boolean }[] };
   /** The last six months' cost to company against the payroll budget (rupees as decimal strings). */
   cost?: { canSetBudget: boolean; months: { month: string; cost: string | null; budget: string | null }[] };
@@ -385,7 +385,9 @@ export function financeHome(f: FinanceHome | undefined, month: string, today: st
     if (r.status === 'paid' || !soon(r.payOn, true)) continue;
     const late = r.payOn < today;
     const status = r.status === 'submitted' ? (r.approveNow ? 'Waiting for your approval' : 'Waiting for approval') : r.status === 'approved' ? 'Approved, not paid yet' : BEING_PREPARED.has(r.status) ? 'Being prepared' : r.status;
-    rows.push({ id: `run-${r.id}`, on: r.payOn, date: dm(r.payOn), what: `${monthName(r.month)} salaries${of(r.entity)}`, amount: r.net === null ? null : rupees(r.net), status: late ? `Late · ${status}` : status, tone: late ? 'danger' : r.status === 'approved' ? 'success' : 'warning', action: 'Open run', href: `${RUNS}/${encodeURIComponent(r.id)}` });
+    // Answer 3314: past the wage-payment deadline (the pay date or today); a warning, the run is not blocked.
+    const pastDue = r.wageDeadline?.late ? `Past the wage deadline (${dm(r.wageDeadline.due)}) · ` : '';
+    rows.push({ id: `run-${r.id}`, on: r.payOn, date: dm(r.payOn), what: `${monthName(r.month)} salaries${of(r.entity)}`, amount: r.net === null ? null : rupees(r.net), status: `${pastDue}${late ? `Late · ${status}` : status}`, tone: late || pastDue ? 'danger' : r.status === 'approved' ? 'success' : 'warning', action: 'Open run', href: `${RUNS}/${encodeURIComponent(r.id)}` });
   }
   for (const b of f.claims?.batches ?? [])
     if (soon(b.payOn, true)) rows.push({ id: `payout-${b.id}`, on: b.payOn, date: dm(b.payOn), what: `Expense claims payout · ${plural(b.rows, 'claim')}`, amount: rupees(b.total), status: 'File ready', tone: 'success', action: b.madeByMe ? 'Open' : 'Release', href: TO_PAY });

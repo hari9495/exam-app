@@ -43,6 +43,7 @@ import {
   Segment,
   capSegments,
   StatusValues,
+  codeStem,
 } from './history-rules';
 
 // P06 effective-dated history on the P01 employee core. One write path (YX-HIS-01): an employee change
@@ -1677,7 +1678,12 @@ export class EmployeeHistoryService implements OnModuleInit {
       const scope = resolveSetting(SETTINGS['employee_code.scope'], scopeRows.map((r) => ({ id: r.id, scopeType: r.scopeType, scopeId: r.scopeId, value: r.value, validFrom: null })), { tenant: c.organizationId }, null).value;
       const codeScopeKey = scope === 'tenant' ? c.organizationId : entity.id;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-code:${c.organizationId}:${codeScopeKey}`}))`;
-      const employeeCode = dto.employeeCode ?? (await this.nextCode(tx, c, codeScopeKey, entity.employeeCodePrefix));
+      // Answer 3300 (2): the entity's prefix, the location's code when the company adds it, and the running number's width.
+      const withLocation = (await settingFor(tx, c, 'employee_code.location_code', { legalEntityId: entity.id })) === 'on';
+      const locId = (dto.assignment as unknown as { locationId?: string }).locationId;
+      const locCode = withLocation && locId ? ((await tx.location.findFirst({ where: { organizationId: c.organizationId, id: locId }, select: { code: true } }))?.code ?? null) : null;
+      const width = Number(await settingFor(tx, c, 'employee_code.number_width', { legalEntityId: entity.id }));
+      const employeeCode = dto.employeeCode ?? (await this.nextCode(tx, c, codeScopeKey, codeStem(entity.employeeCodePrefix, locCode), width));
       const e = await tx.employment.create({
         data: { organizationId: c.organizationId, employeeId: person.id, legalEntityId: entity.id, employeeCode, codeScopeKey, joinedOn: asDate(dto.joinedOn), rehireOf, createdBy: c.userId },
       });
@@ -1750,13 +1756,13 @@ export class EmployeeHistoryService implements OnModuleInit {
     throw new ForbiddenException(`Your ${key} grant does not cover that legal entity, location or department.`);
   }
 
-  /** The next code in the entity's series: its prefix (default E) and one more than the highest number after it. */
-  private async nextCode(tx: Tx, c: CompanyContext, scopeKey: string, prefix: string | null): Promise<string> {
-    const p = prefix ?? 'E'; // only A-Z, 0-9, - and / (DTO and DB check), so no regex metacharacters
+  /** The next code in the series: its stem (prefix, and location code when on) and one more than the highest number after it. */
+  private async nextCode(tx: Tx, c: CompanyContext, scopeKey: string, p: string, width = 4): Promise<string> {
+    // p: only A-Z, 0-9, - and / (DTO and DB check, codeStem), so no regex metacharacters
     const [{ n }] = await tx.$queryRaw<{ n: number | null }[]>`
       SELECT max(substring(employee_code::text FROM ('^' || ${p} || '([0-9]{1,9})$'))::int) AS n
       FROM employments WHERE organization_id = ${c.organizationId}::uuid AND code_scope_key = ${scopeKey}::uuid`;
-    return `${p}${String((n ?? 0) + 1).padStart(4, '0')}`;
+    return `${p}${String((n ?? 0) + 1).padStart(width, '0')}`;
   }
 
   // ================= the daily job (YX-HIS-04 / 05) =================

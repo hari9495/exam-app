@@ -44,6 +44,14 @@ export class EligibilityRulesDto {
 
   @IsBoolean()
   rateLeavers!: boolean;
+
+  @IsOptional()
+  @IsIn(['skip', 'include'])
+  notice?: 'skip' | 'include';
+
+  @IsOptional()
+  @IsIn(['skip', 'include'])
+  probation?: 'skip' | 'include';
 }
 
 export class CycleDto {
@@ -130,7 +138,7 @@ export class AnswerDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(100000) // rich text (answer 3328): the words are checked against the question's limit on save
   text?: string | null;
 }
 
@@ -147,7 +155,7 @@ export class EntryDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 5,000 on save
   comment?: string | null;
 
   /** PRF-05: the manager's proposed 9-box potential (1 low, 2 medium, 3 high); null clears it. */
@@ -162,7 +170,7 @@ export class CommentDto {
   @IsOptional()
   @trim()
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 2,000 on save
   comment?: string | null;
 }
 
@@ -180,7 +188,7 @@ const DISAGREEMENT_MESSAGE = `Say which part you disagree with and why, in at le
 export class DisagreeDto {
   @trim()
   @IsString()
-  @Length(DISAGREEMENT_MIN, 2000, { message: DISAGREEMENT_MESSAGE })
+  @Length(DISAGREEMENT_MIN, 100000, { message: DISAGREEMENT_MESSAGE }) // rich text: the words are checked again on save
   text!: string;
 }
 
@@ -190,7 +198,7 @@ export class DecideDisagreementDto {
 
   @trim()
   @IsString()
-  @Length(3, 2000)
+  @Length(3, 100000) // rich text (answer 3328): the words are checked on save
   hrNote!: string;
 }
 
@@ -455,10 +463,18 @@ export class BudgetsDto {
 }
 
 export class ProposalDto {
+  /** One of the two: the % or (3306 (9), when the company allows it and the caller may see the pay) the yearly amount. */
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(100)
-  meritPct!: number;
+  meritPct?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000_000)
+  meritAmount?: number;
 
   @IsOptional()
   @IsUUID()
@@ -524,12 +540,12 @@ export class PipProposeDto {
 
   @trim()
   @IsString()
-  @Length(10, 4000)
+  @Length(10, 100000) // rich text (answer 3328): the words are checked (10 to 4,000) on save
   expectations!: string;
 
   @trim()
   @IsString()
-  @Length(3, 2000)
+  @Length(3, 100000) // rich text (answer 3328): the words are checked (3 to 2,000) on save
   support!: string;
 
   @IsArray()
@@ -557,7 +573,7 @@ export class PipAcknowledgeDto {
   @IsOptional()
   @trim()
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 2,000 on save
   comment?: string | null;
 
   @IsInt()
@@ -687,7 +703,7 @@ export class AcknowledgeDto extends CommentDto {
   @IsOptional()
   @trim()
   @IsString()
-  @Length(DISAGREEMENT_MIN, 2000, { message: DISAGREEMENT_MESSAGE })
+  @Length(DISAGREEMENT_MIN, 100000, { message: DISAGREEMENT_MESSAGE }) // rich text: the words are checked again on save
   disagreement?: string | null;
 }
 

@@ -71,6 +71,42 @@ describe('Record long absence (TIM-17 HR, live)', () => {
   });
 });
 
+describe('Pause an employee (answer 3300 (1), live)', () => {
+  const PAUSE = { enabled: true, reasons: ['Sabbatical', 'Suspension'], paid: false, accrues: false, accessPaused: true };
+  const open = (pause: typeof PAUSE | undefined, onRecord: (x: unknown) => Promise<unknown>) =>
+    wrap(<LeaveHomeScreen hrLive={{ state: 'ready', data: HR, onRemind: vi.fn(), onNavigate: vi.fn(), hrefs, record: { onFindPeople: vi.fn(async () => [{ id: 'e1', label: 'Arjun Kulkarni', detail: 'KF-1' }]), onCheck: vi.fn(async () => OK), onRecord, pause } }} />);
+
+  it('off (or not sent): no Pause type', async () => {
+    open({ ...PAUSE, enabled: false }, vi.fn());
+    await ue.click(screen.getByRole('button', { name: 'Record long absence' }));
+    const dlg = screen.getByRole('dialog', { name: 'Record long absence' });
+    expect(within(dlg).queryByRole('radio', { name: 'Pause' })).toBeNull();
+    expect(within(dlg).getByRole('radio', { name: 'Sabbatical' })).toBeInTheDocument();
+  });
+
+  it('on: a reason from the company list is required; the effect shows pay, credits and sign-in; records the reason', async () => {
+    const onRecord = vi.fn(async () => ({}));
+    open(PAUSE, onRecord);
+    await ue.click(screen.getByRole('button', { name: 'Record long absence' }));
+    const dlg = screen.getByRole('dialog', { name: 'Record long absence' });
+    await ue.click(within(dlg).getByRole('radio', { name: 'Pause' }));
+    await ue.click(await within(dlg).findByRole('combobox', { name: 'Person' }));
+    await ue.click(await screen.findByRole('option', { name: /Arjun Kulkarni/ }));
+    await ue.type(within(dlg).getByLabelText(/First day away/), '2 Nov 2026{Enter}');
+    await ue.type(within(dlg).getByLabelText(/Last day away/), '30 Apr 2027{Enter}');
+    await ue.type(within(dlg).getByRole('textbox', { name: /^Reason(?! for)/ }), 'Inquiry into a complaint');
+    expect(await within(dlg).findByText('Stopped from the first day until the day back (company setting)')).toBeInTheDocument();
+    expect(within(dlg).getByText('Not paid: the days go to payroll as unpaid days')).toBeInTheDocument();
+    await ue.click(within(dlg).getByRole('button', { name: 'Record absence' }));
+    expect(within(dlg).getByText('Choose the reason for the pause.')).toBeInTheDocument();
+    expect(onRecord).not.toHaveBeenCalled();
+    await ue.click(within(dlg).getByRole('combobox', { name: /Reason for the pause/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Suspension' }));
+    await ue.click(within(dlg).getByRole('button', { name: 'Record absence' }));
+    await waitFor(() => expect(onRecord).toHaveBeenCalledWith({ employeeId: 'e1', kind: 'pause', from: '2026-11-02', to: '2027-04-30', note: 'Inquiry into a complaint', reason: 'Suspension' }));
+  });
+});
+
 describe('Company block dates (TIM-28, live)', () => {
   const openBlocks = async (ui: ReactElement) => {
     wrap(ui);

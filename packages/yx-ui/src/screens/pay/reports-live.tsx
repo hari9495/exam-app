@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '../../components/button';
-import { EmptyState, ErrorState, Pagination, Skeleton } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, Pagination, Skeleton } from '../../components/feedback';
 import { useToast } from '../../components/notify';
 import { PageHeader } from '../../components/shell';
 import { Select } from '../../components/select';
@@ -16,7 +16,7 @@ import { useRun } from '../org/org-kit';
 import { FactRow, SectionTitle, StateBlock } from './pay-kit';
 import type { LoadState } from './live/types';
 
-export type PayReportKind = 'register' | 'recon' | 'variance' | 'ctc' | 'arrears' | 'ytd' | 'bank' | 'holds' | 'gratuity' | 'loans';
+export type PayReportKind = 'register' | 'recon' | 'variance' | 'ctc' | 'arrears' | 'ytd' | 'bank' | 'holds' | 'gratuity' | 'loans' | 'liability' | 'perquisites';
 
 /** The reports in the picker, in the design's order. */
 export const PAY_REPORTS: { id: PayReportKind; name: string; /** Shorter name in the picker. */ short?: string; desc: string; months: 'range' | 'one' | 'none' }[] = [
@@ -30,6 +30,9 @@ export const PAY_REPORTS: { id: PayReportKind; name: string; /** Shorter name in
   { id: 'holds', name: 'Hold ageing', desc: 'Held salaries today, by age and reason', months: 'none' },
   { id: 'gratuity', name: 'Gratuity provision', desc: 'Monthly provision and the provision to date', months: 'one' },
   { id: 'loans', name: 'Loan ledger', desc: 'Loans, recoveries and balances', months: 'range' },
+  // Answer 3305 (4), (5).
+  { id: 'liability', name: 'Payroll liability summary', short: 'Liabilities', desc: 'Net pay, PF, ESI, PT, LWF and TDS owed, paid and still due, by month and legal entity', months: 'range' },
+  { id: 'perquisites', name: 'Loan perquisites', short: 'Loan perquisites', desc: 'The taxable loan perquisite so far and projected to March, per person', months: 'range' },
 ];
 
 interface Paged {
@@ -74,7 +77,13 @@ export type BankReport = Paged & { kind: 'bank'; rows: (Person & { month: string
 export type HoldsReport = Paged & { kind: 'holds'; asOn: string; buckets: { id: string; count: number; amount: string }[]; reasons: { reason: string; count: number; amount: string }[]; rows: (Person & { reason: string; since: string; ageDays: number; amount: string | null })[]; totals: { count: number; amount: string } };
 export type GratuityReport = Paged & { kind: 'gratuity'; month: string; minYears: number | null; rows: (Person & { joined: string; serviceMonths: number; eligible: boolean | null; thisMonth: string; toDate: string })[]; totals: { thisMonth: string; toDate: string } };
 export type LoansReport = Paged & { kind: 'loans'; rows: (Person & { type: string; principal: string; emi: string; opening: string; recovered: string; closing: string; status: string })[]; totals: { principal: string; opening: string; recovered: string; closing: string } };
-export type PayReport = RegisterReport | ReconReport | VarianceReport | CtcReport | ArrearsReport | YtdReport | BankReport | HoldsReport | GratuityReport | LoansReport;
+export interface LiabilityReport {
+  kind: 'liability';
+  rows: { id: string; legalEntityId: string; entity: string; month: string; item: 'net' | 'pf' | 'esi' | 'pt' | 'lwf' | 'tds' | string; owed: string; paid: string; due: string }[];
+  totals: { owed: string; paid: string; due: string };
+}
+export type PerquisitesReport = Paged & { kind: 'perquisites'; to: string; monthsLeft: number; ruleLoaded: boolean; rows: (Person & { loans: number; outstanding: string; soFar: string; projected: string; yearTotal: string })[]; totals: { soFar: string } };
+export type PayReport = RegisterReport | ReconReport | VarianceReport | CtcReport | ArrearsReport | YtdReport | BankReport | HoldsReport | GratuityReport | LoansReport | LiabilityReport | PerquisitesReport;
 
 export interface ReportOptions {
   entities: { id: string; name: string; shortName?: string }[];
@@ -137,6 +146,7 @@ const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('e
 const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 const person = <R extends Person>(width = 220): TableColumn<R> => ({ key: 'name', header: 'Employee', type: 'person', value: (r) => r.name, person: (r) => ({ name: r.name, secondary: r.code }), width });
 export const HOLD_REASON: Record<string, string> = { bank_missing: 'No bank account', absconding: 'Absconding', exit_pending: 'Exit pending', investigation: 'Investigation', employee_request: 'Employee asked', other: 'Other' };
+const LIABILITY_ITEM: Record<string, string> = { net: 'Net pay', pf: 'Provident fund', esi: 'ESI', pt: 'Professional tax', lwf: 'Labour welfare fund', tds: 'TDS' };
 const LOAN_TYPE: Record<string, string> = { advance: 'Salary advance', loan: 'Loan', expense: 'Expense advance' };
 const STATUS: Record<string, string> = { pending: 'Waiting', paid: 'Paid', failed: 'Failed', returned: 'Returned', held: 'Held', cash: 'Cash', active: 'Active', paused: 'Paused', closed: 'Closed' };
 const AGE: Record<string, string> = { '0-30': '0–30 days', '31-60': '31–60 days', '61+': 'Over 60 days' };
@@ -177,6 +187,7 @@ export function reportEmpty(r: PayReport): boolean {
   if (r.kind === 'recon') return r.rows.every((x) => x.previous === '0' && x.current === '0') || r.rows.find((x) => x.item === 'employees')?.current === '0';
   if (r.kind === 'ctc') return r.rows.length === 0;
   if (r.kind === 'variance') return r.buckets.below + r.buckets.down + r.buckets.up + r.buckets.above === 0;
+  if (r.kind === 'liability') return r.rows.length === 0;
   return r.total === 0;
 }
 
@@ -460,6 +471,54 @@ function ReportBody({ r }: { r: PayReport }) {
             rows={r.rows}
             getRowId={(x) => x.id}
             cardSummary
+          />
+        </div>
+      );
+    }
+    case 'liability':
+      return (
+        <div className="yx-pay-stack">
+          <FactRow items={[{ label: 'Owed', value: money(r.totals.owed) }, { label: 'Paid', value: money(r.totals.paid) }, { label: 'Still due', value: money(r.totals.due) }]} />
+          <DataTable
+            label="Payroll liability summary"
+            columns={[
+              { key: 'month', header: 'Month', value: (x) => x.month, render: (x) => shortMonth(x.month), width: 90 },
+              { key: 'entity', header: 'Legal entity', value: (x) => x.entity, width: 200, optional: true },
+              { key: 'item', header: 'Item', value: (x) => LIABILITY_ITEM[x.item] ?? x.item, width: 170 },
+              { key: 'owed', header: 'Owed', type: 'money', value: (x) => n(x.owed), total: 'sum', width: 130 },
+              { key: 'paid', header: 'Paid', type: 'money', value: (x) => n(x.paid), total: 'sum', width: 130 },
+              { key: 'due', header: 'Still due', type: 'money', value: (x) => n(x.due), total: 'sum', width: 130 },
+            ]}
+            rows={r.rows}
+            getRowId={(x) => x.id}
+            cardSummary
+            empty={<EmptyState title="Nothing owed in these months." />}
+          />
+        </div>
+      );
+    case 'perquisites': {
+      const t = sum(r);
+      return (
+        <div className="yx-pay-stack">
+          {!r.ruleLoaded && (
+            <InlineAlert tone="warning" title="No loan perquisite rule is loaded">
+              The projection needs the perquisite rates. Ask YukthiX support to load them.
+            </InlineAlert>
+          )}
+          <p className="yx-pay-muted">Taxable, not paid. The projection runs {plural(r.monthsLeft, 'month')} to March on each open loan's balance falling by its instalment, at today's rates.</p>
+          <DataTable
+            label="Loan perquisites"
+            columns={[
+              person(),
+              { key: 'owing', header: 'Owed now', type: 'money', value: (x) => n(x.outstanding), width: 130, optional: true },
+              { key: 'so', header: 'In the months', type: 'money', value: (x) => n(x.soFar), total: t, width: 130 },
+              { key: 'proj', header: 'Projected to March', type: 'money', value: (x) => n(x.projected), total: t, width: 150 },
+              { key: 'year', header: 'Total', type: 'money', value: (x) => n(x.yearTotal), total: t, width: 130 },
+            ]}
+            rows={r.rows}
+            getRowId={(x) => x.id}
+            cardSummary
+            empty={<EmptyState title="No loans or advances in these months." />}
           />
         </div>
       );

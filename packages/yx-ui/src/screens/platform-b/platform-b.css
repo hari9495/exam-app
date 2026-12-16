@@ -131,3 +131,11 @@
 .yxp-studio-ai--fill > .yxp-stack { min-height: 0; height: 100%; }
 .yxp-studio-ai--fill .yxp-canvas { flex: 1; min-height: 0; height: auto; overflow: auto; }
 .yxp-studio-ai--fill > .yx-assistant { min-height: 0; height: 100%; }
+/* Answer 3332 (2): the public web form page (also inside a website's iframe): one readable column, no app chrome. */
+.yxp-webform { max-width: 640px; margin: 0 auto; padding: var(--yx-space-6) var(--yx-space-4); }
+.yxp-webform__privacy { font-size: var(--yx-text-sm); color: var(--yx-color-text-muted); }
+.yxp-webform__privacy h2 { font-size: inherit; font-weight: 600; margin: 0 0 var(--yx-space-1); }
+.yxp-webform__privacy p { margin: 0; white-space: pre-line; }
+/* The honeypot: off-screen and out of the reading order (not display:none, which some bots skip). */
+/* Visually hidden, never display:none: a bot still sees and fills it; people never meet it (aria-hidden, tabindex -1). */
+.yxp-webform__trap { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

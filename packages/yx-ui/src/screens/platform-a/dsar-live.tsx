@@ -19,6 +19,7 @@ import { Dialog, TypeToConfirmDialog } from '../../components/overlay';
 import { FormField } from '../../components/field';
 import { useTooEarly } from '../../components/field';
 import { CodeField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
 import { PersonPicker, Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { DataTable, type TableColumn } from '../../components/table';
@@ -403,8 +404,10 @@ function CodeDialog({ to, onSend, onCheck, onOpenChange }: { to: { email: string
 function ReplyDialog({ refNo, onSave, onOpenChange }: { refNo: string; onSave: (reply: string) => Promise<void>; onOpenChange: (o: boolean) => void }) {
   const [text, setText] = useState('');
   const { run, busy, error } = useRun();
-  const early = useTooEarly(text.trim().length < 10 ? [{ fieldId: 'dr-reply', message: 'Write the answer (at least 10 characters).' }] : []);
-  const save = () => !early.stop() && void run('reply', async () => (await onSave(text.trim()), onOpenChange(false)));
+  // Answer 3328: formatting only (a legal answer); the limits count the words, the server cleans the HTML.
+  const words = richTextLength(text);
+  const early = useTooEarly(words < 10 ? [{ fieldId: 'dr-reply', message: 'Write the answer (at least 10 characters).' }] : words > 4000 ? [{ fieldId: 'dr-reply', message: 'Keep the answer to 4,000 characters.' }] : []);
+  const save = () => !early.stop() && void run('reply', async () => (await onSave(text), onOpenChange(false)));
   return (
     <Dialog
       open
@@ -423,7 +426,7 @@ function ReplyDialog({ refNo, onSave, onOpenChange }: { refNo: string; onSave: (
       <div className="yx-plt-stack">
         <p>What you found and what you did. The person reads it signed in, with a line telling them they may complain to the Data Protection Board of India.</p>
         <FormField id="dr-reply" label="Answer" required error={early.errorOf('dr-reply')}>
-          <TextArea rows={5} value={text} onChange={setText} maxLength={4000} />
+          <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
         </FormField>
         {error && <InlineAlert tone="danger" title="Not sent">{error}</InlineAlert>}
       </div>
@@ -571,7 +574,7 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
         )}
         {r.reply && (
           <Card title="The answer to the complaint">
-            <p>{r.reply.text}</p>
+            <RichTextEditor readOnly value={r.reply.text} aria-label="The answer to the complaint" />
             <p className="yx-plt-muted">{r.reply.board}</p>
           </Card>
         )}

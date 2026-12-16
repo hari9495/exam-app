@@ -1,7 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
+
+// Answer 3328: an email is written in the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+};
 import { StageMessageSheet, stageMessageRow, type StageMessageSheetProps, type StageMessageView } from './stage-message-sheet';
 
 // Settings 6.1 › Stage message templates (answer 2434): positive and negative.
@@ -48,9 +56,22 @@ describe('StageMessageSheet', () => {
     expect(p.onSave).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByLabelText(/^Subject/)).toHaveFocus());
     await ue.type(screen.getByLabelText(/^Subject/), 'Hello');
-    await ue.type(screen.getByLabelText(/^Message/), 'Hi there');
+    await setRich(screen.getByRole('textbox', { name: /^Message/ }), '<p>Hi <strong>{{candidateName}}</strong></p>');
     await save();
-    await waitFor(() => expect(p.onSave).toHaveBeenCalledWith('email', null, { name: 'Welcome', triggerStageId: null, triggerMode: 'manual', subject: 'Hello', body: 'Hi there', enabled: true }));
+    await waitFor(() => expect(p.onSave).toHaveBeenCalledWith('email', null, { name: 'Welcome', triggerStageId: null, triggerMode: 'manual', subject: 'Hello', body: '<p>Hi <strong>{{candidateName}}</strong></p>', enabled: true }));
+  });
+
+  it('an email over 8,000 characters of words is refused; switching a new template to SMS keeps the words, not the tags', async () => {
+    const p = show({ template: null });
+    await ue.type(screen.getByLabelText(/^Name/), 'Welcome');
+    await ue.type(screen.getByLabelText(/^Subject/), 'Hello');
+    await setRich(screen.getByRole('textbox', { name: /^Message/ }), `<p><strong>${'x'.repeat(8001)}</strong></p>`);
+    await save();
+    expect(p.onSave).not.toHaveBeenCalled();
+    expect(screen.getByText('Keep the message to 8,000 characters (now 8,001).')).toBeInTheDocument();
+    await setRich(screen.getByRole('textbox', { name: /^Message/ }), '<p>Hi <strong>{{candidateName}}</strong></p>');
+    await ue.click(screen.getByRole('radio', { name: 'SMS' }));
+    expect(screen.getByRole('textbox', { name: 'Message (text)' })).toHaveValue('Hi {{candidateName}}');
   });
 
   it('an SMS over 1600 characters is refused with the limit', async () => {

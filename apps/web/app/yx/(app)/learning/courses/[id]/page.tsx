@@ -16,6 +16,8 @@ export default function YxCourseBuilderPage() {
   const enc = encodeURIComponent(id);
   const course = useLearning<NonNullable<LiveBuilder['data']>>(`/admin/courses/${enc}`);
   const write = useLearningWrite();
+  // Answer 3300 (11): the company's course categories.
+  const categories = useLearning<{ categories: string[] }>('/categories');
   const run = async (fn: () => Promise<unknown>, done: string, failed: string) => {
     try {
       await fn();
@@ -31,6 +33,7 @@ export default function YxCourseBuilderPage() {
       course={{ id, title: '', type: 'Self-paced', source: '', duration: '', skills: [], cost: 0 }}
       items={[]}
       live={{
+        categories: categories.data?.categories,
         state: learnState(loadState(course)),
         onRetry: () => void course.refetch(),
         data: course.data ?? null,

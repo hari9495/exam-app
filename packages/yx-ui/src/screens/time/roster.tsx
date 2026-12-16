@@ -604,7 +604,7 @@ const isoDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.sl
 const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const isoPlus = (iso: string, n: number) => isoOf(addDays(isoDate(iso), n));
 const SCOPE_TEXT = { team: 'Your team', granted: 'The people you plan', company: 'Everyone' };
-const CHECK_KIND = { night: 'Night work', holiday: 'Holiday', rest: 'Rest', overlap: 'Overlap', leave: 'Leave', hours: 'Hours', spread: 'Spread-over', week: 'Weekly hours', weekly_off: 'Weekly off', licence: 'Licence' } as const;
+const CHECK_KIND = { night: 'Night work', holiday: 'Holiday', rest: 'Rest', overlap: 'Overlap', leave: 'Leave', hours: 'Hours', spread: 'Spread-over', week: 'Weekly hours', weekly_off: 'Weekly off', licence: 'Licence', unavailable: 'Not available' } as const;
 /** Breaks that stop a publish (feature sheet rules 1–4 and 8); leave and holidays stay warnings. */
 const LAW_KINDS = ['night', 'licence'];
 

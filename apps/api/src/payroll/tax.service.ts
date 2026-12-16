@@ -18,6 +18,7 @@ import { dayMonYear } from './loan-rules';
 import { PayDocumentsService } from './documents.service';
 import { PayFileStore, sha256 } from './pay-file-store';
 import { FilesService } from '../documents/files.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PayKey, entitiesFor, payHolders, payScope, payViewer, requireEntity, requireSelf, withPayScope } from './pay-access';
 import { lawVersionFor, nextMonth, projectTax, taxForms, taxYearOf, type TaxInputs, type TaxProjection } from './tax';
 import { form16Block } from './form16-link';
@@ -227,6 +228,7 @@ export class TaxService implements OnModuleInit {
     private readonly documents: PayDocumentsService,
     private readonly engine: ApprovalsEngine,
     private readonly sharedFiles: FilesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit() {
@@ -899,6 +901,67 @@ export class TaxService implements OnModuleInit {
       const people = await tx.employee.findMany({ where: { organizationId: c.organizationId, id: { in: rows.map((r) => r.employeeId) } }, select: { id: true, givenName: true, familyName: true } });
       return rows.map((l) => ({ ...this.lineView(l), workspaceId: l.workspaceId, employeeId: l.employeeId, employeeName: people.find((p) => p.id === l.employeeId)?.givenName ?? '' }));
     });
+  }
+
+  /**
+   * Answer 3305 (3): this tax year's people with declared lines and no proof sent (or a rejected one to send again), with
+   * when they were last reminded. Never one's own.
+   */
+  async missingProofs(ctx: TenantContext, user: ScopeUser) {
+    const v = await this.viewer(user);
+    const rows = await inCompany(this.tenantPrisma, ctx, async (tx, c) => this.missing(tx, c, await entitiesFor(tx, c, v, 'tax.proof.verify')));
+    return rows.map(({ userId: _u, ...r }) => r);
+  }
+
+  private async missing(tx: Tx, c: CompanyContext, ids: string[], only?: string[]) {
+    await payScope(tx, ids);
+    const me = await this.mine(tx);
+    const taxYear = taxYearOf(todayIst().slice(0, 7));
+    const ws = await tx.taxWorkspace.findMany({ where: { organizationId: c.organizationId, legalEntityId: { in: ids }, taxYear, employeeId: { notIn: me }, ...(only ? { id: { in: only } } : {}) }, select: { id: true, employeeId: true, legalEntityId: true } });
+    const lines = ws.length ? await tx.taxDeclarationLine.findMany({ where: { organizationId: c.organizationId, workspaceId: { in: ws.map((w) => w.id) }, proofStatus: { in: ['none', 'rejected'] } }, select: { workspaceId: true, amount: true, proofStatus: true } }) : [];
+    const open = ws.filter((w) => lines.some((l) => l.workspaceId === w.id));
+    if (!open.length) return [];
+    const [people, sent] = await Promise.all([
+      tx.employee.findMany({ where: { organizationId: c.organizationId, id: { in: open.map((w) => w.employeeId) } }, select: { id: true, givenName: true, familyName: true, userId: true } }),
+      tx.auditLog.groupBy({ by: ['entityId'], where: { organizationId: c.organizationId, action: 'tax.proof.reminded', entityType: 'tax_workspace', entityId: { in: open.map((w) => w.id) } }, _max: { createdAt: true } }),
+    ]);
+    return open
+      .map((w) => {
+        const p = people.find((x) => x.id === w.employeeId);
+        const mine = lines.filter((l) => l.workspaceId === w.id);
+        return {
+          workspaceId: w.id,
+          employeeId: w.employeeId,
+          employeeName: p ? [p.givenName, p.familyName].filter(Boolean).join(' ') : '',
+          legalEntityId: w.legalEntityId,
+          taxYear,
+          lines: mine.length,
+          rejected: mine.filter((l) => l.proofStatus === 'rejected').length,
+          declared: mine.reduce((t, l) => t.add(l.amount), new Prisma.Decimal(0)).toFixed(2),
+          hasLogin: Boolean(p?.userId),
+          userId: p?.userId ?? null,
+          remindedAt: sent.find((s) => s.entityId === w.id)?._max.createdAt?.toISOString() ?? null,
+        };
+      })
+      .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
+  }
+
+  /** Answer 3305 (3): a bell and email reminder to send proofs, to each chosen person still missing some (never one's own). */
+  async remindProofs(ctx: TenantContext, user: ScopeUser, workspaceIds: string[]) {
+    const v = await this.viewer(user);
+    const due = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const rows = await this.missing(tx, c, await entitiesFor(tx, c, v, 'tax.proof.verify'), workspaceIds);
+      const reach = rows.filter((r) => r.userId);
+      for (const r of reach) await audit(tx, c, 'tax.proof.reminded', 'tax_workspace', r.workspaceId, { employeeId: r.employeeId, lines: r.lines });
+      return { reach, skipped: rows.length - reach.length };
+    });
+    for (const r of due.reach) {
+      const text = `Payroll asks you to send proofs for ${r.lines === 1 ? 'one tax declaration line' : `${r.lines} tax declaration lines`} for ${r.taxYear}. Without proof, the tax is worked out without them.`;
+      await this.notifications
+        .notifySystem(ctx, [r.userId!], 'payroll.tax.proof_reminder', { entityType: 'tax_workspace', entityId: r.workspaceId, contextText: text, linkPath: '/yx/me/tax-declarations' }, { subject: `Send your tax proofs for ${r.taxYear}`, html: `<p>${text}</p><p>Open YukthiX to send them.</p>` }, v.userId ?? null)
+        .catch(() => undefined);
+    }
+    return { reminded: due.reach.length, noLogin: due.skipped };
   }
 
   private async lineFor(tx: Tx, c: CompanyContext, v: Viewer, workspaceId: string, lineId: string) {

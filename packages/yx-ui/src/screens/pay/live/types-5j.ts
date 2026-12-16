@@ -33,6 +33,19 @@ export interface PayRun {
   /** PAY-9.01: a weekly or fortnightly group's run pays one period of the month. */
   subPeriod?: number | null;
   range?: { from: string; to: string } | null;
+  /** Answer 3314: a regular run's wage-payment deadline (null: off-cycle, or no rule set in force). */
+  wageDeadline?: WageDeadline | null;
+  /** The run's pay date (only on the single run). */
+  payOn?: string;
+}
+
+/** Answer 3314: the wage-payment deadline (the rule set's day, or the company's stricter one); a warning, never a block. */
+export interface WageDeadline {
+  due: string;
+  basis: 'law' | 'company';
+  citation: { statute: string; jurisdiction: string; version: string; verify: boolean };
+  late: boolean;
+  reason: 'pay_date' | 'today' | null;
 }
 
 export interface PayGroupRef {
@@ -134,6 +147,8 @@ export interface RunPayslip {
   paymentStatus: string;
   /** PAY-10: "ifsc" = failed for an invalid IFSC and waiting for the employee's corrected account. */
   waitingFor?: 'ifsc' | null;
+  /** Answer 3300 (7): paid in another currency: the net in it, rupees for one unit and the rate's date (rupee figures unchanged). */
+  paidIn?: { currency: string; net: string; rupeesPerUnit: string; rateDate: string };
 }
 
 export interface PayslipLine {

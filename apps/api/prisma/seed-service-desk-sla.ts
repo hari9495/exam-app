@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { CalendarSpec, addBusinessSeconds } from '../src/service-desk/business-time';
-import { textToHtml, htmlToText } from '../src/service-desk/rich-text';
+import { textToHtml, htmlToText } from '../src/common/rich-text';
 
 // Service Desk demo, batch 2 (M14 SD-1.09 … SD-1.17), Kaveri Foods, fictional throughout:
 //   - the IT desk gets an SLA policy "IT standard" (first response and resolution by priority, office hours) and an

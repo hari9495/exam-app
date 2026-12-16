@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { NineBox } from './growth-kit';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   actionPlanDue,
   anonymityGroups,
@@ -43,6 +44,12 @@ import { GOALS, NUDGES, d } from './perf-data';
 import { PEOPLE } from './perf-data-2';
 import { NOMINATIONS } from './perf-data-3';
 import { PULSE_QUESTIONS, RESULTS, TEAM_SMALL, VALUES, BADGES } from './engage-data';
+
+// Answer 3328: these boxes are the rich text editor; put text in through the editor itself.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 const goal = (over: Partial<Goal>): Goal => ({ id: 'g', title: 'G', type: 'okr', owner: { type: 'person', name: 'A' }, weight: 50, period: 'H1', status: 'Approved', keyResults: [], ...over });
 
@@ -120,6 +127,9 @@ describe('M06 performance rules', () => {
 
   it('9-box labels, distribution, PIP schedule and skill gaps', () => {
     expect(nineBoxLabel(3, 3)).toBe('Future leader');
+    // 3306 (10): the company's names win; a box it did not name keeps today's.
+    expect(nineBoxLabel(3, 3, { '3-3': 'Star' })).toBe('Star');
+    expect(nineBoxLabel(2, 2, { '3-3': 'Star' })).toBe('Core player');
     expect(distribution([3, 3, 4, 5])).toEqual([0, 0, 50, 25, 25]);
     const p = pipSchedule(new Date(2026, 7, 1), 60, 14);
     expect(p.end).toEqual(new Date(2026, 8, 30));
@@ -267,7 +277,7 @@ describe('screen flows', () => {
   it('quick feedback validates the recipient before sending', () => {
     render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen />);
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /Feedback/ }), { target: { value: 'short' } });
+    typeRich(within(dialog).getByRole('textbox', { name: /Feedback/ }), '<p>short</p>');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send feedback' }));
     expect(within(dialog).getByText(/at least 20 characters/)).toBeInTheDocument();
   });
@@ -308,4 +318,11 @@ describe('every growth story renders', () => {
       });
     }
   }
+
+it('3306 (10): the 9-box shows the company names', () => {
+  render(<NineBox people={[{ id: 'a', name: 'Asha', performance: 3, potential: 3 }]} labels={{ '3-3': 'Star of the year' }} readOnly />);
+  expect(screen.getAllByText('Star of the year').length).toBeGreaterThan(0);
+  expect(screen.queryByText('Future leader')).toBeNull();
+  expect(screen.getAllByText('Core player').length).toBeGreaterThan(0);
+});
 });

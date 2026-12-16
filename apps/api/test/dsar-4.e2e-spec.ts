@@ -182,9 +182,17 @@ describe('Data requests (DSAR part 4)', () => {
     const r = await rec(g.id);
     for (const i of r.items) await api('officer', 'post', `/privacy/data-requests/${g.id}/items/${i.id}`).send({ state: 'done', version: await v(g.id) }).expect(200);
     expect((await api('officer', 'post', `/privacy/data-requests/${g.id}/ready`).send({ version: await v(g.id) }).expect(400)).body.message).toMatch(/answer to the complaint/);
-    await api('officer', 'post', `/privacy/data-requests/${g.id}/ready`).send({ version: await v(g.id), reply: 'We checked: only your manager saw them. We have reminded the team.' }).expect(200);
+    // Answer 3328: the answer is the formatting-only editor: tags with no words and over 4,000 characters of words are refused.
+    expect((await api('officer', 'post', `/privacy/data-requests/${g.id}/ready`).send({ version: await v(g.id), reply: '<p><strong> </strong></p>' }).expect(400)).body.message).toMatch(/answer to the complaint in at least 10/);
+    expect((await api('officer', 'post', `/privacy/data-requests/${g.id}/ready`).send({ version: await v(g.id), reply: `<p>${'x'.repeat(4001)}</p>` }).expect(400)).body.message).toMatch(/4,000 characters/);
+    const answer = '<p>We checked: only <strong>your manager</strong> saw them.</p><ul><li><p>We have reminded the team.</p></li></ul>';
+    await api('officer', 'post', `/privacy/data-requests/${g.id}/ready`).send({ version: await v(g.id), reply: `${answer}<img src="/x.png"><script>x()</script>` }).expect(200);
     const mine = (await api('emp', 'get', '/people/me/data-requests').expect(200)).body.requests.find((x: { id: string }) => x.id === g.id);
-    expect(mine.reply).toEqual({ text: 'We checked: only your manager saw them. We have reminded the team.', board: expect.stringMatching(/Data Protection Board of India/) });
+    expect(mine.reply).toEqual({ text: answer, board: expect.stringMatching(/Data Protection Board of India/) });
+    // Plain text from an older client stays as written (trimmed), and is read as it was.
+    await inOrg('A', (tx) => tx.dataRequest.update({ where: { id: g.id }, data: { status: 'collecting', responseReadyAt: null } }));
+    await api('officer', 'post', `/privacy/data-requests/${g.id}/ready`).send({ version: await v(g.id), reply: '  We checked again & found 2 > 1 copies.  ' }).expect(200);
+    expect((await api('emp', 'get', '/people/me/data-requests').expect(200)).body.requests.find((x: { id: string }) => x.id === g.id).reply.text).toBe('We checked again & found 2 > 1 copies.');
     // A reply on another kind is refused by the database.
     const nom = await inOrg('A', (tx) => tx.dataRequest.findFirstOrThrow({ where: { askedBy: 'nominee' } }));
     await expect(inOrg('A', (tx) => tx.dataRequest.update({ where: { id: nom.id }, data: { replySealed: 'x' } }))).rejects.toThrow();

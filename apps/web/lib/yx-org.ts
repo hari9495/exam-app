@@ -13,6 +13,8 @@ export const YX_KEYS = [
   'billing.view',
   // S-10: Integrations, AI and Developers (the older System Admin key, checked in the S-10 security check).
   'org:manage_settings',
+  // Answer 3300 (12): the role list for Ask YukthiX's "who may use it" (GET permission-profiles needs it).
+  'org:manage_users',
   // Answer 1901: IT staff run integrations without being System Admins.
   'integration.manage',
   'org.structure.view',

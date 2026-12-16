@@ -6,6 +6,7 @@ import { coverageRows, currentRun, groupRuns, homeDueItems, stageOf, type HomeDu
 import { COVERAGE, SETUP_ENTITIES } from './live/fixtures-5ab';
 import { READINESS, RUN } from './live/fixtures-5j';
 import type { PayRun } from './live/types-5j';
+import type { LivePayNotices, PayNotice } from './pay-notices-live';
 
 // PAY-01 Payroll home + PAY-29 run list + PAY-30 coverage, live (moved from pay-5j / pay-5i / pay-5b live tests).
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -31,6 +32,23 @@ const home = (over: Partial<LivePayrollHome> = {}): LivePayrollHome => ({
 });
 
 describe('PAY-01 Payroll home, live', () => {
+  // Answer 3314: the wage-payment deadline warns on the home and never blocks.
+  it('answer 3314: a run past the wage deadline warns with the law and the pay date; the run still opens', async () => {
+    const late: PayRun = { ...SEP, payOn: '2026-10-09', wageDeadline: { due: '2026-10-07', basis: 'law', citation: { statute: 'IN.WAGEDUE', jurisdiction: 'IN', version: '2025-v1', verify: true }, late: true, reason: 'pay_date' } };
+    const live = home({ runs: [late, AUG] });
+    render(<PayrollHomeScreen live={live} />);
+    expect(screen.getByText(/September 2026, Monthly staff: wages are due by 7 Oct 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/The pay date, 9 Oct 2026, is after the deadline set by the law \(IN.WAGEDUE 2025-v1, to be confirmed by your CA\)/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Open run workspace' }));
+    expect(live.onOpen).toHaveBeenCalledWith(late.id);
+  });
+
+  it("answer 3314 negative: on time, paid, or a company's day not yet passed: no warning", () => {
+    const onTime: PayRun = { ...SEP, wageDeadline: { due: '2026-10-07', basis: 'company', citation: { statute: 'IN.WAGEDUE', jurisdiction: 'IN', version: '2025-v1', verify: true }, late: false, reason: null } };
+    render(<PayrollHomeScreen live={home({ runs: [onTime, AUG] })} />);
+    expect(screen.queryByText(/wages are due by/)).toBeNull();
+  });
+
   it('answer 2300: settled first, it says so and one click adds it to an off-cycle run, which opens; a refusal says why', async () => {
     const onAddToOffcycle = vi.fn().mockRejectedValueOnce(new Error('This correction is already in an off-cycle run.')).mockResolvedValueOnce({ runId: 'r7' });
     const live = home({ waitingForFnf: [{ id: 'pc2', name: 'Meena S', on: '2026-08-07', month: '2026-08', fnfId: 'f2', state: 'settled' }], onAddToOffcycle });
@@ -156,6 +174,39 @@ describe('PAY-01 Payroll home, live', () => {
   it('weekly runs sit in their own tab', async () => {
     render(<PayrollHomeScreen live={home({ groups: [{ id: 'g1', name: 'Weekly workers', legalEntityId: 'e1', frequency: 'weekly', anchorDate: '2026-09-28' }] })} />);
     expect(screen.getByRole('tab', { name: /Weekly/ })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+// Answer 3305 (8): notices to employees on their pay pages, written from the payroll home.
+describe('PAY-01 Payroll home: notices to employees', () => {
+  const N: PayNotice = { id: 'n1', legalEntityId: null, title: 'Proof window closes', body: 'Send proofs by 31 Jan.', tone: 'warning', startsOn: '2026-09-15', endsOn: '2026-09-30', ended: false, createdAt: '2026-09-15T05:00:00Z' };
+  const notices = (over: Partial<LivePayNotices> = {}): LivePayNotices => ({ list: [N], entities: [{ id: 'e1', name: 'Kaveri Foods Pvt Ltd' }], allEntities: true, today: '2026-09-20', onCreate: vi.fn(async () => ({})), onEnd: vi.fn(async () => ({})), ...over });
+  it('a notice needs a title, a message and a last day; saved for all entities with a toast; one showing can be ended', async () => {
+    const n = notices();
+    render(<PayrollHomeScreen live={home({ notices: n })} />);
+    await ue.click(screen.getByRole('button', { name: /Notices to employees/ }));
+    const drawer = screen.getByRole('dialog', { name: 'Notices to employees' });
+    expect(within(drawer).getByText('Showing')).toBeInTheDocument();
+    await ue.click(within(drawer).getByRole('button', { name: 'Save notice' }));
+    expect(within(drawer).getByText('Give a short title, at least 3 characters.')).toBeInTheDocument();
+    expect(within(drawer).getByText('Choose the last day it shows.')).toBeInTheDocument();
+    expect(n.onCreate).not.toHaveBeenCalled();
+    await ue.type(within(drawer).getByRole('textbox', { name: /Title/ }), 'Payslips late');
+    await ue.type(within(drawer).getByRole('textbox', { name: /Message/ }), 'September payslips come on 2 October.');
+    await ue.click(within(drawer).getByRole('button', { name: 'End Proof window closes' }));
+    expect(n.onEnd).toHaveBeenCalledWith(N);
+    expect((await screen.findAllByText('Notice ended. Employees no longer see it.'))[0]).toBeTruthy();
+  });
+  it('negative: no notices key, no button; one entity only offers that entity (never "All")', async () => {
+    const { unmount } = render(<PayrollHomeScreen live={home()} />);
+    expect(screen.queryByRole('button', { name: /Notices to employees/ })).toBeNull();
+    unmount();
+    render(<PayrollHomeScreen live={home({ notices: notices({ allEntities: false, list: [] }) })} />);
+    await ue.click(screen.getByRole('button', { name: /Notices to employees/ }));
+    expect(screen.getAllByText('No notices yet.')[0]).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'For' })).toHaveTextContent('Kaveri Foods Pvt Ltd');
+    await ue.click(screen.getByRole('combobox', { name: 'For' }));
+    expect(screen.queryByRole('option', { name: 'All legal entities' })).toBeNull();
   });
 });
 

@@ -139,6 +139,38 @@ describe('HIR-04 pipeline board', () => {
     expect((await inA((tx) => tx.pipelineEntry.findUniqueOrThrow({ where: { id: ids.meena } }))).rejected).toBe(false);
   });
 
+  // Answer 3328: the message is written in the editor: the merge field survives cleaning and fills in; the limit counts
+  // the words, checked before anyone is rejected.
+  it('reject with a formatted message now: {{candidateName}} fills in, formatting goes, a script does not; too long or empty is refused first', async () => {
+    const ravi = await add('Ravi Shah');
+    const msg = async (body: string) => ({ reason: 'Role filled', fromStatusId: await statusOf(ravi), delayHours: 0, message: { subject: 'About {{jobTitle}}', body } });
+    await api('rec', 'post', `/hiring/entries/${ravi}/reject`).send(await msg(`<p><strong>${'x'.repeat(20001)}</strong></p>`)).expect(400).expect((r) => expect(JSON.stringify(r.body.message)).toMatch(/Keep the message to 20,000 characters/));
+    await api('rec', 'post', `/hiring/entries/${ravi}/reject`).send(await msg('<p><strong> </strong></p>')).expect(400);
+    expect((await inA((tx) => tx.pipelineEntry.findUniqueOrThrow({ where: { id: ravi } }))).rejected).toBe(false);
+    send.mockClear();
+    const body = `<p>Dear <strong>{{candidateName}}</strong>, thank you. ${'y'.repeat(19_900)}</p><script>alert(1)</script>`; // over 20,000 with tags
+    expect((await api('rec', 'post', `/hiring/entries/${ravi}/reject`).send(await msg(body)).expect(200)).body).toMatchObject({ rejected: true, emailing: true });
+    const [mail] = candidateMails().map(([m]) => m as { subject: string; html: string });
+    expect(mail.subject).toBe(`About Plant Engineer ${run}`);
+    expect(mail.html).toContain('<p>Dear <strong>Ravi Shah</strong>, thank you.');
+    expect(mail.html).not.toMatch(/<script|\{\{candidateName\}\}/);
+    const logged = await inA((tx) => tx.candidateEmail.findFirstOrThrow({ where: { pipelineEntryId: ravi } }));
+    expect(logged.renderedBody.startsWith('Dear Ravi Shah, thank you.')).toBe(true); // the history keeps the words
+    expect(logged.renderedHtml).toMatch(/^<p>Dear <strong>Ravi Shah<\/strong>, thank you\./);
+    // Resend sends the same formatted email; an older row with no HTML resends its words, as before.
+    send.mockClear();
+    await api('rec', 'post', `/candidate-emails/${logged.id}/resend`).expect(201);
+    expect(candidateMails().map(([m]) => (m as { html: string }).html)[0]).toContain('<p>Dear <strong>Ravi Shah</strong>, thank you.');
+    await inA((tx) => tx.candidateEmail.update({ where: { id: logged.id }, data: { renderedHtml: null, renderedBody: 'Old <plain> words' } }));
+    send.mockClear();
+    await api('rec', 'post', `/candidate-emails/${logged.id}/resend`).expect(201);
+    const old = candidateMails().map(([m]) => (m as { html: string }).html)[0]!;
+    expect(old).toContain('Old &lt;plain&gt; words');
+    expect(old).not.toContain('<strong>');
+    const last = await inA((tx) => tx.candidateEmail.findFirstOrThrow({ where: { pipelineEntryId: ravi }, orderBy: { createdAt: 'desc' } }));
+    expect(last).toMatchObject({ renderedBody: 'Old <plain> words', renderedHtml: null });
+  });
+
   it('with the company setting on, the Rejected template waits 24 hours; moving them back cancels it', async () => {
     await inA((tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'hiring.reject.email_candidate', value: 'on' } }));
     const r = (await api('rec', 'post', `/hiring/entries/${ids.meena}/reject`).send({ reason: 'Role filled', fromStatusId: st.first }).expect(200)).body;

@@ -7,7 +7,8 @@ export class CreateJobDto {
   @IsString() @MinLength(1) @MaxLength(200)
   title!: string;
 
-  @IsOptional() @IsString() @MaxLength(5000)
+  // Rich text (answer 3328): the HTML may be longer; its words are capped at 5,000 characters on save.
+  @IsOptional() @IsString() @MaxLength(100000)
   description?: string;
 
   @IsOptional() @IsString() @MaxLength(200)

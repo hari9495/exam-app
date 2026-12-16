@@ -4,6 +4,9 @@ import type { ActionItem } from '../../components/dashboard';
 import type { CycleStage, GoalPeriod, GoalSummary, KeyResult as ApiKr, LoadState, ReviewSummary } from '../performance/live/types';
 import type { Goal, GoalConfidence } from './growth-logic';
 
+/** 3306 (3): a stored category ('praise', 'customer focus') as people read it, in the company's own spelling when known. */
+export const feedbackKindLabel = (kind: string, kinds: readonly string[] = ['Praise', 'Suggestion']) => kinds.find((k) => k.toLowerCase() === kind.toLowerCase()) ?? kind.charAt(0).toUpperCase() + kind.slice(1);
+
 export type { LoadState };
 
 /** A goal in a list or map: the summary with its key results and its last check-in (PRF-01 … 03). */
@@ -47,7 +50,7 @@ export interface PerfHome {
   /** My other reviews, newest first (released, acknowledged or closed). */
   earlierReviews?: { id: string; cycle: string }[];
   myReview: { id: string; cycle: string; status: ReviewSummary['status']; stage: string; next: ReviewSummary['next']; employee: string; manager: string; stages: CycleStage[] } | null;
-  feedback: { id: string; from: string; text: string; at: string; kind: 'praise' | 'suggestion' }[];
+  feedback: { id: string; from: string; text: string; at: string; kind: string }[];
   nextOneOnOne: { id: string; with: string; on: string; agenda: number } | null;
   team: { id: string; name: string; role: string; goalProgress: number | null; reviewStage: string; reviewId: string | null; lastOneOnOne: string | null; lastFeedback: string | null }[];
   teamGoals: GoalItem[];

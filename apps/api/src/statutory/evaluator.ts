@@ -503,11 +503,29 @@ export function due(rs: RuleSet, i: { key: string; month: string }) {
   if (fixed) return { due: fixed, citation: cite(rs) };
   // byMonth (H9): a wage month's own date, for amounts paid once a half-year (Punjab LWF: April-September by 15 October).
   const rule = item.byMonth?.[String(Number(i.month.slice(5)))] ?? (item.march && i.month.endsWith('-03') ? item.march : item);
-  const d = new Date(`${i.month}-01T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + rule.monthOffset);
+  return { due: dueDayAfter(i.month, rule), citation: cite(rs) };
+}
+
+/** The one place for a statutory due day: day `dueDay` of the month `monthOffset` after `month`; past its end, its last day. */
+export function dueDayAfter(month: string, r: { dueDay: number; monthOffset: number }): string {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + r.monthOffset);
   // A due day past the month's end (31 for "the last day") is that month's last day.
-  d.setUTCDate(Math.min(rule.dueDay, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
-  return { due: d.toISOString().slice(0, 10), citation: cite(rs) };
+  d.setUTCDate(Math.min(r.dueDay, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Answer 3314: the day a month's wages must be paid by (kind wage_due): the band for the establishment's workers (the
+ * largest `fromWorkers` not above them) gives a day of a month after the wage month. A day past that month's end is its
+ * last day. The warning that uses it never blocks a run.
+ */
+export function wageDue(rs: RuleSet, i: { month: string; workers: number }) {
+  const v = need(rs, 'wage_due');
+  const bands = (v.bands as { fromWorkers: number; dueDay: number; monthOffset: number }[]).filter((b) => b.fromWorkers <= i.workers).sort((a, b) => b.fromWorkers - a.fromWorkers);
+  const band = bands[0];
+  if (!band) throw new StatutoryError(`No wage due date for ${i.workers} workers in ${rs.statute} ${rs.version}`);
+  return { due: dueDayAfter(i.month, band), dueDay: band.dueDay, citation: cite(rs) };
 }
 
 /** Coverage: not covered, approaching, covered (sticky once covered where the law says so). */
@@ -617,6 +635,11 @@ export function checkShape(rs: RuleSet, limits: { ptAnnualMax?: string } = {}): 
     if (!Array.isArray(t.newRegimeKeys) || t.newRegimeKeys.some((k) => !(k in (t.caps ?? {})))) problems.push('newRegimeKeys lists keys of caps');
   }
   if (rs.values.kind === 'layoff') rate((rs.values as V).share, 'share');
+  if (rs.values.kind === 'wage_due') {
+    const bands = (v.bands as { fromWorkers: number; dueDay: number; monthOffset: number }[] | undefined) ?? [];
+    if (!bands.some((b) => b.fromWorkers === 0)) problems.push('One wage due band must start at 0 workers');
+    for (const b of bands) if (!(Number.isInteger(b.dueDay) && b.dueDay >= 1 && b.dueDay <= 31 && Number.isInteger(b.monthOffset) && b.monthOffset >= 0)) problems.push('A wage due band needs a day 1-31 and a month offset of 0 or more');
+  }
   if (rs.values.kind === 'tds_nonsalary') {
     const t = rs.values as unknown as TdsNonSalary;
     const amount = (x: unknown) => x === null || (typeof x === 'string' && /^\d{1,10}$/.test(x));
@@ -648,7 +671,7 @@ export interface GoldenCase {
   input: Record<string, unknown>;
   expected: Record<string, unknown>;
 }
-const CALCULATORS: Record<string, (rs: RuleSet, input: never) => Record<string, unknown>> = { pf, esi, pt, lwf, min_wage: minWage, min_wage_table: minWageTable, trusted_roots: trustedRoot, bank_format: (rs: RuleSet, i: Parameters<typeof bankFormatSample>[1]) => bankFormatSample(rs.values, i), subsistence, maternity, injury, hra_exempt: hraExempt, tax_deduction: taxDeduction, leave_encashment_exempt: leaveEncashmentExempt, vrs_exempt: vrsExempt, damages, register_columns: registerColumns, advisory: (rs: RuleSet) => ({ code: String(rs.values.code), title: String(rs.values.title) }), code_wage: codeWage, deduction_cap: deductionCap, bonus, gratuity, gratuity_due: gratuityDue, retrenchment, layoff, eosg, f1099_due: f1099Due, pack_manifest: (rs: RuleSet) => ({ requires: (rs.values.requires as string[]).join(' ') }), wps_sif: (rs: RuleSet) => ({ currency: String(rs.values.currency) }), exit_exempt: exitExempt, tds, tds_nonsalary: tdsNonSalary, penalty, calendar: due, coverage, emp_defaults: empDefaults, pt_limit: ptLimit, loan_perquisite: loanPerquisite, retire_cap: retireExcess };
+const CALCULATORS: Record<string, (rs: RuleSet, input: never) => Record<string, unknown>> = { pf, esi, pt, lwf, min_wage: minWage, min_wage_table: minWageTable, trusted_roots: trustedRoot, bank_format: (rs: RuleSet, i: Parameters<typeof bankFormatSample>[1]) => bankFormatSample(rs.values, i), subsistence, maternity, injury, hra_exempt: hraExempt, tax_deduction: taxDeduction, leave_encashment_exempt: leaveEncashmentExempt, vrs_exempt: vrsExempt, damages, register_columns: registerColumns, advisory: (rs: RuleSet) => ({ code: String(rs.values.code), title: String(rs.values.title) }), code_wage: codeWage, deduction_cap: deductionCap, bonus, gratuity, gratuity_due: gratuityDue, retrenchment, layoff, eosg, f1099_due: f1099Due, pack_manifest: (rs: RuleSet) => ({ requires: (rs.values.requires as string[]).join(' ') }), wps_sif: (rs: RuleSet) => ({ currency: String(rs.values.currency) }), exit_exempt: exitExempt, tds, tds_nonsalary: tdsNonSalary, penalty, calendar: due, wage_due: wageDue, coverage, emp_defaults: empDefaults, pt_limit: ptLimit, loan_perquisite: loanPerquisite, retire_cap: retireExcess };
 
 // Batch 5h (PAY-8.03, YX-TAX-16): TDS on consultant invoices from the reviewed rule set IN.TDS-NONSAL (kind tds_nonsalary).
 interface NonSalarySection {

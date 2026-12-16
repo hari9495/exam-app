@@ -17,10 +17,12 @@ import { Drawer } from '../../components/drawer';
 import { ConfirmDialog } from '../../components/overlay';
 import { ErrorSummary, FormField, useSaveErrors } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain, type RichTextSupport } from '../../components/editor';
 import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { Timeline, type TimelineItem } from '../../components/timeline';
+import { FileUpload } from '../../components/upload';
 import { useToast } from '../../components/notify';
 import { useNarrow } from '../../components/stepper';
 import { countText, formatDate } from '../../lib/format';
@@ -31,7 +33,7 @@ import { GoalImportDialog, type GoalImportPreview, type GoalImportResult } from 
 import { CoachCard, GoalTree, GrowthFrame, ProgressRing, StageTrack } from './growth-kit';
 import { goalProgress, krProgress, reviewStages, weightCheck, type Goal, type GoalConfidence } from './growth-logic';
 import { GoalCheckInSheet, type LiveCoach } from './perf-goals';
-import { CONFIDENCE, day, toActions, toGoal, type GoalItem, type LoadState, type PerfHome } from './perf-live-data';
+import { CONFIDENCE, day, feedbackKindLabel, toActions, toGoal, type GoalItem, type LoadState, type PerfHome } from './perf-live-data';
 
 /** Where the live pages are (the performance menu). */
 export const PERF_LINKS = {
@@ -67,6 +69,8 @@ function useDone() {
 /* ================================================================== PRF-01 · Performance home (live) */
 
 export interface LiveHome {
+  /** Answer 3328: rich text support for a goal's details and check-in notes (null: a goal not saved yet, no files). */
+  text?: (goalId: string | null) => RichTextSupport;
   state: LoadState;
   onRetry: () => void;
   data: PerfHome | null;
@@ -138,6 +142,7 @@ export function LivePerformanceHome({ live }: { live: LiveHome }) {
       device={phone ? 'phone' : 'desktop'}
       open
       onOpenChange={(o) => !o && setCheckIn(null)}
+      text={live.text?.(checkIn.id)}
       onSave={async (a, c, n, p) => {
         await live.onCheckIn(checkIn.id, checkinInput(checkIn, a, c, n, p));
         done('Check-in saved', 'Your manager is notified.');
@@ -190,8 +195,8 @@ export function LivePerformanceHome({ live }: { live: LiveHome }) {
         {h.feedback.map((f) => (
           <li key={f.id} className="yx-growth-list__item">
             <PersonLabel name={f.from} secondary={formatDate(day(f.at))} />
-            <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{f.kind === 'praise' ? 'Praise' : 'Suggestion'}</Badge>
-            <p className="yx-growth-p yx-growth-grow">{f.text}</p>
+            <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{feedbackKindLabel(f.kind)}</Badge>
+            <p className="yx-growth-p yx-growth-grow">{richTextPlain(f.text)}</p>
           </li>
         ))}
       </ul>
@@ -395,7 +400,7 @@ type KrDraft = { title: string; unit: string; direction: 'up' | 'down' | 'hit'; 
 const DIRECTION = { up: 'Increase to', down: 'Decrease to', hit: 'Reach' } as const;
 
 /** Add a goal, or change one (an approved goal of a person changes only with a reason the manager approves). */
-export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignOptions, templates = [], onClose, onSave }: { goal: GoalDetail | null; periodId: string; ownerTypes: ('person' | 'team' | 'company')[]; departments: Choice[]; alignOptions: { id: string; title: string; owner: string }[]; templates?: GoalTemplate[]; onClose: () => void; onSave: (g: GoalInput) => Promise<unknown> }) {
+export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignOptions, templates = [], text, onClose, onSave }: { goal: GoalDetail | null; periodId: string; ownerTypes: ('person' | 'team' | 'company')[]; departments: Choice[]; alignOptions: { id: string; title: string; owner: string }[]; templates?: GoalTemplate[]; text?: RichTextSupport; onClose: () => void; onSave: (g: GoalInput) => Promise<unknown> }) {
   const [ownerType, setOwnerType] = useState(goal?.ownerType ?? ownerTypes[0]);
   const [title, setTitle] = useState(goal?.title ?? '');
   const [description, setDescription] = useState(goal?.description ?? '');
@@ -422,6 +427,7 @@ export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignO
   const set = (i: number, patch: Partial<KrDraft>) => setKrs((ks) => ks.map((k, j) => (j === i ? { ...k, ...patch } : k)));
   const errors = [
     ...(title.trim().length >= 3 ? [] : [{ fieldId: 'gd-title', message: 'Say what the goal is, in at least 3 characters.' }]),
+    ...(richTextLength(description) > 1000 ? [{ fieldId: 'gd-desc', message: 'Keep the details to 1,000 characters.' }] : []),
     ...(ownerType === 'team' && !deptId ? [{ fieldId: 'gd-team', message: 'Choose the team.' }] : []),
     ...(ownerType === 'person' && (weight === null || weight < 0 || weight > 100) ? [{ fieldId: 'gd-weight', message: 'Give the weight, from 0 to 100.' }] : []),
     ...(kind === 'okr' && krs.length === 0 ? [{ fieldId: 'gd-krs', message: 'An objective needs at least one key result.' }] : []),
@@ -438,7 +444,7 @@ export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignO
     setSaving(true);
     setFailed(null);
     try {
-      await onSave({ periodId, ownerType, ...(ownerType === 'team' ? { ownerDepartmentId: deptId } : {}), parentGoalId: parentId, kind, title: title.trim(), description: description.trim() || null, weight: ownerType === 'person' ? (weight ?? 0) : 0, keyResults: krs.map((k) => ({ title: k.title.trim(), unit: k.unit.trim() || null, direction: k.direction, start: k.start!, target: k.target!, weight: k.weight ?? 1 })), ...(changingActive ? { reason: reason.trim() } : {}), ...(goal ? { version: goal.version } : {}) });
+      await onSave({ periodId, ownerType, ...(ownerType === 'team' ? { ownerDepartmentId: deptId } : {}), parentGoalId: parentId, kind, title: title.trim(), description: richTextIsEmpty(description) ? null : description, weight: ownerType === 'person' ? (weight ?? 0) : 0, keyResults: krs.map((k) => ({ title: k.title.trim(), unit: k.unit.trim() || null, direction: k.direction, start: k.start!, target: k.target!, weight: k.weight ?? 1 })), ...(changingActive ? { reason: reason.trim() } : {}), ...(goal ? { version: goal.version } : {}) });
       onClose();
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'Try again.');
@@ -482,8 +488,8 @@ export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignO
       <FormField id="gd-title" label="Goal" required error={v.errorOf('gd-title')}>
           <TextField value={title} onChange={setTitle} maxLength={200} />
         </FormField>
-        <FormField id="gd-desc" label="Details" optional>
-          <TextArea value={description} onChange={setDescription} rows={2} maxLength={1000} />
+        <FormField id="gd-desc" label="Details" optional helper={`Up to 1,000 characters.${text?.people ? ' Type @ to mention a colleague; they are told.' : ''}`} error={v.errorOf('gd-desc')}>
+          <RichTextEditor value={description} onChange={setDescription} mergeFields={[]} {...text} />
         </FormField>
         {ownerType === 'team' && (
           <FormField id="gd-team" label="Team" required error={v.errorOf('gd-team')}>
@@ -577,6 +583,84 @@ export function PerfReasonDialog({ title, label, confirmLabel, consequence, help
   );
 }
 
+/**
+ * 3306 (7): the supporting files of a check-in or a self-review answer: each opens; "Add a file" when the company takes
+ * them and the viewer may add (PDF, JPG or PNG, up to 10 MB; up to 5 each).
+ */
+export function SupportingFiles({ label, files, canAdd, onAdd, onOpen, onRemove }: { label: string; files: { id: string; name: string; canRemove?: boolean }[]; canAdd: boolean; onAdd?: (file: File) => Promise<unknown>; onOpen?: (id: string) => Promise<unknown>; onRemove?: (id: string) => Promise<unknown> }) {
+  const done = useDone();
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  if (!files.length && !(canAdd && onAdd)) return null;
+  return (
+    <div className="yx-growth-row" aria-label={label}>
+      {files.map((f) => (
+        <span key={f.id} className="yx-growth-row">
+          <Button size="sm" icon={Download} onClick={() => void onOpen?.(f.id)}>
+            {f.name}
+          </Button>
+          {f.canRemove && onRemove && (
+            <Button size="sm" icon={Trash2} aria-label={`Remove ${f.name}`} onClick={() => setRemoving(f)}>
+              Remove
+            </Button>
+          )}
+        </span>
+      ))}
+      {removing && onRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRemoving(null)}
+          title={`Remove ${removing.name}?`}
+          confirmLabel="Remove"
+          destructive
+          onConfirm={async () => {
+            await onRemove(removing.id);
+            done('File removed.');
+            setRemoving(null);
+          }}
+        >
+          The file is deleted for good. Nobody can open it afterwards.
+        </ConfirmDialog>
+      )}
+      {canAdd && onAdd && files.length < 5 && (
+        <Button size="sm" icon={Upload} onClick={() => setAdding(true)}>
+          Add a file
+        </Button>
+      )}
+      {adding && onAdd && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => {
+            if (!o) {
+              setAdding(false);
+              setFile(null);
+              setTried(false);
+            }
+          }}
+          size="md"
+          title={`Add a file to ${label.toLowerCase()}`}
+          confirmLabel="Attach"
+          onConfirm={async () => {
+            setTried(true);
+            if (!file) return false;
+            await onAdd(file);
+            done('File attached.');
+            setAdding(false);
+            setFile(null);
+            setTried(false);
+          }}
+        >
+          <FormField id="sf-file" label="File" required helper="PDF, JPG or PNG, up to 10 MB. You can remove it while this is still open." error={tried && !file ? 'Choose a file.' : null}>
+            <FileUpload upload={async () => undefined} accept={['.pdf', '.jpg', '.jpeg', '.png']} multiple={false} onItemsChange={(xs) => setFile(xs.find((x) => x.status === 'done')?.file ?? null)} />
+          </FormField>
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
 /** Pick one option before an action (a person to cascade to, a parent to suggest, a goal to align). */
 export function PerfPickDialog({ title, label, confirmLabel, consequence, options, onClose, onPick }: { title: string; label: string; confirmLabel: string; consequence?: string; options: Choice[]; onClose: () => void; onPick: (value: string) => Promise<unknown> }) {
   const [value, setValue] = useState<string | null>(null);
@@ -647,6 +731,8 @@ export function GoalPeriodDialog({ onClose, onSave }: { onClose: () => void; onS
 /* ================================================================== PRF-02 · My goals and check-in (live) */
 
 export interface LiveMyGoals {
+  /** Answer 3328: rich text support for a goal's details and check-in notes (null: a goal not saved yet, no files). */
+  text?: (goalId: string | null) => RichTextSupport;
   state: LoadState;
   onRetry: () => void;
   /** emp: my goals · mgr: one person of my team (the manager approves, sends back, suggests). */
@@ -676,6 +762,11 @@ export interface LiveMyGoals {
   onImportPreview?: (csv: string) => Promise<GoalImportPreview>;
   onImport?: (csv: string) => Promise<GoalImportResult>;
   onCheckIn: (id: string, input: CheckinInput) => Promise<unknown>;
+  /** 3306 (7): a supporting file on my check-in, and opening one. */
+  onCheckinFile?: (goalId: string, checkinId: string, file: File) => Promise<unknown>;
+  onOpenFile?: (id: string) => Promise<unknown>;
+  /** 3306 (7): the uploader removes their own file while it is still open. */
+  onRemoveFile?: (id: string) => Promise<unknown>;
   onDrop: (id: string, reason: string) => Promise<unknown>;
   onCascade: (id: string, employeeIds: string[]) => Promise<unknown>;
   onDecide: (decision: 'approve' | 'send_back', reason?: string) => Promise<unknown>;
@@ -847,6 +938,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
         <Skeleton height={240} />
       ) : (
         <div className="yx-growth-stack">
+          {detail.description && !richTextIsEmpty(detail.description) && <RichTextEditor readOnly value={detail.description} fileUrl={live.text?.(detail.id).fileUrl} aria-label="Details" />}
           {Boolean(detail.pendingChange) && (
             <InlineAlert tone="info" title="A change is waiting for the manager">
               The goal stays as it is until the change is approved.
@@ -922,8 +1014,11 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
             {detail.checkins.length === 0 ? (
               <Text tone="secondary">No check-ins yet.</Text>
             ) : (
-              <Timeline today={new Date()} aria-label="Check-ins" items={detail.checkins.map<TimelineItem>((c) => ({ id: c.id, actor: { name: `${Math.round(c.progress)}% · ${CONFIDENCE[c.confidence]}` }, action: c.note ?? 'Checked in', at: day(c.on) }))} />
+              <Timeline today={new Date()} aria-label="Check-ins" items={detail.checkins.map<TimelineItem>((c) => ({ id: c.id, actor: { name: `${Math.round(c.progress)}% · ${CONFIDENCE[c.confidence]}` }, action: c.note ? <RichTextEditor readOnly value={c.note} fileUrl={live.text?.(detail.id).fileUrl} aria-label="Check-in note" /> : 'Checked in', at: day(c.on) }))} />
             )}
+            {detail.checkins.map((c) => (
+              <SupportingFiles key={c.id} label={`Check-in of ${formatDate(day(c.on))}`} files={c.files ?? []} canAdd={Boolean(c.canAttach)} onAdd={live.onCheckinFile ? (f) => live.onCheckinFile!(detail.id, c.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />
+            ))}
           </section>
         </div>
       )}
@@ -941,6 +1036,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
           departments={[]}
           alignOptions={live.alignOptions}
           templates={live.goalTemplates}
+          text={live.text?.(null)}
           onClose={() => setDialog(null)}
           onSave={async (input) => {
             await live.onCreate(input);
@@ -955,6 +1051,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
           ownerTypes={[detail.ownerType]}
           departments={[]}
           alignOptions={live.alignOptions}
+          text={live.text?.(detail.id)}
           onClose={() => {
             setDialog(null);
             setEditWhenLoaded(false);
@@ -1056,6 +1153,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
           device={phone ? 'phone' : 'desktop'}
           open
           onOpenChange={(o) => !o && setCheckInId(null)}
+          text={live.text?.(checking.id)}
           onSave={async (a, c, n, p) => {
             await live.onCheckIn(checking.id, checkinInput(checking, a, c, n, p));
             done('Check-in saved', live.persona === 'mgr' ? `${live.ownerName} sees it in the goal.` : 'Your manager is notified.');
@@ -1131,6 +1229,8 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
 /* ================================================================== PRF-03 · Company goal map (live) */
 
 export interface LiveGoalMap {
+  /** Answer 3328: rich text support for a goal's details and check-in notes (null: a goal not saved yet, no files). */
+  text?: (goalId: string | null) => RichTextSupport;
   state: LoadState;
   onRetry: () => void;
   /** hr: manages goals (adds company goals, suggests parents, opens periods) · exec: reads the map. */
@@ -1280,6 +1380,7 @@ export function LiveCompanyGoalMap({ live, defaultDialog }: { live: LiveGoalMap;
           ownerTypes={['company', 'team']}
           departments={live.departments}
           alignOptions={live.alignOptions}
+          text={live.text?.(null)}
           onClose={() => setDialog(null)}
           onSave={async (input) => {
             await live.onCreate(input);

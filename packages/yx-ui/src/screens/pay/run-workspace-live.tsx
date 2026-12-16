@@ -35,6 +35,7 @@ import { IrreversibleSheet } from '../../components/irreversible';
 import { RunStatusBadge, rupees, runName } from './live/runs';
 import type { Confirmation, LoadState } from './live/types';
 import type { BankFileMade, BankFileRow, FilingRow, PayRun, PayslipDetail, PayslipLine, RunCheck, RunDates, RunPayslip, RunPerson, RunProgressData, RunReadiness, RunVariance } from './live/types-5j';
+import { WageDeadlineAlert } from './wage-deadline-alert';
 
 /** What /yx/payroll/runs/[id] passes to the designed run workspace. */
 export interface LiveRunWorkspaceData {
@@ -321,6 +322,7 @@ export function LiveRunWorkspace({ live: p }: { live: LiveRunWorkspaceData }) {
           <>
             <RunStageTrack current={stageOf(r.status, p.published)} complete={p.published} blocked={r.totals?.failed ? `${count(r.totals.failed, 'payslip')} failed` : undefined} />
             {p.lead}
+            <WageDeadlineAlert deadline={r.wageDeadline} payOn={r.payOn} />
             {r.status === 'void' && (
               <InlineAlert tone="info" title="This run is void">
                 {r.voidReason}

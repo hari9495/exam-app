@@ -1,7 +1,8 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { COMPANY_EXIT_TYPES, RESIGNATION_REASONS } from './exit-rules';
+import { COMPANY_EXIT_TYPES, EXIT_TYPES } from './exit-rules';
+import { EntityFilterDto } from '../common/entity-filter.dto';
 
 // Lifecycle batch 6c request bodies (design §13).
 
@@ -10,12 +11,16 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 
 export class ResignDto {
-  @IsIn(RESIGNATION_REASONS)
-  reasonCode!: (typeof RESIGNATION_REASONS)[number];
-
+  /** Answer 3308 (2): one of the company's exit reasons (setting exit.reasons), as listed. */
   @trim()
   @IsString()
-  @Length(3, 1000)
+  @Length(2, 40)
+  reasonCode!: string;
+
+  // Answer 3328: formatted text; the service checks 3..1,000 on the words.
+  @trim()
+  @IsString()
+  @Length(3, 100_000)
   reasonText!: string;
 
   @IsOptional()
@@ -40,8 +45,11 @@ export class CompanyExitDto {
   @Matches(ISO)
   lwd!: string;
 
+  /** A code, or one of the company's exit reasons (answer 3308 (2)), whose voluntary or involuntary mark is kept. */
   @IsOptional()
-  @Matches(/^[a-z_]{1,40}$/)
+  @trim()
+  @IsString()
+  @Length(1, 40)
   reasonCode?: string | null;
 
   @trim()
@@ -135,9 +143,10 @@ export class ProbationReviewDto {
   @Max(12)
   months?: number | null;
 
+  /** Formatted or plain (answer 3328); the service checks 3 to 2,000 on the words. */
   @trim()
   @IsString()
-  @Length(3, 2000)
+  @Length(1, 100_000)
   comments!: string;
 
   @IsOptional()
@@ -188,7 +197,7 @@ export class InterviewDto {
 export class InterviewNotesDto {
   @IsOptional()
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(100_000) // Answer 3328: formatted; the service checks 2,000 on the words.
   notes?: string | null;
 }
 
@@ -628,4 +637,72 @@ export class VrsApplyDto {
   @IsString()
   @MaxLength(1000)
   reasonText?: string | null;
+}
+
+/** Answer 3308 (8): the exits list by status (open by default; withdrawn and not accepted too), exit type and year of the last day. */
+export class ExitListDto extends EntityFilterDto {
+  @IsOptional()
+  @IsIn(['open', 'left', 'withdrawn', 'rejected', 'all'])
+  status?: 'open' | 'left' | 'withdrawn' | 'rejected' | 'all';
+
+  @IsOptional()
+  @IsIn(EXIT_TYPES)
+  exitType?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  year?: number;
+}
+
+/** Answer 3308 (3): the next exit interview form version (the form is checked by the shared forms engine). */
+export class InterviewFormDto {
+  @IsObject()
+  form!: Record<string, unknown>;
+
+  @trim()
+  @IsString()
+  @Length(1, 1000)
+  intro!: string;
+
+  @trim()
+  @IsString()
+  @Length(1, 1000)
+  thanks!: string;
+
+  @IsInt()
+  @Min(1)
+  basedOn!: number;
+}
+
+/** Answer 3308 (6): a resignation HR received by email or on paper, with the letter already uploaded as the person's document. */
+export class RecordResignationDto {
+  @IsUUID()
+  employeeId!: string;
+
+  @IsIn(['email', 'paper'])
+  receivedVia!: 'email' | 'paper';
+
+  @Matches(ISO)
+  receivedOn!: string;
+
+  @IsUUID()
+  documentId!: string;
+
+  @trim()
+  @IsString()
+  @Length(2, 40)
+  reasonCode!: string;
+
+  // Answer 3328: formatted text, as the employee's own note; the service checks 3..1,000 on the words.
+  @trim()
+  @IsString()
+  @Length(3, 100_000)
+  reasonText!: string;
+
+  @IsOptional()
+  @Matches(ISO)
+  requestedLwd?: string | null;
 }

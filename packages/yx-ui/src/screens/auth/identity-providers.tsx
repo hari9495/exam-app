@@ -39,7 +39,6 @@ export interface IdpDraft {
   entraTenantId: string;
   jitEnabled: boolean;
   jitRole: string;
-  mfaTrusted: boolean;
 }
 
 export const idpDraftOf = (p: IdentityProviderDetail | null): IdpDraft => ({
@@ -55,7 +54,6 @@ export const idpDraftOf = (p: IdentityProviderDetail | null): IdpDraft => ({
   entraTenantId: p?.entraTenantId ?? '',
   jitEnabled: p?.jitEnabled ?? false,
   jitRole: p?.jitRole ?? 'panel',
-  mfaTrusted: p?.mfaTrusted ?? false,
 });
 
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -77,7 +75,7 @@ export function idpInput(d: IdpDraft, saved: IdentityProviderDetail | null): { i
   if (bad) errors.push({ fieldId: 'idp-domains', message: `${bad} is not an email domain, like acme.com` });
   if (d.jitEnabled && !domains.length) errors.push({ fieldId: 'idp-domains', message: 'Add an email domain to create accounts on first sign-in' });
 
-  const input: IdentityProviderInput = { name: d.name.trim(), domains, jitEnabled: d.jitEnabled, mfaTrusted: d.mfaTrusted, ...(d.jitEnabled ? { jitRole: d.jitRole } : {}) };
+  const input: IdentityProviderInput = { name: d.name.trim(), domains, jitEnabled: d.jitEnabled, ...(d.jitEnabled ? { jitRole: d.jitRole } : {}) };
   if (!saved) input.type = d.type;
   if (d.type === 'saml') {
     if (!d.samlEntityId.trim()) errors.push({ fieldId: 'idp-saml-entity', message: 'Enter the entity ID' });
@@ -201,19 +199,13 @@ function IdentityProviderEditor({ provider, onClose, onSave }: EditorProps) {
           </FormSection>
         )}
 
-        <FormSection title="New people and second step">
+        <FormSection title="New people">
           <Checkbox label="Create an account the first time someone at these domains signs in" checked={draft.jitEnabled} onChange={(jitEnabled) => set({ jitEnabled })} />
           {draft.jitEnabled && (
             <FormField label="They join as" helper="Never an admin, or a role with security or exam-supervision permissions.">
               <Segment label="They join as" options={JIT_ROLES} value={draft.jitRole} onChange={(jitRole) => set({ jitRole })} />
             </FormField>
           )}
-          <Checkbox
-            label="Trust this provider’s own second step"
-            description="When it says it checked a second step, people skip the YukthiX one. Only for a provider that always asks for one. Emergency admins still use theirs."
-            checked={draft.mfaTrusted}
-            onChange={(mfaTrusted) => set({ mfaTrusted })}
-          />
         </FormSection>
 
       </form>

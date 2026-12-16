@@ -6,7 +6,7 @@ import { AiInvocationService } from '../ai/ai-invocation.service';
 import { CompanyContext, Tx, audit, companyContext } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { settingFor } from '../people/probation';
-import { htmlToText } from '../service-desk/rich-text';
+import { htmlToText } from '../common/rich-text';
 import type { GenerateDto, SaveDraftDto, WriterValuesDto } from './policy-writer.dto';
 import { PoliciesService } from './policies.service';
 import { policyCode } from './policy-rules';

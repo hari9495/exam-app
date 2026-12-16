@@ -32,7 +32,9 @@ import { useAct } from '../growth/perf-live';
 import { Actions, CardGrid, Facts, MoneyLead, OpsDesk, ReceiptImage, Workspace } from './ops-kit';
 import { PickSavedExpenses, SavedExpensesCard, type LiveSavedExpenses, type SavedExpense } from './expenses-saved';
 import { FLAG_TEXT, PAYMENT, PAY_MODE, STATUS, amount, approvalSteps, cutText, day, lineChecks, money, moneyInput, monthName, paise, paymentText, prevMonthOf, sumMoney, toLineInput, type LoadState } from './expenses-live-data';
-import type { AdvanceSummary, ClaimDetail, ClaimLine, ClaimSummary, ExpenseCategory, ExpenseHome, LineInput, MyClaimsPage, ToPayData, TripSummary } from '../expenses/live/types';
+import { ItemizeDrawer } from './expenses-itemize';
+import { BulkLinesDrawer } from './expenses-bulk';
+import type { AdvanceSummary, BillItemInput, BulkResult, ClaimDetail, ClaimLine, ClaimSummary, ExpenseCategory, ExpenseHome, LineInput, MyClaimsPage, ToPayData, TripSummary } from '../expenses/live/types';
 
 /** Where the live pages are (the Expenses menu). */
 export const EXP_LINKS = {
@@ -50,6 +52,9 @@ export const EXP_LINKS = {
   /** EXP-08: the employee's company card lines to explain; finance's card statements. */
   cardLines: '/yx/expenses/card-lines',
   cards: '/yx/expenses/cards',
+  /** Answer 3303 (7): petty cash boxes; `?id=` opens one. */
+  pettyCash: '/yx/expenses/petty-cash',
+  budgets: '/yx/expenses/budgets',
 };
 
 export type AddKind = 'receipt' | 'mileage' | 'perdiem' | 'bill';
@@ -94,6 +99,36 @@ export interface LiveHome {
   saved?: LiveSavedExpenses;
   /** Batch E A7 (2553): my claims filtered and paged (absent: the home's own list, no filters). */
   myClaims?: LiveMyClaims;
+  /** Answer 3305 (6): finance adds a claim for someone without a login (absent or no one: no button). */
+  claimFor?: { people: { id: string; name: string }[]; onStart: (title: string, employeeId: string) => Promise<unknown> };
+  /** Answer 3303 (13): WhatsApp updates for my claims (absent or not enabled by the company: no card). */
+  whatsapp?: { status: WhatsappStatus | null; onChange: (optedIn: boolean) => Promise<unknown> };
+}
+
+export interface WhatsappStatus {
+  enabled: boolean;
+  connected: boolean;
+  mobile: boolean;
+  optedIn: boolean;
+}
+
+/** Answer 3303 (13): the person says yes or no to WhatsApp messages when their claims are approved, rejected or paid. */
+export function WhatsappCard({ status, onChange }: { status: WhatsappStatus; onChange: (optedIn: boolean) => Promise<unknown> }) {
+  const { busy, act } = useAct();
+  return (
+    <Card title="WhatsApp updates">
+      <div className="yx-ops-stack">
+        <p className="yx-ops-muted">{status.optedIn ? 'You get a WhatsApp message when a claim is approved, rejected or paid.' : 'Get a WhatsApp message when a claim is approved, rejected or paid.'}</p>
+        {!status.mobile && <InlineAlert tone="warning" title="No verified mobile number">Add and verify your mobile number in My profile; until then nothing is sent.</InlineAlert>}
+        {!status.connected && <InlineAlert tone="info" title="Not set up yet">Your company has not connected its WhatsApp account yet; nothing is sent until it does.</InlineAlert>}
+        <Actions>
+          <Button size="sm" variant={status.optedIn ? undefined : 'primary'} loading={busy === 'wa'} onClick={() => void act('wa', () => onChange(!status.optedIn), status.optedIn ? 'WhatsApp updates stopped' : 'WhatsApp updates on')}>
+            {status.optedIn ? 'Stop WhatsApp updates' : 'Get WhatsApp updates'}
+          </Button>
+        </Actions>
+      </div>
+    </Card>
+  );
 }
 
 /** Batch E A7: the past-claim filters' state and the page they gave. */
@@ -176,6 +211,36 @@ export function NewClaimDialog({ open, onClose, onStart, initialTitle = '' }: { 
   );
 }
 
+/** Answer 3305 (6): finance names the person (no login) and the claim, then fills it in like their own. */
+export function ClaimForDialog({ open, onClose, people, onStart }: { open: boolean; onClose: () => void; people: { id: string; name: string }[]; onStart: (title: string, employeeId: string) => Promise<unknown> }) {
+  const [who, setWho] = useState('');
+  const [title, setTitle] = useState('');
+  const early = useTooEarly([...(!who ? [{ fieldId: 'cf-who', message: 'Choose whom the claim is for.' }] : []), ...(title.trim().length < 2 ? [{ fieldId: 'cf-title', message: 'Say what the claim is for, in at least 2 characters.' }] : [])]);
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(o) => !o && (early.reset(), onClose())}
+      size="md"
+      title="Claim for someone"
+      consequence="For people without a login. You add the bills and send it; their manager approves it as usual, and the claim is theirs."
+      confirmLabel="Start claim"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onStart(title.trim(), who);
+        setTitle('');
+        setWho('');
+      }}
+    >
+      <FormField id="cf-who" label="Whom it is for" required error={early.errorOf('cf-who')}>
+        <Select searchable aria-label="Whom it is for" value={who} onChange={(v) => setWho(v ?? '')} placeholder="Choose a person" options={people.map((p) => ({ value: p.id, label: p.name || 'Someone' }))} />
+      </FormField>
+      <FormField id="cf-title" label="What is it for" required error={early.errorOf('cf-title')} helper="For example: Fuel, October">
+        <TextField value={title} onChange={setTitle} maxLength={150} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
 function ClaimTiles({ claims, onOpen }: { claims: ClaimSummary[]; onOpen: (id: string) => void }) {
   return (
     <ul className="yx-ops-stack yx-ops-plain" data-gap="sm" aria-label="My claims">
@@ -245,6 +310,18 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
   }, [live.startNew, live.startTitle]);
   const shown = views.some((v) => v.value === view) ? view : 'emp';
   const switcher = views.length > 1 ? <Segment label="Show" value={shown} onChange={setView} options={views} /> : null;
+  const [forOpen, setForOpen] = useState(false);
+  const forDialog = live.claimFor?.people.length ? (
+    <ClaimForDialog
+      open={forOpen}
+      onClose={() => setForOpen(false)}
+      people={live.claimFor.people}
+      onStart={async (t, id) => {
+        await live.claimFor!.onStart(t, id);
+        setForOpen(false);
+      }}
+    />
+  ) : null;
   const dialog = <NewClaimDialog key={live.startTitle ?? ''} initialTitle={live.startTitle ?? ''} open={naming !== null} onClose={() => setNaming(null)} onStart={async (t) => {
     await live.onNew(t, naming?.then);
     setNaming(null);
@@ -381,6 +458,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
         actions={
           <>
             <Button icon={Plane} onClick={live.onRequestTrip}>Request a trip</Button>
+            {forDialog && <Button icon={Plus} onClick={() => setForOpen(true)}>Claim for someone</Button>}
             <Button variant="primary" icon={Plus} onClick={() => setNaming({})}>
               New claim
             </Button>
@@ -404,6 +482,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
           <>
             <MoneyLead label="You will receive" amount={toReceive} sub={payroll} />
             {live.cardLines ? <CardLinesCard count={live.cardLines} onOpen={() => live.onGo(EXP_LINKS.cardLines)} /> : null}
+            {live.whatsapp?.status?.enabled ? <WhatsappCard status={live.whatsapp.status} onChange={live.whatsapp.onChange} /> : null}
             {adv && (
               <Card title="Open advance" actions={<Button size="sm" onClick={() => live.onOpenAdvance(adv.id)}>Open</Button>}>
                 <Facts items={[{ label: 'Balance', value: money(adv.currency, adv.balance), tone: adv.overdue ? 'danger' : undefined }, { label: 'Settle by', value: adv.settleBy ? formatDate(day(adv.settleBy)) : '—' }]} />
@@ -415,6 +494,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
       </FillBody>
       </FillPage>
       {dialog}
+      {forDialog}
     </OpsDesk>
   );
 }
@@ -464,6 +544,14 @@ export interface LiveClaim {
   onRemoveLine: (lineId: string) => Promise<unknown>;
   onSubmit: () => Promise<unknown>;
   onWithdraw: () => Promise<unknown>;
+  /** Answer 3303 (3): add the per diem lines from the trip's legs (when the company turned it on). */
+  onPerDiemFromTrip?: () => Promise<unknown>;
+  /** Answer 3313 (2): split a line's bill into parts across categories. */
+  onItemize?: (lineId: string, billTotal: string, items: BillItemInput[], version?: number) => Promise<unknown>;
+  /** Answer 3313 (3): several lines from a grid; each row checked as if added alone. */
+  onAddLines?: (rows: LineInput[]) => Promise<BulkResult>;
+  /** Answer 3303 (10): the claim as one PDF with its bills (the person claiming, the approvers, finance). */
+  onPdf?: () => Promise<unknown>;
   onOpenReceipt: (lineId: string) => Promise<unknown>;
   /** Round 2: the stored receipt photo as an object URL for the thumbnail (streamed through the API's checks). */
   onReceiptUrl?: (lineId: string) => Promise<string>;
@@ -491,6 +579,8 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
   const draft = l.confirmed === false;
   const unread = Boolean(l.ocr && !l.ocr.confirmed);
   const cut = cutText(cur, l.approved, l.claimed, l.reduceReason);
+  const [splitting, setSplitting] = useState(false);
+  const canSplit = editable && claim.can.itemize && live.onItemize && !l.billGroupId && !l.mileage && !l.perDiem && !l.fx;
   return (
     <article className="yx-ops-card" data-tone={checks.some((c) => c.tone === 'danger') ? 'danger' : checks.length ? 'warning' : undefined} aria-label={`Line ${l.lineNo}, ${catName(categories, l.categoryCode)}`}>
       <div className="yx-ops-card__head">
@@ -500,7 +590,11 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
         <span className="yx-ops-row">
           {l.ocr && <Badge tone="ai">Read from receipt</Badge>}
           {l.origin === 'field_day' && <Badge tone="info">From field visits</Badge>}
+          {l.origin === 'trip' && <Badge tone="info">From the trip</Badge>}
+          {l.billGroupId && l.billTotal && <Badge tone="info">{`Part of a ${money(cur, l.billTotal)} bill`}</Badge>}
           <strong>{money(cur, l.claimed)}</strong>
+          {canSplit && <Button size="sm" onClick={() => setSplitting(true)}>Split this bill</Button>}
+          {splitting && <ItemizeDrawer line={l} currency={cur} categories={categories} onSave={(total, items) => live.onItemize!(l.id, total, items, l.version)} onClose={() => setSplitting(false)} />}
           {editable && <IconButton icon={Trash2} label={`Remove line ${l.lineNo}`} onClick={onRemove} />}
         </span>
       </div>
@@ -520,16 +614,17 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
             items={[
               { label: 'Date', value: formatDate(day(l.spentOn)) },
               ...(l.merchant ? [{ label: distance ? 'Trip' : 'Merchant', value: l.merchant }] : []),
+              ...(l.attendees?.length ? [{ label: 'Who attended', value: l.attendees.join(', ') }] : []),
               ...(l.city ? [{ label: 'City', value: l.city }] : []),
               { label: 'Paid by', value: PAY_MODE[l.payMode] },
               ...(l.mileage ? [{ label: 'Worked out', value: `${l.mileage.km} km × ${money(cur, l.mileage.ratePerKm)} per km (${l.mileage.vehicle.replace(/_/g, ' ')})` }] : []),
-              ...(l.perDiem ? [{ label: 'Worked out', value: `${l.perDiem.fullDays} full and ${l.perDiem.partialDays} part days × ${money(cur, l.perDiem.ratePerDay)} per day` }] : []),
+              ...(l.perDiem ? [{ label: 'Worked out', value: `${l.perDiem.fullDays} full and ${l.perDiem.partialDays} part days × ${money(cur, l.perDiem.ratePerDay)} per day${l.perDiem.supplement ? `, plus ${l.perDiem.supplement.label} ${money(cur, l.perDiem.supplement.amount)}` : ''}` }] : []),
               ...(l.policy?.limit ? [{ label: 'Policy limit', value: `${money(cur, l.policy.limit.amount)} (${l.policy.limit.kind.replace(/_/g, ' ')})` }] : []),
             ]}
           />
           {l.fx && (
             <p className="yx-ops-muted">
-              {money(l.fx.currency, l.fx.amount)} at {Number(l.fx.rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })} ({l.fx.source === 'manual' ? 'your card or bank rate' : 'company rate'}{l.fx.rateDate ? `, ${formatDate(day(l.fx.rateDate))}` : ''})
+              {money(l.fx.currency, l.fx.amount)} at {Number(l.fx.rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })} ({l.fx.source === 'manual' ? 'your card or bank rate' : 'company rate'}{l.fx.rateDate ? `, ${formatDate(day(l.fx.rateDate))}` : ''}){l.fx.markupPct ? `, plus the company's ${l.fx.markupPct} % forex mark-up` : ''}
             </p>
           )}
           {l.fx?.source === 'manual' && l.fx.variancePct !== null && paise(l.fx.variancePct) !== 0 && <InlineAlert tone="warning">Your rate is {l.fx.variancePct} % from the reference rate. Your approver will see both. Attach the statement.</InlineAlert>}
@@ -612,6 +707,8 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
   const ck = cat?.kind ?? (kind === 'mileage' ? 'mileage' : kind === 'perdiem' ? 'per_diem' : 'spend');
   const [on, setOn] = useState<Date | null>(day(line?.spentOn ?? today));
   const [merchant, setMerchant] = useState(line?.merchant ?? '');
+  const [about, setAbout] = useState(line?.description ?? '');
+  const [who, setWho] = useState((line?.attendees ?? []).join(', '));
   const [city, setCity] = useState(line?.city ?? '');
   const [amt, setAmt] = useState(line?.fx?.amount ? String(amount(line.fx.amount)) : line && paise(line.claimed) > 0 ? line.claimed : '');
   const [billCur, setBillCur] = useState(line?.fx?.currency ?? currency);
@@ -621,6 +718,8 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
   const [km, setKm] = useState<number | null>(line?.mileage?.km ?? null);
   const [full, setFull] = useState<number | null>(line?.perDiem?.fullDays ?? 1);
   const [part, setPart] = useState<number | null>(line?.perDiem?.partialDays ?? 0);
+  const [supplement, setSupplement] = useState(Boolean(line?.perDiem?.supplement));
+  const supplements = live.claim?.perDiemSupplements ?? [];
   const [declared, setDeclared] = useState(line?.selfDeclared ?? kind === 'bill');
   const [companyPaid, setCompanyPaid] = useState(line?.payMode === 'company_paid');
   // Projects P-5 (answer 1419): the project the spend is for, when the company lets lines name one.
@@ -650,9 +749,11 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         ...((ck === 'spend' || ck === 'company_paid_only') && moneyInput(amt) === null ? [{ fieldId: 'ln-amount', message: 'Enter the amount on the bill, e.g. 640 or 640.50.' }] : []),
         ...(ck === 'mileage' && !(km && km > 0) ? [{ fieldId: 'ln-km', message: 'Enter the distance in km.' }] : []),
         ...(ck === 'per_diem' && !((full ?? 0) + (part ?? 0) > 0) ? [{ fieldId: 'ln-full', message: 'Enter at least one day.' }] : []),
+        ...(ck === 'per_diem' && line?.perDiem?.maxDays !== undefined && (full ?? 0) + (part ?? 0) > line.perDiem.maxDays ? [{ fieldId: 'ln-full', message: `The per diem from the trip covers ${line.perDiem.maxDays} days here; you can lower it, not raise it.` }] : []),
         ...([taxable, cgst, sgst, igst].every(okMoney) ? [] : [{ fieldId: 'ln-gstin', message: 'GST amounts are numbers, e.g. 450.00.' }]),
         ...(/^[A-Z]{3}$/.test(billCur) ? [] : [{ fieldId: 'ln-cur', message: 'The currency is a 3-letter code, e.g. AED.' }]),
         ...(foreign && rate !== '' && !/^\d{1,10}(\.\d{1,8})?$/.test(rate) ? [{ fieldId: 'ln-rate', message: 'The rate is a number, e.g. 22.75.' }] : []),
+        ...(cat?.descriptionRequired && !about.trim() ? [{ fieldId: 'ln-about', message: `Your company asks for a description on every ${cat.shownName ?? cat.name} bill. Say what it was for.` }] : []),
       ];
   const v = useSaveErrors(errors);
   const n = (x: string) => (x.trim() ? x.trim() : null);
@@ -673,10 +774,11 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         city: n(city),
         // EXP-08: a line paid by the company card (from the card statement) stays a company-card line.
         payMode: companyPaid ? 'company_paid' : line?.payMode === 'company_card' ? 'company_card' : 'personal',
-        description: line?.description ?? null,
+        description: n(about),
+        ...(cat?.askAttendees ? { attendees: who.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
         justification: line?.justification ?? null,
         ...(projects ? { projectId, rebill: withClient && rebill } : {}),
-        ...(ck === 'mileage' ? { mileage: { vehicle: vehicle ?? 'car', km: km! } } : ck === 'per_diem' ? { perDiem: { fullDays: full ?? 0, partialDays: part ?? 0 } } : foreign ? { fx: { currency: billCur, amount: moneyInput(amt)!, ...(rate ? { rate } : {}) } } : { amount: moneyInput(amt)! }),
+        ...(ck === 'mileage' ? { mileage: { vehicle: vehicle ?? 'car', km: km! } } : ck === 'per_diem' ? { perDiem: { fullDays: full ?? 0, partialDays: part ?? 0, ...(supplement ? { supplement: true } : {}) } } : foreign ? { fx: { currency: billCur, amount: moneyInput(amt)!, ...(rate ? { rate } : {}) } } : { amount: moneyInput(amt)! }),
         ...(line?.hasReceipt || ck === 'mileage' || ck === 'per_diem' ? {} : { selfDeclared: declared }),
         ...(cat?.gstEligible ? { gst: { supplierGstin: n(gstin.toUpperCase()), invoiceNo: n(invoice.toUpperCase()), taxableValue: n(taxable), cgst: n(cgst), sgst: n(sgst), igst: n(igst), billedToGstin: line?.gst?.billedToGstin ?? null } } : {}),
         ...(line ? { version: line.version } : {}),
@@ -752,6 +854,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
               </FormField>
             </FieldRow>
           ) : ck === 'per_diem' ? (
+            <>
             <FieldRow>
               <FormField id="ln-full" label="Full days" error={v.errorOf('ln-full')} helper="The amount is worked out from the rate for the city.">
                 <NumberField value={full} onChange={setFull} min={0} max={60} />
@@ -760,6 +863,8 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
                 <NumberField value={part} onChange={setPart} min={0} max={2} />
               </FormField>
             </FieldRow>
+            {supplements.length > 0 && <Checkbox checked={supplement} onChange={setSupplement} label={`Add the supplement: ${supplements.join(' / ')}`} description="Only where the rate for the place has one." />}
+            </>
           ) : (
             <>
               <FieldRow>
@@ -785,6 +890,15 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
               <TextField value={city} onChange={setCity} maxLength={60} />
             </FormField>
           </FieldRow>
+          {/* Answer 3303 (9): required when the category asks for a description on every bill. */}
+          <FormField id="ln-about" label="Description" required={Boolean(cat?.descriptionRequired)} optional={!cat?.descriptionRequired} error={v.errorOf('ln-about')} helper="What the spend was for.">
+            <TextField value={about} onChange={setAbout} maxLength={500} />
+          </FormField>
+          {cat?.askAttendees && (
+            <FormField id="ln-who" label="Who attended" optional helper="Names, separated by commas.">
+              <TextField value={who} onChange={setWho} maxLength={1000} />
+            </FormField>
+          )}
           {projects && (
             <>
               <FormField id="ln-project" label="Project" optional helper="The project this spend is for. Its cost includes it.">
@@ -915,6 +1029,7 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
   const { busy, act, toast } = useAct();
   const [sheet, setSheet] = useState<{ line: ClaimLine | null; kind: AddKind; n?: number } | null>(live.startAdd ? { line: null, kind: live.startAdd } : null);
   const [removing, setRemoving] = useState<ClaimLine | null>(null);
+  const [bulk, setBulk] = useState(false);
   const [blockers, setBlockers] = useState<string[]>([]);
   if (live.state !== 'ready' || !c) return <LoadingOrError state={live.state} onRetry={live.onRetry} title="Claim" phone={phone} />;
   const editable = c.can.edit;
@@ -947,6 +1062,14 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
   const body = (
     <div className="yx-ops-stack">
       {phone && lead}
+      {c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
+      {c.can.withdrawLocked && <InlineAlert tone="info" title="Already approved by one approver">Your company does not let you withdraw a claim after an approver has approved it. Ask your next approver to send it back if something needs changing.</InlineAlert>}
+      {c.can.pdf && live.onPdf && <Actions><Button size="sm" icon={FileText} loading={busy === 'pdf'} onClick={() => void act('pdf', live.onPdf!)}>Download claim PDF</Button></Actions>}
+      {c.can.perDiemFromTrip && live.onPerDiemFromTrip && (
+        <InlineAlert tone="info" title="Per diem from the trip" actions={<Button size="sm" loading={busy === 'perdiem'} onClick={() => void act('perdiem', live.onPerDiemFromTrip!, 'Per diem added from the trip. You can lower the days on a line, not raise them.')}>Add per diem from the trip</Button>}>
+          Your company works the per diem out from the trip's legs and city tiers.
+        </InlineAlert>
+      )}
       {c.decisionNote && (c.status === 'sent_back' || c.status === 'rejected') && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title={c.status === 'rejected' ? 'Rejected' : 'Sent back to you'}>{c.decisionNote}</InlineAlert>}
       {blockers.length > 0 && (
         <InlineAlert tone="danger" title="Fix these to submit the claim">
@@ -969,6 +1092,7 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
   const overlays = (
     <>
       {sheet && <LineSheet key={sheet.n ?? 0} phone={phone} line={sheet.line} start={sheet.kind} categories={cats} today={live.today} currency={c.currency} live={live} onClose={() => setSheet(null)} onAddAnother={(kind) => setSheet((x) => ({ line: null, kind, n: (x?.n ?? 0) + 1 }))} />}
+      {bulk && live.onAddLines && <BulkLinesDrawer categories={cats} today={live.today} onSave={live.onAddLines} onClose={() => setBulk(false)} />}
       {removing && (
         <ConfirmDialog open onOpenChange={(o) => !o && setRemoving(null)} title={`Remove line ${removing.lineNo}?`} consequence="The line and its receipt leave this claim." confirmLabel="Remove line" destructive onConfirm={async () => {
           await live.onRemoveLine(removing.id);
@@ -1011,6 +1135,7 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
               <Button icon={Receipt} onClick={() => setSheet({ line: null, kind: 'receipt' })}>
                 Add line
               </Button>
+              {c.can.bulk && live.onAddLines && <Button icon={Plus} onClick={() => setBulk(true)}>Add several</Button>}
               <Button onClick={() => (toast({ tone: 'success', title: 'Draft saved', description: 'Every line is saved as you add it. Find the claim under My claims.' }), live.onBack())}>Save draft</Button>
               <Button variant="primary" icon={Send} loading={busy === 'submit'} onClick={() => void submit()}>
                 Submit claim
@@ -1155,6 +1280,9 @@ export function LiveClaimReview({ live }: { live: LiveClaim }) {
         }
       />
       {c.can.review && <InlineAlert tone="info" title="Finance audit step">This claim has flagged lines (over limit, missing receipt, duplicates). Clear or confirm each flag before it goes to payment.</InlineAlert>}
+      {c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
+      {c.can.withdrawLocked && <InlineAlert tone="info" title="Already approved by one approver">Your company does not let you withdraw a claim after an approver has approved it. Ask your next approver to send it back if something needs changing.</InlineAlert>}
+      {c.can.pdf && live.onPdf && <Actions><Button size="sm" icon={FileText} loading={busy === 'pdf'} onClick={() => void act('pdf', live.onPdf!)}>Download claim PDF</Button></Actions>}
       {c.decisionNote && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title="Approver's note">{c.decisionNote}</InlineAlert>}
       {c.can.review && claimFlags.length > 0 && (
         <Card title="Flags on the whole claim">

@@ -3,6 +3,8 @@
 .yx-prc-stack[data-gap="sm"] { gap: var(--yx-space-2); }
 .yx-prc-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); }
 .yx-prc-row[data-between] { justify-content: space-between; }
+/* A dashboard's filter bar: the selects sit side by side at their own width (a Select fills its box by default). */
+.yx-prc-row[data-filters] > .yx-select { width: auto; min-width: calc(var(--yx-space-16) * 3); }
 .yx-prc-split { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 5.5); gap: var(--yx-space-6); align-items: start; }
 .yx-prc-split[data-wide-aside] { grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 7); }
 /* The live Metric explorer: a narrow definition aside, so the figures' table keeps table rows at 1278 x 635. */
@@ -126,6 +128,8 @@
 .yx-anl-card h3 { margin: 0; font-size: var(--yx-text-md); }
 .yx-anl-scope { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-1); font-size: var(--yx-text-xs); color: var(--yx-color-text-secondary); }
 .yx-anl-wizard { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--yx-space-3); }
+/* The live wizard's metric step is the kit RadioGroup laid out on the same grid. */
+.yx-radio-group.yx-anl-wizard { display: grid; }
 @media (max-width: 1100px) { .yx-anl-wizard { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .yx-anl-choice { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: var(--yx-space-1); padding: var(--yx-space-3); border: var(--yx-border-width) solid var(--yx-color-border); border-radius: var(--yx-radius-control); background: var(--yx-color-bg-surface); font-size: var(--yx-text-sm); }
 .yx-anl-choice[aria-pressed="true"], .yx-anl-choice[aria-checked="true"] { border-color: var(--yx-color-action-primary); background: var(--yx-color-bg-selected); }

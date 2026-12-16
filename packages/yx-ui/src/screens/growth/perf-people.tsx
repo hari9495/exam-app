@@ -16,10 +16,12 @@ import { useToast } from '../../components/notify';
 import { FormField, useTooEarly } from '../../components/field';
 import { DatePicker } from '../../components/date';
 import { Segment } from '../../components/segment';
+import { feedbackKindLabel } from './perf-live-data';
 import { dayKey } from '../../lib/dates';
 import { useNarrow } from '../../components/stepper';
 import { useAct } from './perf-live';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { MultiSelect, PersonPicker, Select, type PersonOption } from '../../components/select';
 import { MenuItem } from '../../components/menu';
@@ -43,7 +45,8 @@ export interface FeedbackItem {
   id: string;
   from: string;
   to: string;
-  kind: 'Praise' | 'Suggestion';
+  /** 3306 (3): one of the company's categories, as shown (Praise and Suggestion by default). */
+  kind: string;
   /** Null when HR removed it (a concern): the people see that HR removed it. */
   text: string | null;
   at: Date;
@@ -53,6 +56,10 @@ export interface FeedbackItem {
   canWithdraw?: boolean;
   canSeal?: boolean;
   sealed?: boolean;
+  /** 3306 (2): given anonymously; to anyone but the author `from` is empty and `at` is the week it was given. */
+  anonymous?: boolean;
+  /** 3306 (2): the author's own anonymous item, held back until enough people gave anonymously around the same time. */
+  held?: boolean;
 }
 
 export interface FeedbackAsk {
@@ -86,7 +93,11 @@ export interface LiveQuickFeedback {
   askAbout: { value: string; label: string }[];
   /** Where a concern is reported confidentially. */
   concernHref: string;
-  onGive: (input: { toEmployeeId: string; kind: 'praise' | 'suggestion'; text: string; visibility: keyof typeof VISIBILITY; goalId: string | null; requestId?: string }) => Promise<unknown>;
+  /** 3306 (3): the company's feedback categories (default Praise and Suggestion). */
+  kinds?: string[];
+  /** 3306 (2): the company lets people give quick feedback anonymously. */
+  anonymous?: boolean;
+  onGive: (input: { toEmployeeId: string; kind: string; text: string; visibility: keyof typeof VISIBILITY; goalId: string | null; requestId?: string; anonymous?: boolean }) => Promise<unknown>;
   onWithdraw: (id: string) => Promise<unknown>;
   onAsk: (input: { aboutEmployeeId: string; askedEmployeeIds: string[]; question: string; dueOn: string | null }) => Promise<unknown>;
   onDecline: (id: string) => Promise<unknown>;
@@ -118,20 +129,26 @@ export interface QuickFeedbackProps {
   live?: LiveQuickFeedback;
 }
 
+/** 3306 (2): an anonymous item names no one and shows only the week. */
+const from = (f: FeedbackItem) => (f.anonymous && !f.from ? 'Anonymous colleague' : f.from);
+const when = (f: FeedbackItem) => (f.anonymous && !f.from ? `Week of ${formatDate(f.at)}` : formatDate(f.at));
+
 function FeedbackList({ items, dir, onWithdraw, onSeal, busy }: { items: FeedbackItem[]; dir: 'from' | 'to' | 'both'; onWithdraw?: (f: FeedbackItem) => void; onSeal?: (f: FeedbackItem) => void; busy?: string | null }) {
   if (items.length === 0) return <EmptyState compact title={dir === 'from' ? 'No feedback received yet' : dir === 'to' ? 'You haven’t given feedback yet' : 'No feedback here yet'} description="Feedback works best when it’s specific and soon after the moment." />;
   return (
     <ul className="yx-growth-list">
       {items.map((f) => (
         <li key={f.id} className="yx-growth-list__item" data-top="">
-          <PersonLabel name={dir === 'from' ? f.from : f.to} secondary={dir === 'both' ? `From ${f.from} · ${formatDate(f.at)}` : formatDate(f.at)} size={32} />
+          <PersonLabel name={dir === 'from' ? from(f) : f.to} secondary={dir === 'both' ? `From ${from(f)} · ${when(f)}` : when(f)} size={32} />
           <div className="yx-growth-list__main">
-            {f.text === null ? <Text tone="secondary">Removed by HR</Text> : <p className="yx-growth-p">{f.text}</p>}
+            {f.text === null ? <Text tone="secondary">Removed by HR</Text> : <RichTextEditor readOnly value={f.text} aria-label={`Feedback from ${f.from}`} />}
             <span className="yx-growth-meta">
               {f.goal ? `Linked to “${f.goal}” · ` : ''}Visible to: {f.visibility.toLowerCase()}
             </span>
+            {f.held && <Text size="sm" tone="secondary">More feedback is needed before this can be shown</Text>}
           </div>
           {f.sealed && <Badge tone="warning">Sealed</Badge>}
+          {f.anonymous && <Badge tone="neutral">Anonymous</Badge>}
           <Badge tone={f.kind === 'Praise' ? 'success' : 'info'}>{f.kind}</Badge>
           {f.canWithdraw && onWithdraw && (
             <Button size="sm" loading={busy === `w-${f.id}`} onClick={() => onWithdraw(f)}>
@@ -285,9 +302,11 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
   const device: Device = deviceProp ?? (live && narrow ? 'phone' : 'desktop');
   const [open, setOpen] = useState(!!composerOpen);
   const [to, setTo] = useState<string | null>(composerOpen && !live ? (people[1]?.id ?? null) : null);
-  const [kind, setKind] = useState<'Praise' | 'Suggestion'>('Praise');
+  const kinds = live?.kinds?.length ? live.kinds : ['Praise', 'Suggestion'];
+  const [kind, setKind] = useState<string>(kinds[0]!);
   const [text, setText] = useState(composerOpen && !live ? 'Thanks for staying back to re-run the seal-strength tests on line 3. We shipped on time because of it.' : '');
   const [goal, setGoal] = useState<string | null>(null);
+  const [anon, setAnon] = useState(false);
   const [vis, setVis] = useState<FeedbackVisibility>(live?.defaultVisibility ?? 'Them and their manager');
   const [answering, setAnswering] = useState<FeedbackAsk | null>(null);
   const [chosen, setChosen] = useState<PersonOption | null>(null);
@@ -319,7 +338,8 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
     setTo(null);
     setText('');
     setGoal(null);
-    setKind('Praise');
+    setKind(kinds[0]!);
+    setAnon(false);
     setVis(live?.defaultVisibility ?? 'Them and their manager');
     live?.onRecipient(null);
   };
@@ -329,13 +349,13 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
       setError('Choose who the feedback is for.');
       return document.getElementById('fb-to')?.focus();
     }
-    if (text.trim().length < 20) {
-      setError('Write at least 20 characters so the feedback is specific.');
+    if (richTextLength(text) < 20 || richTextLength(text) > 2000) {
+      setError(richTextLength(text) > 2000 ? 'Keep the feedback to 2,000 characters.' : 'Write at least 20 characters so the feedback is specific.');
       return document.getElementById('fb-text')?.focus();
     }
     setError(null);
     if (!live) return close();
-    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind === 'Praise' ? 'praise' : 'suggestion', text: text.trim(), visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
+    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind.toLowerCase(), text, visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}), ...(anon && !answering ? { anonymous: true } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
     if (done) {
       close();
       reset();
@@ -360,10 +380,14 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
         </FormField>
       )}
       <FormField label="Type">
-        <Segment label="Type" value={kind} onChange={setKind} options={[{ value: 'Praise' as const, label: 'Praise' }, { value: 'Suggestion' as const, label: 'Suggestion' }]} />
+        {kinds.length <= 3 ? (
+          <Segment label="Type" value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k, label: k }))} />
+        ) : (
+          <Select aria-label="Type" value={kind} onChange={(k) => k && setKind(k)} options={kinds.map((k) => ({ value: k, label: k }))} />
+        )}
       </FormField>
-      <FormField label="Feedback" required id="fb-text" helper="Say what they did and what it led to." error={error && (to || answering) ? error : null}>
-        <TextArea value={text} onChange={setText} rows={4} maxLength={2000} />
+      <FormField label="Feedback" required id="fb-text" helper="Say what they did and what it led to. Up to 2,000 characters." error={error && (to || answering) ? error : null}>
+        <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
       </FormField>
       <FormField label="Link to one of their goals" optional helper={live && person && goals.length === 0 ? 'You can link only goals you can see; none here.' : undefined}>
         <Select value={goal} onChange={setGoal} clearable placeholder="No goal" options={goals} />
@@ -380,10 +404,13 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
           ]}
         />
       </FormField>
+      {live?.anonymous && !answering && (
+        <Checkbox checked={anon} onChange={setAnon} label="Give it anonymously" description="Nobody sees your name or the time, only the week. It shows once at least three people gave them anonymous feedback around the same time." />
+      )}
       <div className="yx-growth-effect" aria-live="polite">
         <span className="yx-growth-effect__title">When you send</span>
         <ul>
-          <li>{person ? `${person.name} gets an in-app notification.` : 'Choose a person to see who is notified.'}</li>
+          <li>{anon && !answering ? 'Nobody is notified now; it shows once enough people gave anonymously.' : person ? `${person.name} gets an in-app notification.` : 'Choose a person to see who is notified.'}</li>
           <li>It shows in their feedback list{vis !== 'Only them' ? ' and their manager’s view' : ''}, and as context in their next review.</li>
           <li>Feedback outside a review never changes a rating. You can withdraw it within 24 hours.</li>
         </ul>
@@ -846,7 +873,7 @@ function OneOnOneRecord({ o, persona, suggested, live, actionOpen }: { o: OneOnO
           <Text size="sm" tone="secondary">
             You and {other} both see these. They save when you leave the box.
           </Text>
-          <TextArea aria-label="Shared notes" value={shared} onChange={setShared} onBlur={() => live && shared !== o.shared && void act('shared', () => live.onSharedNotes(shared), 'Shared notes saved')} rows={5} />
+          <RichTextEditor aria-label="Shared notes" value={shared} onChange={setShared} mergeFields={[]} onBlur={() => live && shared !== o.shared && void act('shared', () => live.onSharedNotes(richTextIsEmpty(shared) ? '' : shared), 'Shared notes saved')} />
         </section>
         <section className="yx-growth-note" data-private="" aria-label="My private notes">
           <h3 className="yx-growth-h">
@@ -855,7 +882,7 @@ function OneOnOneRecord({ o, persona, suggested, live, actionOpen }: { o: OneOnO
           <Text size="sm" tone="secondary">
             Only you can see these. They stay with you if either of you changes role.
           </Text>
-          <TextArea aria-label="My private notes" value={mine} onChange={setMine} onBlur={() => live && mine !== o.privateNote && void act('private', () => live.onPrivateNote(mine), 'Private notes saved')} rows={5} />
+          <RichTextEditor aria-label="My private notes" value={mine} onChange={setMine} mergeFields={[]} onBlur={() => live && mine !== o.privateNote && void act('private', () => live.onPrivateNote(richTextIsEmpty(mine) ? '' : mine), 'Private notes saved')} />
         </section>
       </div>
       <section aria-label="Action items" className="yx-growth-stack" data-gap="sm">
@@ -1127,6 +1154,9 @@ export interface Pip {
   reason: string;
   goals: { id: string; text: string; measure: string; status: 'Not started' | 'In progress' | 'Met' | 'Not met' }[];
   support: string[];
+  /** Live (answer 3328): what good looks like and the support, as written (rich text); support then replaces the list. */
+  expectations?: string;
+  supportText?: string;
   checkIns: { at: Date; by: string; note: string; rating: PipRating }[];
   acknowledgement?: { at: Date; comment?: string } | null;
   approval: ApprovalStep[];
@@ -1399,14 +1429,23 @@ export function PipRecordScreen({ persona, device: deviceProp, pip, tab = 'plan'
           ))}
         </ul>
       </Card>
+      {pip.expectations && (
+        <Card title="What good looks like">
+          <RichTextEditor readOnly value={pip.expectations} aria-label="What good looks like" />
+        </Card>
+      )}
       <Card title="Support offered">
-        <ul className="yx-growth-list">
-          {pip.support.map((s) => (
-            <li key={s} className="yx-growth-list__item">
-              {s}
-            </li>
-          ))}
-        </ul>
+        {pip.supportText ? (
+          <RichTextEditor readOnly value={pip.supportText} aria-label="Support offered" />
+        ) : (
+          <ul className="yx-growth-list">
+            {pip.support.map((s) => (
+              <li key={s} className="yx-growth-list__item">
+                {s}
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
     </div>
   );
@@ -1442,16 +1481,16 @@ export function PipRecordScreen({ persona, device: deviceProp, pip, tab = 'plan'
     <div className="yx-growth-stack">
       {ack ? (
         <InlineAlert tone="success" title={`Acknowledged on ${formatDate(ack.at)}`}>
-          {ack.comment ? `Comment: “${ack.comment}”` : 'No comment added.'}
+          {ack.comment ? <RichTextEditor readOnly value={ack.comment} aria-label="Your comment" /> : 'No comment added.'}
         </InlineAlert>
       ) : canAck ? (
         <>
           <Text>Acknowledging means you have read the plan. It doesn’t mean you agree with it. You can add a comment that HR and your manager will see.</Text>
-          <FormField label="Your comment" optional>
-            <TextArea value={comment} onChange={setComment} rows={3} maxLength={2000} />
+          <FormField label="Your comment" optional helper="Up to 2,000 characters." error={richTextLength(comment) > 2000 ? 'Keep the comment to 2,000 characters.' : null}>
+            <RichTextEditor value={comment} onChange={setComment} mergeFields={[]} aria-label="Your comment" />
           </FormField>
           <div className="yx-growth-row">
-            <Button variant="primary" loading={busy === 'ack'} onClick={() => (live ? void act('ack', () => live.onAcknowledge(comment.trim() || null), 'Plan acknowledged') : setAck({ at: today, comment: comment || undefined }))}>
+            <Button variant="primary" loading={busy === 'ack'} onClick={() => (live ? void act('ack', () => live.onAcknowledge(richTextIsEmpty(comment) ? null : comment), 'Plan acknowledged') : setAck({ at: today, comment: comment || undefined }))}>
               Acknowledge plan
             </Button>
             <Button asChild={!!live}>{live ? <Link href={live.askHrHref}>Ask HR a question</Link> : 'Ask HR a question'}</Button>

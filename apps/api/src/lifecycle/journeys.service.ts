@@ -47,7 +47,7 @@ export interface TemplateTaskInput {
 export interface StartInput {
   kind: JourneyKind;
   personId: string;
-  subjectType: 'preboarding' | 'exit_case' | 'employment' | 'employee_change' | 'leave_request';
+  subjectType: 'preboarding' | 'exit_case' | 'employment' | 'employee_change' | 'leave_request' | 'long_absence';
   subjectId: string;
   anchorOn: string;
   templateId?: string | null;
