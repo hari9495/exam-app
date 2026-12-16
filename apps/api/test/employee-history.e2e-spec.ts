@@ -252,7 +252,7 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
       await api('adminA', 'post', '/people/employees').send(join({ givenName: 'X', joinedOn: addDays(joinArjun, -30), assignment: { ...join({}).assignment, managerEmployeeId: ids.arjun } })).expect(400);
       await api('hrA', 'post', '/people/employees').send(join({ givenName: 'X', joinedOn: today, assignment: { ...join({}).assignment, costCentres: [{ costCentreId: ids.cc1, percent: '50' }] } })).expect(400);
       await api('hrA', 'post', '/people/employees').send(join({ givenName: 'X', joinedOn: today, isAdmin: true })).expect(400); // not whitelisted
-      expect((await auditActions('employee.created')).length).toBe(7); // includes Selvi, hired under the KFT- prefix
+      expect((await auditActions('employee.created')).length).toBe(8); // includes Selvi (KFT- prefix) and Meena (answer 3300 (2) location code)
     });
 
     it('as on a date: the facts in force, nothing before joining, pay only with pay access', async () => {
@@ -540,8 +540,8 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
 
     it('the people list: HR everyone, a manager themselves and their current team', async () => {
       const names = (who: Who) => api(who, 'get', '/people/employees').expect(200).then((r) => r.body.map((p: { name: string }) => p.name).sort());
-      expect(await names('hrA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Kavya', 'Lakshmi Venkatesan', 'Ravi', 'Selvi']);
-      expect(await names('divyaA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Selvi']);
+      expect(await names('hrA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Kavya', 'Lakshmi Venkatesan', 'Meena', 'Ravi', 'Selvi']);
+      expect(await names('divyaA')).toEqual(['Arjun Kulkarni', 'Divya', 'Imran', 'Meena', 'Selvi']);
       expect(await names('kavyaA')).toEqual(['Kavya', 'Ravi']);
       expect(await names('arjunA')).toEqual(['Arjun Kulkarni']);
     });

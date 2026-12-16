@@ -434,6 +434,10 @@ describe('Payroll batch 5c', () => {
     await recalc();
     expect((await slipOf()).paidIn).toBeUndefined();
     await set('payAdmin', 'INR').expect(200);
+    // The recalculations made new payslips; the later tests use the current ones.
+    const slips = (await api('payAdmin', 'get', `/payroll/runs/${ids.run}/payslips`).expect(200)).body as { id: string; employeeId: string }[];
+    ids.slip1 = slips.find((x) => x.employeeId === ids.emp1)!.id;
+    ids.slip2 = slips.find((x) => x.employeeId === ids.emp2)!.id;
   });
 
   it('PAY-03 input sources: per source for the run month and people; read keys only, never another company', async () => {
