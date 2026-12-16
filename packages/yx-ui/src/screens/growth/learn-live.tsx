@@ -33,6 +33,7 @@ import { EnrolmentSheet } from './learn-me';
 import type { ExternalInput, SessionOption } from './learn-enrol-live';
 import type { Course, CourseType } from './learn-me';
 import { acceptScormMessage } from './scorm-bridge';
+import { CourseReportPanel, type CourseReport } from './learn-course-report';
 import type { LoadState } from './perf-goals';
 import './growth.css';
 
@@ -95,6 +96,10 @@ export interface LiveMyLearning {
   /** A manager's team, to nominate from the catalogue (empty: no Nominate). */
   team?: SelectOption[];
   onNominate?: (course: Course, sessionId: string, employeeIds: string[]) => Promise<void>;
+  /** Answer 3324 (1): assign a self-paced course to people in the team with a day to complete by (company setting). */
+  onAssign?: (course: Course, employeeIds: string[], dueOn: string) => Promise<void>;
+  /** Today, for the earliest complete-by day. */
+  today?: Date;
   onDecline?: (enrolmentId: string, reason: string) => Promise<void>;
   onDownload: (certificateId: string) => void;
 }
@@ -133,6 +138,7 @@ export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
   const [asking, setAsking] = useState(false);
   const [declining, setDeclining] = useState<LiveEnrolment | null>(null);
   const [nominating, setNominating] = useState<{ course: Course; sessions: SessionOption[] } | null>(null);
+  const [assigning, setAssigning] = useState<Course | null>(null);
   const d = live.data;
   const open = new Map((d?.enrolments ?? []).filter((e) => e.status !== 'Completed').map((e) => [e.course.id, e.status]));
   const completed = new Set((d?.enrolments ?? []).filter((e) => e.status === 'Completed').map((e) => e.course.id));
@@ -279,6 +285,11 @@ export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
                         Nominate
                       </Button>
                     ) : null}
+                    {live.team?.length && live.onAssign && c.type !== 'Classroom' && c.type !== 'Virtual' ? (
+                      <Button size="sm" onClick={() => setAssigning(c)}>
+                        Assign
+                      </Button>
+                    ) : null}
                     <Button size="sm" onClick={() => setSheet(c)}>
                       {c.approval ? 'Request' : 'Enrol'}
                     </Button>
@@ -317,6 +328,7 @@ export function LiveMyLearningScreen({ live }: { live: LiveMyLearning }) {
       {sheet && <EnrolmentSheet live={{ mode: 'self', course: sheet, onClose: () => setSheet(null), onSessions: live.onSessions, onEnrol: (opts) => live.onEnrol(sheet, opts) }} />}
       {declining && live.onDecline && <EnrolmentSheet live={{ mode: 'decline', course: declining.course, onClose: () => setDeclining(null), onDecline: (reason) => live.onDecline!(declining.id, reason) }} />}
       {nominating && live.onNominate && <EnrolmentSheet live={{ mode: 'nominate', course: nominating.course, sessions: nominating.sessions, people: live.team ?? [], onClose: () => setNominating(null), onNominate: (ids, sessionId) => live.onNominate!(nominating.course, sessionId!, ids) }} />}
+      {assigning && live.onAssign && <EnrolmentSheet live={{ mode: 'assign', course: assigning, people: live.team ?? [], today: live.today ?? new Date(), onClose: () => setAssigning(null), onAssign: (ids, dueOn) => live.onAssign!(assigning, ids, dueOn) }} />}
       {asking && live.onExternal && <EnrolmentSheet live={{ mode: 'external', onClose: () => setAsking(false), onSend: live.onExternal }} />}
     </GrowthFrame>
   );
@@ -339,6 +351,8 @@ export interface LivePlayerItem {
   minutes: number;
   required: boolean;
   done: boolean;
+  /** Answer 3310 (11): in a course done in order, the item waits for the ones before it. */
+  locked?: boolean;
   url: string | null;
   /** Answer 2781: a SCORM package's state and launch link. */
   scorm?: LiveScormState | null;
@@ -346,7 +360,9 @@ export interface LivePlayerItem {
 export interface LivePlayer {
   state: LoadState;
   onRetry: () => void;
-  data: { enrolment: { id: string; status: LiveEnrolmentStatus; due: string | null }; course: Course; items: LivePlayerItem[]; certificate: { id: string; issued: string; expires: string | null } | null } | null;
+  data: { enrolment: { id: string; status: LiveEnrolmentStatus; due: string | null }; course: Course; items: LivePlayerItem[]; certificate: { id: string; issued: string; expires: string | null } | null; canRate?: boolean } | null;
+  /** Answer 3310 (15): opens the course rating (shown once finished, while the company asks for ratings). */
+  onRate?: () => void;
   /** Opens the item: the file in a new tab, or the link. */
   onOpenItem: (item: LivePlayerItem) => void;
   onDone: (item: LivePlayerItem) => Promise<void>;
@@ -391,7 +407,14 @@ export function LiveCoursePlayerScreen({ live }: { live: LivePlayer }) {
     <MilestoneMoment
       title={`You completed ${d.course.title}`}
       description={d.certificate ? `Your certificate is issued${d.certificate.expires ? `, valid until ${formatDate(day(d.certificate.expires))}` : ''}.` : 'Well done.'}
-      action={d.certificate ? <Button variant="primary" icon={Download} onClick={() => live.onDownload(d.certificate!.id)}>Download certificate</Button> : undefined}
+      action={
+        d.certificate || (d.canRate && live.onRate) ? (
+          <div className="yx-growth-row">
+            {d.certificate && <Button variant="primary" icon={Download} onClick={() => live.onDownload(d.certificate!.id)}>Download certificate</Button>}
+            {d.canRate && live.onRate && <Button onClick={live.onRate}>Rate this course</Button>}
+          </div>
+        ) : undefined
+      }
     />
   ) : (
     <div className="yx-growth-stack">
@@ -404,7 +427,7 @@ export function LiveCoursePlayerScreen({ live }: { live: LivePlayer }) {
           <span>{item.kind === 'SCORM' ? 'SCORM package runs in a sandboxed frame' : item.kind === 'Video' ? `Video · ${item.minutes} min` : `${item.kind} · ${item.minutes} min`}</span>
           <Button
             icon={item.kind === 'Video' ? Play : ExternalLink}
-            disabled={item.kind === 'SCORM' && !scorm?.launchUrl}
+            disabled={item.locked || (item.kind === 'SCORM' && !scorm?.launchUrl)}
             onClick={() => (item.kind === 'SCORM' ? scorm?.launchUrl && setPlaying({ id: item.id, url: scorm.launchUrl, version: scorm.version }) : live.onOpenItem(item))}
           >
             {item.kind === 'Video' ? 'Play' : 'Open'}
@@ -419,6 +442,8 @@ export function LiveCoursePlayerScreen({ live }: { live: LivePlayer }) {
       )}
       {d.enrolment.status === 'Requested' ? (
         <InlineAlert tone="info" title="Waiting for approval">You can start once your request is approved.</InlineAlert>
+      ) : item.locked ? (
+        <InlineAlert tone="info" title="Finish the items before this one">This course is done in order. This item opens once every item before it is done.</InlineAlert>
       ) : (
         !item.done && item.kind !== 'SCORM' && (
           <Button
@@ -499,6 +524,13 @@ export interface CourseDetails {
   poshAwareness?: boolean;
   /** Answer 3300 (11): one of the company's categories. */
   category?: string | null;
+  /** Answer 3310 (11): items are done in order. */
+  itemsInOrder?: boolean;
+  /** Answer 3310 (12): shown in the catalogue for self-enrolment. */
+  inCatalogue?: boolean;
+  /** Answer 3310 (16): who signs the certificate. */
+  signatoryName?: string;
+  signatoryTitle?: string;
 }
 
 /** Answer 2672: the named skills (trimmed, no blanks or repeats) with the level each gives. */
@@ -517,7 +549,7 @@ export function cleanSkills(d: CourseDetails): Pick<CourseDetails, 'skills' | 's
 }
 
 const GAIN_LEVELS = ['1', '2', '3', '4', '5'].map((v) => ({ value: v, label: `Level ${v}` }));
-export const NEW_COURSE: CourseDetails = { title: '', description: '', source: 'company', provider: '', durationMinutes: 30, cost: 0, mandatory: false, needsApproval: false, certificate: true, certificateMonths: 12, skills: [], poshAwareness: false };
+export const NEW_COURSE: CourseDetails = { title: '', description: '', source: 'company', provider: '', durationMinutes: 30, cost: 0, mandatory: false, needsApproval: false, certificate: true, certificateMonths: 12, skills: [], poshAwareness: false, itemsInOrder: false, inCatalogue: true, signatoryName: '', signatoryTitle: '' };
 
 /** A course's details: what it is, where it is from, what it costs, whether it is mandatory and gives a certificate. */
 export function CourseDetailsFields({ value, onChange, showErrors, categories }: { value: CourseDetails; onChange: (v: CourseDetails) => void; showErrors?: boolean; categories?: string[] }) {
@@ -558,10 +590,22 @@ export function CourseDetailsFields({ value, onChange, showErrors, categories }:
       <Switch checked={value.needsApproval} onChange={(c) => set({ needsApproval: c })} label="Self-enrolment needs approval" />
       <Switch checked={value.certificate} onChange={(c) => set({ certificate: c })} label="Issue a certificate on completion" description="With a code anyone can check on the verify page." />
       <Switch checked={Boolean(value.poshAwareness)} onChange={(c) => set({ poshAwareness: c })} label="POSH awareness training" description="Completions count in the Internal Committee’s annual report, next to the sessions it logs." />
+      <Switch checked={value.inCatalogue !== false} onChange={(c) => set({ inCatalogue: c })} label="Show in the catalogue" description="People can find it and enrol themselves. When off, only L&D, managers and assignment rules assign it." />
+      <Switch checked={Boolean(value.itemsInOrder)} onChange={(c) => set({ itemsInOrder: c })} label="Items in order" description="Each item opens once the one before it is done." />
       {value.certificate && (
         <FormField label="Valid for" helper="Leave empty for no expiry. Assignment rules that repeat enrol people again 30 days before it runs out.">
           <NumberField value={value.certificateMonths} onChange={(v) => set({ certificateMonths: v })} suffix="months" min={1} max={120} />
         </FormField>
+      )}
+      {value.certificate && (
+        <FieldRow>
+          <FormField label="Signed by" optional helper="Printed on the certificate.">
+            <TextField value={value.signatoryName ?? ''} onChange={(v) => set({ signatoryName: v })} maxLength={120} />
+          </FormField>
+          <FormField label="Their title" optional error={showErrors && value.signatoryTitle?.trim() && !value.signatoryName?.trim() ? 'Name the person who signs first.' : null}>
+            <TextField value={value.signatoryTitle ?? ''} onChange={(v) => set({ signatoryTitle: v })} maxLength={120} />
+          </FormField>
+        </FieldRow>
       )}
     </div>
   );
@@ -655,7 +699,7 @@ export interface BuilderLiveItem {
 export interface LiveBuilder {
   state: LoadState;
   onRetry: () => void;
-  data: { course: Course & { status: CourseRow['status']; version: number; description: string | null; durationMinutes: number; certificateMonths: number | null; skillLevels?: number[] }; items: BuilderLiveItem[] } | null;
+  data: { course: Course & { status: CourseRow['status']; version: number; description: string | null; durationMinutes: number; certificateMonths: number | null; skillLevels?: number[]; itemsInOrder?: boolean; inCatalogue?: boolean; signatoryName?: string | null; signatoryTitle?: string | null }; items: BuilderLiveItem[] } | null;
   onSave: (details: CourseDetails) => Promise<void>;
   onStatus: (status: 'published' | 'retired') => Promise<void>;
   onAddItem: (input: { title: string; kind: 'pdf' | 'video' | 'link' | 'scorm'; minutes: number; required: boolean; url?: string }, file?: File) => Promise<void>;
@@ -664,6 +708,8 @@ export interface LiveBuilder {
   onBack: () => void;
   /** Answer 3300 (11): the company's course categories. */
   categories?: string[];
+  /** Answer 3310 (9): the course report, for readers with training reports (absent: no Report tab). */
+  report?: { state: LoadState; onRetry: () => void; data: CourseReport | null; onExport: () => void };
 }
 
 function detailsOf(c: NonNullable<LiveBuilder['data']>['course']): CourseDetails {
@@ -681,6 +727,10 @@ function detailsOf(c: NonNullable<LiveBuilder['data']>['course']): CourseDetails
     skills: c.skills,
     skillLevels: c.skills.map((_, i) => c.skillLevels?.[i] ?? 2),
     category: c.category ?? null,
+    itemsInOrder: Boolean(c.itemsInOrder),
+    inCatalogue: c.inCatalogue !== false,
+    signatoryName: c.signatoryName ?? '',
+    signatoryTitle: c.signatoryTitle ?? '',
   };
 }
 
@@ -747,7 +797,15 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                   <TabsTrigger value="certificate">Certificate</TabsTrigger>
                   <TabsTrigger value="skills">Skills</TabsTrigger>
                   <TabsTrigger value="settings">Settings</TabsTrigger>
+                  {live.report && <TabsTrigger value="report">Report</TabsTrigger>}
                 </TabsList>
+                {live.report && (
+                  <TabsContent value="report">
+                    <Loading state={live.report.state} onRetry={live.report.onRetry} what="The course report">
+                      {() => live.report!.data && <CourseReportPanel report={live.report!.data} onExport={live.report!.onExport} />}
+                    </Loading>
+                  </TabsContent>
+                )}
                 <TabsContent value="content">
                   <div className="yx-growth-stack">
                     {items.length === 0 ? (

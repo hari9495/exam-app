@@ -114,6 +114,8 @@ export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, ty
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.
 export { MyLearningScreen, CoursePlayerScreen, type Course as LearningCourse } from '../growth/learn-me';
 export { CourseBuilderScreen, AssignmentRulesScreen, ComplianceDashboardScreen, SessionsScreen, TrainerQrScreen } from '../growth/learn-admin';
+// Answer 3310 (9): one course's report (the builder's Report tab).
+export { CourseReportPanel, type CourseReport } from '../growth/learn-course-report';
 export {
   CoursesListScreen,
   TeamLearningScreen,

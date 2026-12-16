@@ -87,6 +87,7 @@ export const LONG_TEXT: Record<string, LongText> = {
   "growth/learn-enrol-live.tsx › Why this helps your work": { kind: 'plain', why: "a short reason" },
   "growth/learn-feedback-live.tsx › Example or comment": { kind: 'plain', why: "a short answer in the same column as the session comment (1,000 characters), read only in reports" },
   "growth/learn-feedback-live.tsx › What would you change?": { kind: 'plain', why: "a one-line or short note" },
+  "growth/learn-feedback-live.tsx › Note": { kind: 'plain', why: "a manager's short note with a 1-5 rating (1,000 characters), read in the course report and its CSV" },
   "growth/learn-live.tsx › What it covers": { kind: 'rich', why: "course description: formatting only (the videos and PDFs are the course items)" },
   "growth/learn-me.tsx › Example or comment": { kind: 'plain', why: "sample (design) screen only; the live check is learn-feedback-live" },
   "growth/learn-me.tsx › Reason": { kind: 'plain', why: "a short reason" },

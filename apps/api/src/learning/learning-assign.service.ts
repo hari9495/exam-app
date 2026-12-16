@@ -3,10 +3,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
-import { ScopeUser, buildViewer, tenantWide } from '../access/scope';
+import { Prisma } from '@prisma/client';
+import { ScopeUser, buildViewer, implicitSql, tenantWide } from '../access/scope';
 import { holdersOf } from '../time/time-core';
 import { NotificationsService } from '../notifications/notifications.service';
-import { ANY_ENTITY, JobToday, LEARNING_KEYS, asDate, iso, jobsToday } from './learning-core';
+import { ANY_ENTITY, JobToday, LEARNING_KEYS, asDate, iso, jobsToday, ownEmployee } from './learning-core';
 import { settingFor } from '../people/probation';
 import { LearningFeedbackService } from './learning-feedback.service';
 import { ReminderKind, addDays, covers, reminderDue, ruleEnrols } from './learning-rules';
@@ -59,6 +60,54 @@ export class LearningAssignService {
   private async manager(user: ScopeUser) {
     const v = await buildViewer(this.prisma, this.tenantPrisma, user, LEARNING_KEYS);
     if (!tenantWide(v, 'learning.manage') || v.actingForOther) throw new ForbiddenException('Assignment rules need learning.manage.');
+  }
+
+  /**
+   * Answers 3324 (1) and 3310 (13): named people get a published course with a day to complete it by, audited, and
+   * each is told. L&D (learning.manage) assigns anyone; a manager assigns only their own team, while the company
+   * setting learning.managers_assign is on (the default). Someone with the course still open is left as they are.
+   * The enrolments count in the same reports and reminders as rule assignments.
+   */
+  async assignPeople(ctx: TenantContext, user: ScopeUser, courseId: string, dto: { employeeIds: string[]; dueOn: string }) {
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, LEARNING_KEYS);
+    if (v.actingForOther) throw new ForbiddenException('Assign courses as yourself.');
+    const ld = tenantWide(v, 'learning.manage');
+    const today = todayIst();
+    const due = dto.dueOn.slice(0, 10);
+    if (Number.isNaN(Date.parse(`${due}T00:00:00Z`)) || new Date(`${due}T00:00:00Z`).toISOString().slice(0, 10) !== due) throw new BadRequestException('Choose a real date to complete by.');
+    if (due <= today) throw new BadRequestException('Choose a day after today to complete by.');
+    if (due > addDays(today, 365)) throw new BadRequestException('Choose a day within a year.');
+    const ids = [...new Set(dto.employeeIds)];
+    const told: { to: string; text: string; id: string }[] = [];
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      if (!ld) {
+        if ((await settingFor(tx, c, 'learning.managers_assign', ANY_ENTITY)) !== 'on') throw new ForbiddenException('Managers can’t assign courses in your company. L&D assigns them.');
+        const me = await ownEmployee(tx, c);
+        if (!me) throw new ForbiddenException('Assigning courses is for managers and L&D.');
+        const team = new Set((await tx.$queryRaw<{ id: string }[]>`SELECT e.id::text FROM employees e WHERE e.organization_id = ${c.organizationId}::uuid AND e.id <> ${me}::uuid AND e.id = ANY(${ids}::uuid[]) AND ${await implicitSql(tx, c, me, Prisma.sql`e.id`, Prisma.sql`${today}::date`)}`).map((r) => r.id));
+        if (ids.some((x) => !team.has(x))) throw new ForbiddenException('You can assign courses only to people in your team.');
+      }
+      const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: courseId, status: 'published' } });
+      if (!course) throw new NotFoundException('No such course.');
+      const found = new Map((await jobsToday(tx, c, today, ids)).map((j) => [j.employeeId, j]));
+      if (ids.some((x) => !found.has(x))) throw new BadRequestException('Choose people who work here today.');
+      const open = new Set((await tx.learningEnrolment.findMany({ where: { organizationId: c.organizationId, courseId, employeeId: { in: ids }, status: { in: ['requested', 'enrolled', 'in_progress'] } }, select: { employeeId: true } })).map((e) => e.employeeId));
+      const result: { name: string; result: string }[] = [];
+      for (const id of ids) {
+        const p = found.get(id)!;
+        if (open.has(id)) {
+          result.push({ name: p.name, result: 'Already enrolled' });
+          continue;
+        }
+        const e = await tx.learningEnrolment.create({ data: { organizationId: c.organizationId, employeeId: id, courseId, source: 'assigned', assignedOn: asDate(today), dueOn: asDate(due), status: 'enrolled', createdBy: c.userId ?? null } });
+        result.push({ name: p.name, result: 'Assigned' });
+        if (p.userId) told.push({ to: p.userId, id: e.id, text: `${course.title} was assigned to you, to complete by ${new Date(`${due}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}` });
+      }
+      await audit(tx, c, 'learning.assigned', 'learning_course', courseId, { people: ids.length, assigned: told.length, dueOn: due, by: ld ? 'ld' : 'manager' });
+      return { result };
+    });
+    for (const t of told) await this.notifications.notifySystem({ organizationId: ctx.organizationId as string, isSuperAdmin: false }, [t.to], 'learning.assigned', { entityType: 'learning', entityId: t.id, contextText: t.text, linkPath: `/yx/learning/enrolments/${t.id}` }, { subject: t.text, html: `<p>${t.text}.</p>` }).catch(() => undefined);
+    return out;
   }
 
   /** Every rule with its course, who it covers in words, and how many people match today. */
@@ -282,7 +331,7 @@ export class LearningAssignService {
   }
 
   /** The daily check: every company's active rules, then the reminders. */
-  async sweep(): Promise<{ enrolled: number; reminded: number; checks: number }> {
+  async sweep(): Promise<{ enrolled: number; reminded: number; checks: number; ratings: number; notStarted: number }> {
     const today = todayIst();
     const orgs = await this.tenantPrisma.forTenant(SUPER, (tx) => tx.learningRule.findMany({ where: { active: true }, distinct: ['organizationId'], select: { organizationId: true } }));
     let enrolled = 0;
@@ -299,8 +348,41 @@ export class LearningAssignService {
     }
     const reminded = await this.remind(today);
     const checks = await this.feedback.askChecks();
-    if (enrolled || reminded || checks) this.logger.log(`Learning: ${enrolled} enrolled by rules, ${reminded} reminders sent, ${checks} training checks asked`);
-    return { enrolled, reminded, checks };
+    const ratings = await this.feedback.askManagerRatings();
+    const notStarted = await this.remindNotStarted();
+    if (enrolled || reminded || checks || ratings || notStarted) this.logger.log(`Learning: ${enrolled} enrolled by rules, ${reminded} reminders sent, ${checks} training checks asked, ${ratings} managers asked to rate, ${notStarted} told they have not started`);
+    return { enrolled, reminded, checks, ratings, notStarted };
+  }
+
+  /**
+   * Answer 3310 (10): in companies that turned it on, people who have not started a course N days after it was assigned
+   * are reminded once. Only enrolments assigned in the last N+14 days, so turning it on never nags about old ones.
+   */
+  async remindNotStarted(): Promise<number> {
+    const orgs = await this.tenantPrisma.forTenant(SUPER, (tx) => tx.setting.findMany({ where: { key: 'learning.not_started_days', scopeType: 'tenant', NOT: { value: { equals: 'off' } } }, select: { organizationId: true } }));
+    let n = 0;
+    for (const { organizationId } of orgs) {
+      try {
+        const out = await inCompany(this.tenantPrisma, { organizationId, isSuperAdmin: false }, async (tx, c) => {
+          const days = Number(await settingFor(tx, c, 'learning.not_started_days', ANY_ENTITY));
+          if (!days) return [];
+          const today = todayIst();
+          const rows = await tx.learningEnrolment.findMany({ where: { organizationId, status: 'enrolled', sessionId: null, notStartedToldAt: null, assignedOn: { lte: asDate(addDays(today, -days)), gte: asDate(addDays(today, -days - 14)) } }, take: 500 });
+          const started = new Set((await tx.learningItemProgress.findMany({ where: { organizationId, enrolmentId: { in: rows.map((r) => r.id) } }, select: { enrolmentId: true } })).map((p) => p.enrolmentId));
+          const due = rows.filter((r) => !started.has(r.id));
+          if (!due.length) return [];
+          await tx.learningEnrolment.updateMany({ where: { organizationId, id: { in: due.map((d) => d.id) } }, data: { notStartedToldAt: new Date() } });
+          const people = new Map((await jobsToday(tx, c, today, due.map((d) => d.employeeId))).map((j) => [j.employeeId, j.userId]));
+          const courses = new Map((await tx.learningCourse.findMany({ where: { organizationId, id: { in: due.map((d) => d.courseId) } }, select: { id: true, title: true } })).map((x) => [x.id, x.title]));
+          return due.flatMap((d) => (people.get(d.employeeId) ? [{ to: people.get(d.employeeId)!, id: d.id, text: `You have not started ${courses.get(d.courseId) ?? 'a course'} yet` }] : []));
+        });
+        for (const m of out) await this.notifications.notifySystem({ organizationId, isSuperAdmin: false }, [m.to], 'learning.not_started', { entityType: 'learning', entityId: m.id, contextText: m.text, linkPath: `/yx/learning/enrolments/${m.id}` }, { subject: m.text, html: `<p>${m.text}. Open YukthiX to begin.</p>` }).catch(() => undefined);
+        n += out.length;
+      } catch (e) {
+        this.logger.error(`Not-started reminders for ${organizationId} failed: ${(e as Error).message}`);
+      }
+    }
+    return n;
   }
 
   /** Reminders due today, in every company; each kind once per enrolment. */

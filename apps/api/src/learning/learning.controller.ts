@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -40,6 +40,13 @@ export class CourseDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsInt({ each: true }) @Min(1, { each: true }) @Max(5, { each: true }) skillLevels?: number[];
   /** Answer 3300 (11): one of the company's categories (Settings › Learning); null: none. */
   @IsOptional() @IsString() @MaxLength(60) category?: string | null;
+  /** Answer 3310 (11): items are done in order. */
+  @IsOptional() @IsBoolean() itemsInOrder?: boolean;
+  /** Answer 3310 (12): shown in the catalogue for self-enrolment. */
+  @IsOptional() @IsBoolean() inCatalogue?: boolean;
+  /** Answer 3310 (16): who signs the certificate. */
+  @IsOptional() @IsString() @MaxLength(120) signatoryName?: string | null;
+  @IsOptional() @IsString() @MaxLength(120) signatoryTitle?: string | null;
 }
 
 export class CourseUpdateDto extends CourseDto {
@@ -162,6 +169,12 @@ export class WithdrawDto {
   @IsUUID() enrolmentId!: string;
 }
 
+/** Answers 3324 (1), 3310 (13): named people and the day to complete by (YYYY-MM-DD). */
+export class AssignPeopleDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) employeeIds!: string[];
+  @IsDateString({ strict: true }) dueOn!: string;
+}
+
 export class NominateDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) employeeIds!: string[];
 }
@@ -179,6 +192,18 @@ export class ReactionDto {
   @IsInt() @Min(1) @Max(5) overall!: number;
   @IsInt() @Min(1) @Max(5) trainer!: number;
   @IsOptional() @IsString() @MaxLength(1000) comment?: string;
+}
+
+/** Answer 3310 (15): my rating of a course I finished. */
+export class CourseRatingDto {
+  @IsInt() @Min(1) @Max(5) overall!: number;
+  @IsOptional() @IsString() @MaxLength(1000) comment?: string;
+}
+
+/** Answer 3324 (3): the manager's rating of how a report uses a finished course. */
+export class ManagerRatingDto {
+  @IsInt() @Min(1) @Max(5) score!: number;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 
 export class TrainingCheckDto {
@@ -526,6 +551,14 @@ export class LearningController {
     return this.sessions.withdraw(ctx, this.user(req), id, dto.enrolmentId);
   }
 
+  // Answers 3324 (1), 3310 (13): L&D assigns anyone; a manager their own team (setting). The service decides.
+  @Post('courses/:id/assign')
+  @HttpCode(200)
+  assignPeople(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignPeopleDto) {
+    ownSession(req);
+    return this.assign.assignPeople(ctx, this.user(req), id, dto);
+  }
+
   @Post('sessions/:id/nominate')
   @HttpCode(200)
   nominate(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NominateDto) {
@@ -686,6 +719,27 @@ export class LearningController {
     return this.feedback.check(ctx, this.user(req), enrolmentId, dto);
   }
 
+  // Answer 3310 (15): the learner rates a finished course once (company setting).
+  @Post('enrolments/:id/rating')
+  @HttpCode(200)
+  rateCourse(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CourseRatingDto) {
+    ownSession(req);
+    return this.feedback.rateCourse(ctx, this.user(req), id, dto);
+  }
+
+  // Answer 3324 (3): a manager's ratings to give, and giving one (company setting).
+  @Get('ratings')
+  managerRatings(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.feedback.managerRatings(ctx, this.user(req));
+  }
+
+  @Post('ratings/:enrolmentId')
+  @HttpCode(200)
+  rateAsManager(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('enrolmentId', ParseUUIDPipe) enrolmentId: string, @Body() dto: ManagerRatingDto) {
+    ownSession(req);
+    return this.feedback.rateAsManager(ctx, this.user(req), enrolmentId, dto);
+  }
+
   @Post('check-in')
   @HttpCode(200)
   checkIn(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: CheckInDto) {
@@ -714,6 +768,21 @@ export class LearningController {
   remind(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: EntityQueryDto) {
     ownSession(req);
     return this.reports.remindOverdue(ctx, this.user(req), q.entityId ?? null);
+  }
+
+  // Answer 3310 (9): one course's report and its audited CSV, for people in the reader's scope.
+  @Get('courses/:id/report')
+  @RequirePermissions('learning.report.view')
+  courseReport(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reports.courseReport(ctx, this.user(req), id);
+  }
+
+  @Get('courses/:id/report/export')
+  @RequirePermissions('learning.report.view')
+  async courseReportCsv(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    const csv = await this.reports.courseReportCsv(ctx, this.user(req), id);
+    download(res, 'text/csv; charset=utf-8', `course-report-${new Date().toISOString().slice(0, 10)}.csv`);
+    return csv;
   }
 
   @Get('compliance/export')

@@ -16624,6 +16624,13 @@ model LearningCourse {
   skillLevels       Int[]    @default([]) @map("skill_levels") @db.SmallInt
   /// Answer 3300 (11): one of the company's categories (learning.categories).
   category          String?  @db.VarChar(60)
+  /// Answer 3310 (11): items are done in order.
+  itemsInOrder      Boolean  @default(false) @map("items_in_order")
+  /// Answer 3310 (12): shown in the catalogue for self-enrolment; hidden courses are still assigned.
+  inCatalogue       Boolean  @default(true) @map("in_catalogue")
+  /// Answer 3310 (16): who signs the certificate.
+  signatoryName     String?  @map("signatory_name") @db.VarChar(120)
+  signatoryTitle    String?  @map("signatory_title") @db.VarChar(120)
   /// draft · published · retired
   status            String   @default("draft") @db.VarChar(10)
   createdBy         String?  @map("created_by") @db.Uuid
@@ -16727,6 +16734,10 @@ model LearningEnrolment {
   planStep       Int?      @map("plan_step") @db.SmallInt
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// Answer 3324 (3): when the manager was asked to rate how this person uses the course.
+  managerRatingAskedAt DateTime? @map("manager_rating_asked_at") @db.Timestamptz(3)
+  /// Answer 3310 (10): when the person was reminded that they have not started.
+  notStartedToldAt     DateTime? @map("not_started_told_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   version        Int       @default(1)
@@ -16894,9 +16905,10 @@ model LearningAttendance {
 model LearningFeedback {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
-  sessionId      String   @map("session_id") @db.Uuid
+  /// Null for a course rating or a manager's rating (answers 3310 (15), 3324 (3)).
+  sessionId      String?  @map("session_id") @db.Uuid
   enrolmentId    String   @map("enrolment_id") @db.Uuid
-  /// reaction · check
+  /// reaction · check · course · manager
   kind           String   @db.VarChar(8)
   byUserId       String   @map("by_user_id") @db.Uuid
   overall        Int?     @db.SmallInt
@@ -16908,6 +16920,7 @@ model LearningFeedback {
 
   @@unique([enrolmentId, kind], map: "learning_feedback_once")
   @@index([organizationId, sessionId], map: "learning_feedback_session_idx")
+  @@index([organizationId, enrolmentId], map: "learning_feedback_enrolment_idx")
   @@map("learning_feedback")
 }
 

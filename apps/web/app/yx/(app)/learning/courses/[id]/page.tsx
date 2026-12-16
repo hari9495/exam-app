@@ -4,7 +4,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
 import { CourseBuilderScreen, type LiveBuilder } from '@yukthix/ui/frame';
 import { loadState } from '../../../../../../lib/yx-org';
-import { useLearning, useLearningWrite } from '../../../../../../lib/yx-learning';
+import { useLearning, useLearningFiles, useLearningWrite } from '../../../../../../lib/yx-learning';
+import type { CourseReport } from '@yukthix/ui/frame';
 import { learnState } from '../../my-learning';
 
 // Learning › a course in the builder (LRN-03): content items in order, required or not; certificate, skills and
@@ -18,6 +19,10 @@ export default function YxCourseBuilderPage() {
   const write = useLearningWrite();
   // Answer 3300 (11): the company's course categories.
   const categories = useLearning<{ categories: string[] }>('/categories');
+  // Answer 3310 (9): the course report; without training reports (403) there is no Report tab.
+  const report = useLearning<CourseReport>(`/courses/${enc}/report`);
+  const reportState = loadState(report);
+  const files = useLearningFiles();
   const run = async (fn: () => Promise<unknown>, done: string, failed: string) => {
     try {
       await fn();
@@ -34,6 +39,16 @@ export default function YxCourseBuilderPage() {
       items={[]}
       live={{
         categories: categories.data?.categories,
+        ...(reportState === 'no-access'
+          ? {}
+          : {
+              report: {
+                state: learnState(reportState),
+                onRetry: () => void report.refetch(),
+                data: report.data ?? null,
+                onExport: () => void files.download(`/courses/${enc}/report/export`, 'course-report.csv').catch((e) => toast({ tone: 'error', title: e instanceof Error ? e.message : 'The export did not download.' })),
+              },
+            }),
         state: learnState(loadState(course)),
         onRetry: () => void course.refetch(),
         data: course.data ?? null,

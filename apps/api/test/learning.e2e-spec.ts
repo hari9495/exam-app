@@ -675,4 +675,152 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect(await tenantPrisma.forTenant(ctx('B'), (tx) => tx.learningEnrolment.count({ where: { planId } }))).toBe(0);
     expect((await audits('learning.plan.created')).length).toBe(1);
   });
+
+  it('answers 3324 (1), 3310 (13): L&D assigns anyone, a manager only the team, with a due date; told, audited, never twice; setting off stops managers', async () => {
+    const id = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `Assigned ${runId}` }).expect(201)).body.id as string;
+    await api('ldA', 'post', `/learning/admin/courses/${id}/items`).send({ title: 'Read this', kind: 'link', minutes: 5, required: true, url: 'https://example.test/x' }).expect(201);
+    const dueOn = addDays(today, 20);
+    // A draft course can't be assigned yet.
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn }).expect(404);
+    await api('ldA', 'post', `/learning/admin/courses/${id}/status`).send({ status: 'published', version: 1 }).expect(200);
+    // Bad input: no people, a past or far date, not a date.
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [], dueOn }).expect(400);
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn: today }).expect(400);
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn: addDays(today, 400) }).expect(400);
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn: '2026-02-30' }).expect(400);
+    // Managers: only their own team; someone with no team, or nobody at all, is refused.
+    await api('mgrU', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.divya], dueOn }).expect(403);
+    await api('arjunU', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.imran], dueOn }).expect(403);
+    await api('nobodyA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn }).expect(403);
+    // Another company sees no such course.
+    await api('adminB', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn }).expect(404);
+    expect((await api('mgrU', 'get', '/learning/team').expect(200)).body.canAssign).toBe(true);
+    expect((await api('mgrU', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn }).expect(200)).body.result).toEqual([{ name: 'Arjun', result: 'Assigned' }]);
+    // L&D assigns both: Arjun already has it open, so only Imran is added.
+    expect((await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun, ids.imran], dueOn }).expect(200)).body.result).toEqual([
+      { name: 'Arjun', result: 'Already enrolled' },
+      { name: 'Imran', result: 'Assigned' },
+    ]);
+    const rows = await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.findMany({ where: { organizationId: org.A.id, courseId: id } }));
+    expect(rows.map((r) => [r.source, r.status, r.dueOn!.toISOString().slice(0, 10)])).toEqual([['assigned', 'enrolled', dueOn], ['assigned', 'enrolled', dueOn]]);
+    expect(await bells('arjunU', 'learning.assigned')).toBe(1);
+    expect(await bells('imranU', 'learning.assigned')).toBe(1);
+    expect((await audits('learning.assigned')).length).toBe(2);
+    // In My learning with its due date, and in the reminders like any other assignment.
+    expect((await api('arjunU', 'get', '/learning/me').expect(200)).body.enrolments.find((e: { course: { id: string } }) => e.course.id === id)).toBeTruthy();
+    // The company turns manager assigning off: managers are refused, L&D is not.
+    const off = await tenantPrisma.forTenant(SUPER, (tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'learning.managers_assign', value: 'off' } }));
+    expect((await api('mgrU', 'get', '/learning/team').expect(200)).body.canAssign).toBe(false);
+    await api('mgrU', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.imran], dueOn }).expect(403);
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.imran], dueOn }).expect(200);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.setting.delete({ where: { id: off.id } }));
+  });
+
+  it('answer 3310 (9): a course report for people in scope: statuses, progress, items, funnel; the CSV is audited; nobody else', async () => {
+    const id = (await tenantPrisma.forTenant(SUPER, (tx) => tx.learningCourse.findFirstOrThrow({ where: { organizationId: org.A.id, title: `Assigned ${runId}` } }))).id;
+    const item = (await tenantPrisma.forTenant(SUPER, (tx) => tx.learningCourseItem.findFirstOrThrow({ where: { courseId: id } }))).id;
+    // Arjun finishes the one required item: completed.
+    const mine = (await api('arjunU', 'get', '/learning/me').expect(200)).body.enrolments.find((e: { course: { id: string } }) => e.course.id === id);
+    await api('arjunU', 'post', `/learning/enrolments/${mine.id}/items/${item}/done`).expect(200);
+    const r = (await api('ldA', 'get', `/learning/courses/${id}/report`).expect(200)).body;
+    expect(r.funnel).toEqual({ enrolled: 2, started: 1, completed: 1 });
+    expect(r.statuses).toEqual({ Completed: 1, Enrolled: 1 });
+    expect(r.averageProgress).toBe(50);
+    expect(r.items).toEqual([{ id: item, title: 'Read this', required: true, done: 1 }]);
+    expect(r.people.map((p: { name: string; status: string; progress: number }) => [p.name, p.status, p.progress])).toEqual([['Arjun', 'Completed', 100], ['Imran', 'Enrolled', 0]]);
+    // Training reports for the TN entity see only Imran.
+    expect((await api('hrTn', 'get', `/learning/courses/${id}/report`).expect(200)).body.people.map((p: { name: string }) => p.name)).toEqual(['Imran']);
+    const csv = (await api('ldA', 'get', `/learning/courses/${id}/report/export`).expect(200)).text;
+    expect(csv.split('\r\n').filter(Boolean)).toHaveLength(3);
+    expect(csv).toContain('Arjun');
+    expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'learning.report.exported', entityId: id } })))).toBe(1);
+    // Negative: no training reports, a manager, another company, a course that is not there.
+    await api('arjunU', 'get', `/learning/courses/${id}/report`).expect(403);
+    await api('mgrU', 'get', `/learning/courses/${id}/report/export`).expect(403);
+    await api('adminB', 'get', `/learning/courses/${id}/report`).expect(404);
+    await api('ldA', 'get', `/learning/courses/${randomUUID()}/report`).expect(404);
+  });
+
+  it('answers 3310 (15), 3324 (3): a learner rates a finished course once; the manager is asked N days later and rates once; both in the report; settings off by default', async () => {
+    const id = (await tenantPrisma.forTenant(SUPER, (tx) => tx.learningCourse.findFirstOrThrow({ where: { organizationId: org.A.id, title: `Assigned ${runId}` } }))).id;
+    const arjun = await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.findFirstOrThrow({ where: { courseId: id, employeeId: ids.arjun } }));
+    const imran = await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.findFirstOrThrow({ where: { courseId: id, employeeId: ids.imran } }));
+    // Off by default: no rating offered, a rating is refused, nobody is asked.
+    expect((await api('arjunU', 'get', `/learning/enrolments/${arjun.id}`).expect(200)).body.canRate).toBe(false);
+    await api('arjunU', 'post', `/learning/enrolments/${arjun.id}/rating`).send({ overall: 4 }).expect(403);
+    expect(await app.get(LearningFeedbackService).askManagerRatings()).toBe(0);
+    const on = await tenantPrisma.forTenant(SUPER, (tx) =>
+      tx.setting.createManyAndReturn({ data: ['learning.course_rating', 'learning.manager_rating'].map((key) => ({ organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key, value: 'on' })) }),
+    );
+    // The learner: only a finished course, only their own, 1-5, once.
+    expect((await api('arjunU', 'get', `/learning/enrolments/${arjun.id}`).expect(200)).body.canRate).toBe(true);
+    await api('imranU', 'post', `/learning/enrolments/${imran.id}/rating`).send({ overall: 4 }).expect(409);
+    await api('imranU', 'post', `/learning/enrolments/${arjun.id}/rating`).send({ overall: 4 }).expect(404);
+    await api('arjunU', 'post', `/learning/enrolments/${arjun.id}/rating`).send({ overall: 6 }).expect(400);
+    await api('arjunU', 'post', `/learning/enrolments/${arjun.id}/rating`).send({ overall: 4, comment: 'Short and useful' }).expect(200);
+    await api('arjunU', 'post', `/learning/enrolments/${arjun.id}/rating`).send({ overall: 5 }).expect(409);
+    expect((await api('arjunU', 'get', `/learning/enrolments/${arjun.id}`).expect(200)).body.canRate).toBe(false);
+    // The manager: nothing until asked; finished 30 days ago (the default), Divya is asked once.
+    expect((await api('mgrU', 'get', '/learning/ratings').expect(200)).body).toEqual([]);
+    await api('mgrU', 'post', `/learning/ratings/${arjun.id}`).send({ score: 4 }).expect(404);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.update({ where: { id: arjun.id }, data: { completedAt: new Date(Date.now() - 31 * 86_400_000) } }));
+    expect(await app.get(LearningFeedbackService).askManagerRatings()).toBe(1);
+    expect(await app.get(LearningFeedbackService).askManagerRatings()).toBe(0);
+    expect(await bells('mgrU', 'learning.rate_report')).toBe(1);
+    expect((await api('mgrU', 'get', '/learning/ratings').expect(200)).body).toEqual([{ enrolmentId: arjun.id, person: 'Arjun', course: `Assigned ${runId}`, completedOn: expect.any(String) }]);
+    // Only Arjun's manager rates, 1-5, once; Arjun can't rate himself as manager.
+    await api('arjunU', 'post', `/learning/ratings/${arjun.id}`).send({ score: 4 }).expect(404);
+    await api('mgrU', 'post', `/learning/ratings/${arjun.id}`).send({ score: 0 }).expect(400);
+    await api('mgrU', 'post', `/learning/ratings/${arjun.id}`).send({ score: 4, note: 'Leads the drills now' }).expect(200);
+    await api('mgrU', 'post', `/learning/ratings/${arjun.id}`).send({ score: 5 }).expect(404);
+    expect((await api('mgrU', 'get', '/learning/ratings').expect(200)).body).toEqual([]);
+    // The course report: learners' average without names, the manager's rating by person; the CSV too.
+    const r = (await api('ldA', 'get', `/learning/courses/${id}/report`).expect(200)).body;
+    expect(r.courseRating).toEqual({ responses: 1, average: 4, comments: ['Short and useful'] });
+    expect(r.people.find((p: { name: string }) => p.name === 'Arjun').managerRating).toEqual({ score: 4, note: 'Leads the drills now' });
+    expect((await api('ldA', 'get', `/learning/courses/${id}/report/export`).expect(200)).text).toContain('Leads the drills now');
+    expect((await audits('learning.course.rated')).length).toBe(1);
+    expect((await audits('learning.manager.rated')).length).toBe(1);
+    // The database keeps a course or manager rating to 1-5 with no trainer score.
+    await expect(tenantPrisma.forTenant(SUPER, (tx) => tx.learningFeedback.create({ data: { organizationId: org.A.id, enrolmentId: imran.id, kind: 'manager', byUserId: users.mgrU, overall: 7 } }))).rejects.toThrow();
+    await expect(tenantPrisma.forTenant(SUPER, (tx) => tx.learningFeedback.create({ data: { organizationId: org.A.id, enrolmentId: imran.id, kind: 'reaction', byUserId: users.imranU, overall: 3, trainer: 3 } }))).rejects.toThrow();
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.setting.deleteMany({ where: { id: { in: on.map((x) => x.id) } } }));
+  });
+
+  it('answers 3310 (10), (11), (12), (16): items in order, hidden from the catalogue, the signatory, the not-started reminder', async () => {
+    const id = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `In order ${runId}`, itemsInOrder: true, inCatalogue: false, signatoryName: 'Meera Iyer', signatoryTitle: 'Head of L&D' }).expect(201)).body.id as string;
+    // A title with no name is refused.
+    await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `No signer ${runId}`, signatoryTitle: 'Head of L&D' }).expect(400);
+    for (const title of ['First', 'Second']) await api('ldA', 'post', `/learning/admin/courses/${id}/items`).send({ title, kind: 'link', minutes: 5, required: true, url: 'https://example.test/x' }).expect(201);
+    await api('ldA', 'post', `/learning/admin/courses/${id}/status`).send({ status: 'published', version: 1 }).expect(200);
+    const view = (await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.course;
+    expect(view).toMatchObject({ itemsInOrder: true, inCatalogue: false, signatoryName: 'Meera Iyer', signatoryTitle: 'Head of L&D' });
+    // Hidden: not in the catalogue, and no self-enrolment; still assigned.
+    expect((await api('arjunU', 'get', '/learning/me').expect(200)).body.catalogue.some((x: { id: string }) => x.id === id)).toBe(false);
+    await api('arjunU', 'post', `/learning/courses/${id}/enrol`).send({}).expect(404);
+    await api('ldA', 'post', `/learning/courses/${id}/assign`).send({ employeeIds: [ids.arjun], dueOn: addDays(today, 10) }).expect(200);
+    const e = await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.findFirstOrThrow({ where: { courseId: id, employeeId: ids.arjun } }));
+    // The not-started reminder: off by default; on at 3 days, once, only for an unstarted course.
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.update({ where: { id: e.id }, data: { assignedOn: new Date(`${addDays(today, -4)}T00:00:00Z`) } }));
+    expect(await app.get(LearningAssignService).remindNotStarted()).toBe(0);
+    const nudge = await tenantPrisma.forTenant(SUPER, (tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'learning.not_started_days', value: '3' } }));
+    expect(await app.get(LearningAssignService).remindNotStarted()).toBe(1);
+    expect(await app.get(LearningAssignService).remindNotStarted()).toBe(0);
+    expect(await bells('arjunU', 'learning.not_started')).toBe(1);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.setting.delete({ where: { id: nudge.id } }));
+    // In order: the second item is locked until the first is done.
+    const items = (await api('arjunU', 'get', `/learning/enrolments/${e.id}`).expect(200)).body.items as { id: string; title: string; locked: boolean; url: string | null }[];
+    expect(items.map((i) => [i.title, i.locked, Boolean(i.url)])).toEqual([['First', false, true], ['Second', true, false]]);
+    await api('arjunU', 'post', `/learning/enrolments/${e.id}/items/${items[1].id}/done`).expect(409);
+    await api('arjunU', 'post', `/learning/enrolments/${e.id}/items/${items[0].id}/done`).expect(200);
+    expect((await api('arjunU', 'post', `/learning/enrolments/${e.id}/items/${items[1].id}/done`).expect(200)).body.completed).toBe(true);
+    // The certificate carries the signatory.
+    const cert = await tenantPrisma.forTenant(SUPER, (tx) => tx.learningCertificate.findFirstOrThrow({ where: { enrolmentId: e.id } }));
+    const pdf = await api('arjunU', 'get', `/learning/certificates/${cert.id}/pdf`).buffer(true).parse((res, cb) => { const b: Buffer[] = []; res.on('data', (x: Buffer) => b.push(x)); res.on('end', () => cb(null, Buffer.concat(b))); }).expect(200);
+    expect((pdf.body as Buffer).length).toBeGreaterThan(1000);
+    // Turning order off and putting it in the catalogue (L&D only).
+    await api('arjunU', 'patch', `/learning/admin/courses/${id}`).send({ ...course, title: `In order ${runId}`, itemsInOrder: false, inCatalogue: true, version: view.version }).expect(403);
+    expect((await api('ldA', 'patch', `/learning/admin/courses/${id}`).send({ ...course, title: `In order ${runId}`, itemsInOrder: false, inCatalogue: true, version: view.version }).expect(200)).body).toBeTruthy();
+    expect((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.course).toMatchObject({ itemsInOrder: false, inCatalogue: true, signatoryName: 'Meera Iyer' });
+  });
 });

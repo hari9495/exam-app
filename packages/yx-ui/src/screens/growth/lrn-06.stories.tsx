@@ -18,3 +18,5 @@ export const ExternalPhone: S = { name: 'Employee · external request on phone',
 export const Decline: S = { name: 'Employee · decline nomination', globals: PHONE, render: () => <EnrolmentSheet mode="decline" persona="emp" device="phone" course={COURSES[3]} budget={{ ...QUALITY, mode: 'warn' }} /> };
 export const DeclineMandatory: S = { name: 'Employee · mandatory cannot be declined', render: () => <EnrolmentSheet mode="decline" persona="emp" course={COURSES[2]} mandatory budget={{ ...QUALITY, mode: 'warn' }} /> };
 export const LdNominates: S = { name: 'L&D · nominate a group', render: () => <EnrolmentSheet mode="nominate" persona="ld" course={COURSES[2]} session={{ label: 'Fire safety, 28 Oct, Chennai office', seats: 25, enrolled: [], waitlist: [] }} people={PEOPLE} budget={{ ...QUALITY, mode: 'warn' }} /> };
+// Answers 3324 (1), 3310 (13): a self-paced course assigned to named people with a day to complete by.
+export const ManagerAssigns: S = { name: 'Manager · assign a self-paced course with a complete-by day', render: () => <EnrolmentSheet mode="nominate" persona="mgr" course={COURSES[4]} people={PEOPLE} budget={{ ...QUALITY, mode: 'warn' }} /> };

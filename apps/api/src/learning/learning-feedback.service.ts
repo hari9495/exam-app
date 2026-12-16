@@ -116,6 +116,82 @@ export class LearningFeedbackService {
     });
   }
 
+  // ------------------------------------------------------------------ answers 3310 (15) and 3324 (3)
+
+  /** Answer 3310 (15): I rate a course I finished, once (1-5 and a comment). */
+  rateCourse(ctx: TenantContext, user: ScopeUser, enrolmentId: string, dto: { overall: number; comment?: string }) {
+    this.self(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const me = await ownEmployee(tx, c);
+      const e = me ? await tx.learningEnrolment.findFirst({ where: { organizationId: c.organizationId, id: enrolmentId, employeeId: me } }) : null;
+      if (!e) throw new NotFoundException('No such enrolment.');
+      if ((await settingFor(tx, c, 'learning.course_rating', ANY_ENTITY)) !== 'on') throw new ForbiddenException('Course ratings are off in your company.');
+      if (e.status !== 'completed') throw new ConflictException('Rate a course once you have finished it.');
+      const made = await tx.learningFeedback.createMany({ data: [{ organizationId: c.organizationId, enrolmentId, kind: 'course', byUserId: c.userId!, overall: dto.overall, comment: dto.comment?.trim() || null }], skipDuplicates: true });
+      if (!made.count) throw new ConflictException('You rated this course already.');
+      await audit(tx, c, 'learning.course.rated', 'learning_course', e.courseId, {});
+      return { rated: true };
+    });
+  }
+
+  /** Answer 3324 (3): the finished courses of my direct reports I was asked to rate and have not rated yet. */
+  managerRatings(ctx: TenantContext, user: ScopeUser) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const me = await ownEmployee(tx, c);
+      if (!me || user.impersonatorUserId || user.actingSuperAdmin) return [];
+      if ((await settingFor(tx, c, 'learning.manager_rating', ANY_ENTITY)) !== 'on') return [];
+      const asked = await tx.learningEnrolment.findMany({ where: { organizationId: c.organizationId, status: 'completed', managerRatingAskedAt: { not: null } }, select: { id: true, employeeId: true, courseId: true, completedAt: true } });
+      const team = new Map((await jobsToday(tx, c, todayIst(), asked.map((a) => a.employeeId))).filter((j) => j.managerEmployeeId === me).map((j) => [j.employeeId, j.name]));
+      const mine = asked.filter((a) => team.has(a.employeeId));
+      const rated = new Set((await tx.learningFeedback.findMany({ where: { organizationId: c.organizationId, enrolmentId: { in: mine.map((m) => m.id) }, kind: 'manager' }, select: { enrolmentId: true } })).map((f) => f.enrolmentId));
+      const courses = new Map((await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, id: { in: mine.map((m) => m.courseId) } }, select: { id: true, title: true } })).map((x) => [x.id, x.title]));
+      return mine.filter((m) => !rated.has(m.id)).map((m) => ({ enrolmentId: m.id, person: team.get(m.employeeId)!, course: courses.get(m.courseId) ?? '', completedOn: m.completedAt!.toISOString().slice(0, 10) }));
+    });
+  }
+
+  /** Answer 3324 (3): the manager's rating of one report's use of a course, once. */
+  async rateAsManager(ctx: TenantContext, user: ScopeUser, enrolmentId: string, dto: { score: number; note?: string }) {
+    this.self(user);
+    if (!(await this.managerRatings(ctx, user)).some((d) => d.enrolmentId === enrolmentId)) throw new NotFoundException('No such rating to give.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const made = await tx.learningFeedback.createMany({ data: [{ organizationId: c.organizationId, enrolmentId, kind: 'manager', byUserId: c.userId!, overall: dto.score, comment: dto.note?.trim() || null }], skipDuplicates: true });
+      if (!made.count) throw new ConflictException('You rated this already.');
+      await audit(tx, c, 'learning.manager.rated', 'learning_enrolment', enrolmentId, { score: dto.score });
+      return { rated: true };
+    });
+  }
+
+  /**
+   * Daily (3324 (3)): managers of people who finished a course the company's days ago are asked once. Only courses
+   * finished in the last two weeks of that window, so turning the setting on never asks about old courses.
+   */
+  async askManagerRatings(): Promise<number> {
+    const orgs = await this.tenantPrisma.forTenant(SUPER, (tx) => tx.setting.findMany({ where: { key: 'learning.manager_rating', value: { equals: 'on' }, scopeType: 'tenant' }, select: { organizationId: true } }));
+    let n = 0;
+    for (const { organizationId } of orgs) {
+      try {
+        const asks = await inCompany(this.tenantPrisma, { organizationId, isSuperAdmin: false }, async (tx, c) => {
+          const days = Number(await settingFor(tx, c, 'learning.manager_rating_days', ANY_ENTITY)) || 30;
+          const until = new Date(Date.now() - days * 86_400_000);
+          const from = new Date(until.getTime() - 14 * 86_400_000);
+          const due = await tx.learningEnrolment.findMany({ where: { organizationId, status: 'completed', managerRatingAskedAt: null, completedAt: { gte: from, lte: until } }, take: 500 });
+          if (!due.length) return [];
+          await tx.learningEnrolment.updateMany({ where: { organizationId, id: { in: due.map((d) => d.id) } }, data: { managerRatingAskedAt: new Date() } });
+          const today = todayIst();
+          const jobs = await jobsToday(tx, c, today, due.map((d) => d.employeeId));
+          const heads = await jobsToday(tx, c, today, jobs.flatMap((j) => (j.managerEmployeeId ? [j.managerEmployeeId] : [])));
+          return heads.flatMap((h) => (h.userId ? [h.userId] : []));
+        });
+        if (!asks.length) continue;
+        n += asks.length;
+        await this.tell(organizationId, [...new Set(asks)], 'learning.rate_report', organizationId, 'How is your team using a course they finished? A rating is waiting for you.', '/yx/learning/ratings', 'learning');
+      } catch (e) {
+        this.logger.error(`Manager ratings for ${organizationId} failed: ${(e as Error).message}`);
+      }
+    }
+    return n;
+  }
+
   /** After attendance is confirmed: the attendees are asked to rate the session. */
   async askRatings(ctx: TenantContext, sessionId: string) {
     const users = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -149,8 +225,18 @@ export class LearningFeedbackService {
     return n;
   }
 
-  private tell(org: string, to: string[], type: string, entityId: string, text: string, link: string) {
+  private tell(org: string, to: string[], type: string, entityId: string, text: string, link: string, entityType = 'learning_session') {
     if (!to.length) return Promise.resolve();
-    return this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, to, type, { entityType: 'learning_session', entityId, contextText: text, linkPath: link }, { subject: text, html: `<p>${text} Open YukthiX to answer.</p>` }).catch(() => undefined);
+    return this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, to, type, { entityType, entityId, contextText: text, linkPath: link }, { subject: text, html: `<p>${text} Open YukthiX to answer.</p>` }).catch(() => undefined);
   }
+}
+
+/** Answer 3324 (3), 3310 (15): a course's ratings for its report: learners' average, and each manager rating. */
+export async function courseRatings(tx: Tx, c: CompanyContext, enrolmentIds: string[]) {
+  const fb = enrolmentIds.length ? await tx.learningFeedback.findMany({ where: { organizationId: c.organizationId, enrolmentId: { in: enrolmentIds }, kind: { in: ['course', 'manager'] } }, select: { enrolmentId: true, kind: true, overall: true, comment: true } }) : [];
+  const learners = fb.filter((f) => f.kind === 'course');
+  return {
+    course: { responses: learners.length, average: learners.length ? Math.round((learners.reduce((a, f) => a + (f.overall ?? 0), 0) / learners.length) * 10) / 10 : null, comments: learners.map((f) => f.comment).filter((x): x is string => Boolean(x)) },
+    manager: new Map(fb.filter((f) => f.kind === 'manager').map((f) => [f.enrolmentId, { score: f.overall!, note: f.comment }])),
+  };
 }

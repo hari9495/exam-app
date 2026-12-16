@@ -12,6 +12,7 @@ import { BottomSheet } from '../../components/overlay';
 import { FieldRow, FormField } from '../../components/field';
 import { CurrencyField, TextArea, TextField } from '../../components/inputs';
 import { Checkbox } from '../../components/choice';
+import { DatePicker } from '../../components/date';
 import { MultiSelect, Select, type SelectOption } from '../../components/select';
 import { formatINR } from '../../lib/format';
 import type { Device } from './growth-kit';
@@ -42,6 +43,8 @@ export type LiveEnrolmentSheet = { device?: Device; onClose: () => void } & (
   | { mode: 'external'; onSend: (input: ExternalInput) => Promise<void> }
   | { mode: 'nominate'; course: Course; session?: { label: string; seats: number; enrolled: number; waitlist: number }; sessions?: SessionOption[]; people: SelectOption[]; onNominate: (employeeIds: string[], sessionId?: string) => Promise<void> }
   | { mode: 'decline'; course: Course; onDecline: (reason: string) => Promise<void> }
+  // Answers 3324 (1), 3310 (13): named people and a day to complete by (the design's nominate sheet without a session).
+  | { mode: 'assign'; course: Course; people: SelectOption[]; today: Date; onAssign: (employeeIds: string[], dueOn: string) => Promise<void> }
 );
 
 const fill = (n: number, p: string) => Array.from({ length: n }, (_, i) => `${p}${i}`);
@@ -57,6 +60,7 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
   const [errors, setErrors] = useState(false);
   const [ext, setExt] = useState({ title: '', provider: '' });
   const [cost, setCost] = useState<number | null>(null);
+  const [due, setDue] = useState<Date | null>(null);
   const [sessions, setSessions] = useState<SessionOption[] | null>(live.mode === 'nominate' ? (live.sessions ?? null) : null);
   const [sessionId, setSessionId] = useState<string | null>(live.mode === 'nominate' ? (live.sessions?.[0]?.id ?? null) : null);
   const onSessions = live.mode === 'self' ? live.onSessions : undefined;
@@ -79,7 +83,8 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
   const needsBond = (live.mode === 'self' || live.mode === 'external') && price > BOND_ABOVE;
   const extOk = ext.title.trim().length >= 3 && ext.provider.trim().length >= 2 && cost !== null && reason.trim().length >= 10;
   const mandatory = Boolean(course?.mandatory);
-  const title = live.mode === 'nominate' ? `Nominate for ${course!.title}` : live.mode === 'self' ? `Enrol in ${course!.title}` : live.mode === 'external' ? 'Request external training' : `Decline nomination: ${course!.title}`;
+  const assignOk = live.mode === 'assign' && who.length > 0 && due !== null;
+  const title = live.mode === 'assign' ? `Assign ${course!.title}` : live.mode === 'nominate' ? `Nominate for ${course!.title}` : live.mode === 'self' ? `Enrol in ${course!.title}` : live.mode === 'external' ? 'Request external training' : `Decline nomination: ${course!.title}`;
   const blocked =
     (needsBond && !bond) ||
     (live.mode === 'decline' && (mandatory || reason.trim().length < 10)) ||
@@ -88,11 +93,13 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
 
   const send = async () => {
     if (live.mode === 'external' && !extOk) return setErrors(true);
+    if (live.mode === 'assign' && !assignOk) return setErrors(true);
     setBusy(true);
     try {
       if (live.mode === 'self') await live.onEnrol({ acceptBond: needsBond && bond, ...(sessionId ? { sessionId } : {}) });
       else if (live.mode === 'external') await live.onSend({ title: ext.title.trim(), provider: ext.provider.trim(), cost: cost ?? 0, reason: reason.trim(), acceptBond: needsBond && bond });
       else if (live.mode === 'nominate') await live.onNominate(who, sessionId ?? undefined);
+      else if (live.mode === 'assign') await live.onAssign(who, `${due!.getFullYear()}-${String(due!.getMonth() + 1).padStart(2, '0')}-${String(due!.getDate()).padStart(2, '0')}`);
       else await live.onDecline(reason.trim());
       live.onClose();
     } catch {
@@ -156,10 +163,15 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
                 ...(live.mode === 'nominate' && live.session ? [] : [{ label: 'Cost per person', value: course!.cost ? formatINR(course!.cost) : 'No cost' }]),
               ]}
             />
-            {sessionCourse && !(live.mode === 'nominate' && live.session) && sessionPicker}
-            {live.mode === 'nominate' && (
-              <FormField label="People" required>
+            {sessionCourse && live.mode !== 'assign' && !(live.mode === 'nominate' && live.session) && sessionPicker}
+            {(live.mode === 'nominate' || live.mode === 'assign') && (
+              <FormField id="enrol-people" label="People" required error={errors && live.mode === 'assign' && !who.length ? 'Choose who to assign it to.' : undefined}>
                 <MultiSelect value={who} onChange={setWho} options={live.people} searchable />
+              </FormField>
+            )}
+            {live.mode === 'assign' && (
+              <FormField id="enrol-due" label="Complete by" required error={errors && !due ? 'Choose the day to complete it by.' : undefined}>
+                <DatePicker value={due} onChange={setDue} min={new Date(live.today.getFullYear(), live.today.getMonth(), live.today.getDate() + 1)} />
               </FormField>
             )}
           </>
@@ -185,7 +197,8 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
                 </li>
               ))}
             {live.mode === 'nominate' && course!.cost > 0 && who.length > 0 && <li>Cost {formatINR(course!.cost * who.length)} for {who.length === 1 ? 'one person' : `${who.length} people`}</li>}
-            <li>
+            {live.mode === 'assign' && <li>Each person is told, and gets the usual reminders before the date and when it is overdue.</li>}
+            {live.mode !== 'assign' && <li>
               {live.mode === 'nominate'
                 ? mandatory
                   ? 'Each person is told. This course is mandatory, so it can’t be declined.'
@@ -195,7 +208,7 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
                   : places[0]?.result.startsWith('Waitlist')
                     ? 'You get a seat when one frees up, and you’re told.'
                     : 'You’re enrolled straight away.'}
-            </li>
+            </li>}
             {course?.certificate && <li>A certificate is issued on completion.</li>}
           </ul>
         </div>
@@ -206,7 +219,7 @@ export function LiveEnrolmentSheetView({ live }: { live: LiveEnrolmentSheet }) {
     <div className="yx-growth-foot">
       <Button onClick={live.onClose}>Cancel</Button>
       <Button variant={live.mode === 'decline' ? 'danger' : 'primary'} disabled={blocked} loading={busy} fullWidth={live.device === 'phone'} onClick={() => void send()}>
-        {live.mode === 'nominate' ? `Nominate ${who.length} ${who.length === 1 ? 'person' : 'people'}` : live.mode === 'self' ? (course!.approval ? 'Send request' : 'Enrol') : live.mode === 'external' ? 'Send request' : 'Decline nomination'}
+        {live.mode === 'assign' ? `Assign to ${who.length} ${who.length === 1 ? 'person' : 'people'}` : live.mode === 'nominate' ? `Nominate ${who.length} ${who.length === 1 ? 'person' : 'people'}` : live.mode === 'self' ? (course!.approval ? 'Send request' : 'Enrol') : live.mode === 'external' ? 'Send request' : 'Decline nomination'}
       </Button>
     </div>
   );

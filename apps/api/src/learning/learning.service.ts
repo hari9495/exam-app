@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import PDFDocument from 'pdfkit';
 import { readFile } from 'fs/promises';
 import { basename, dirname, join } from 'path';
-import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, has, implicitSql, inScopeSql, tenantWide } from '../access/scope';
@@ -67,6 +67,11 @@ export interface CourseInput {
   skills: string[];
   /** Answer 2672: the level each skill gives on completion (1-5), in the order of skills; missing: level 2. */
   skillLevels?: number[];
+  /** Answer 3310 (11), (12), (16): items in order, shown in the catalogue, who signs the certificate. */
+  itemsInOrder?: boolean;
+  inCatalogue?: boolean;
+  signatoryName?: string | null;
+  signatoryTitle?: string | null;
 }
 
 @Injectable()
@@ -76,6 +81,7 @@ export class LearningService implements OnModuleInit {
     private readonly tenantPrisma: TenantPrismaService,
     private readonly files: FilesService,
     private readonly engine: ApprovalsEngine,
+    private readonly blob: BlobStorageService,
   ) {}
 
   /** Certificates answer the public verify page, like letters and payslips; asking for a course is an approval request. */
@@ -146,6 +152,10 @@ export class LearningService implements OnModuleInit {
       attendancePct: c.attendancePct,
       poshAwareness: c.poshAwareness,
       category: c.category,
+      itemsInOrder: c.itemsInOrder,
+      inCatalogue: c.inCatalogue,
+      signatoryName: c.signatoryName,
+      signatoryTitle: c.signatoryTitle,
       status: c.status,
       version: c.version,
     };
@@ -163,7 +173,8 @@ export class LearningService implements OnModuleInit {
       const me = await ownEmployee(tx, c);
       const company = await this.company(tx, c);
       const today = todayIst();
-      const catalogue = (await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, status: 'published' }, orderBy: { title: 'asc' } })).map((x) => this.courseView(x, company));
+      // Answer 3310 (12): a course hidden from the catalogue is only assigned.
+      const catalogue = (await tx.learningCourse.findMany({ where: { organizationId: c.organizationId, status: 'published', inCatalogue: true }, orderBy: { title: 'asc' } })).map((x) => this.courseView(x, company));
       if (!me) return { today, employee: false, enrolments: [], certificates: [], catalogue, external: [] };
       const external = (await tx.learningExternalRequest.findMany({ where: { organizationId: c.organizationId, employeeId: me, status: { in: ['requested', 'approved'] } }, orderBy: { createdAt: 'desc' } })).map((x) => ({ id: x.id, title: x.title, provider: x.provider, cost: Number(x.cost), status: x.status === 'approved' ? 'Approved' : 'Requested', requested: iso(x.createdAt)! }));
       return { today, employee: true, enrolments: await this.enrolmentsOf(tx, c, me, today, company), certificates: await this.certificatesOf(tx, c, me), catalogue, external };
@@ -240,7 +251,7 @@ export class LearningService implements OnModuleInit {
     const out = await this.run(ctx, async (tx, c) => {
       const me = await ownEmployee(tx, c);
       if (!me) throw new ForbiddenException('Only employees enrol in courses.');
-      const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: courseId, status: 'published' } });
+      const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: courseId, status: 'published', inCatalogue: true } });
       if (!course) throw new NotFoundException('No such course.');
       const bond = Number(course.cost) > BOND_ABOVE;
       if (bond && !opts.acceptBond) throw new BadRequestException('Accept the training bond terms to continue.');
@@ -359,17 +370,21 @@ export class LearningService implements OnModuleInit {
       const app = appOrigin(origin);
       const content = contentOrigin();
       const playable = ['enrolled', 'in_progress', 'completed'].includes(e.status);
+      // Answer 3310 (11): in a course done in order, an item opens once every item before it is done.
+      const locked = (i: (typeof items)[number]) => course.itemsInOrder && e.status !== 'completed' && items.some((x) => x.position < i.position && !done.has(x.id));
       const scorm = (i: (typeof items)[number]) => {
         if (i.kind !== 'scorm') return null;
         const shown = scormShown(i.scormVersion as ScormVersion, (attempts.find((a) => a.itemId === i.id)?.cmi ?? {}) as Record<string, string>);
-        const token = playable && app && content ? signToken({ o: c.organizationId, i: i.id, e: e.id, a: app, x: Date.now() + TOKEN_HOURS * 3600_000 }) : null;
+        const token = playable && !locked(i) && app && content ? signToken({ o: c.organizationId, i: i.id, e: e.id, a: app, x: Date.now() + TOKEN_HOURS * 3600_000 }) : null;
         return { version: i.scormVersion, ...shown, launchUrl: token ? `${content}/api/v1/scorm/${token}/${encodePath(i.scormLaunch!)}` : null };
       };
       return {
         enrolment: { id: e.id, status: shownStatus({ status: e.status, dueOn: iso(e.dueOn) }, todayIst()), due: iso(e.dueOn), version: e.version },
         course: this.courseView(course, await this.company(tx, c)),
-        items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, done: done.has(i.id), url: i.kind === 'link' ? i.url : null, scorm: scorm(i) })),
+        items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, done: done.has(i.id), locked: locked(i), url: i.kind === 'link' && !locked(i) ? i.url : null, scorm: scorm(i) })),
         certificate: cert ? { id: cert.id, issued: iso(cert.issuedOn), expires: iso(cert.expiresOn) } : null,
+        // Answer 3310 (15): a finished course may be rated once, while the company has course ratings on.
+        canRate: e.status === 'completed' && (await settingFor(tx, c, 'learning.course_rating', ANY_ENTITY)) === 'on' && !(await tx.learningFeedback.count({ where: { organizationId: c.organizationId, enrolmentId: e.id, kind: 'course' } })),
       };
     });
   }
@@ -388,8 +403,19 @@ export class LearningService implements OnModuleInit {
       const item = await tx.learningCourseItem.findFirst({ where: { organizationId: c.organizationId, id: itemId, courseId: e.courseId } });
       if (!item) throw new NotFoundException('No such item in this course.');
       if (item.kind === 'scorm') throw new BadRequestException('A SCORM package completes itself when you finish it in the player.');
+      await this.inOrder(tx, c, e, item);
       return this.itemDone(tx, c, e, itemId);
     });
+  }
+
+  /** Answer 3310 (11): in a course with items in order, every earlier item is done first (a finished course is open). */
+  private async inOrder(tx: Tx, c: CompanyContext, e: { id: string; courseId: string; status: string }, item: { id: string; position: number }) {
+    if (e.status === 'completed') return;
+    const course = await tx.learningCourse.findFirstOrThrow({ where: { organizationId: c.organizationId, id: e.courseId }, select: { itemsInOrder: true } });
+    if (!course.itemsInOrder) return;
+    const earlier = await tx.learningCourseItem.findMany({ where: { organizationId: c.organizationId, courseId: e.courseId, position: { lt: item.position } }, select: { id: true } });
+    const done = await tx.learningItemProgress.count({ where: { organizationId: c.organizationId, enrolmentId: e.id, itemId: { in: earlier.map((x) => x.id) } } });
+    if (done < earlier.length) throw new ConflictException('This course is done in order. Finish the items before this one first.');
   }
 
   /** The shared path of an item done (marked by the learner, or reported by a SCORM package): progress, then completion. */
@@ -420,6 +446,7 @@ export class LearningService implements OnModuleInit {
       if (!['enrolled', 'in_progress', 'completed'].includes(e.status)) throw new ConflictException('This course is not open for you to work on.');
       const item = await tx.learningCourseItem.findFirst({ where: { organizationId: c.organizationId, id: itemId, courseId: e.courseId, kind: 'scorm' } });
       if (!item) throw new NotFoundException('No such package in this course.');
+      await this.inOrder(tx, c, e, item);
       const version = item.scormVersion as ScormVersion;
       let clean: Record<string, string>;
       try {
@@ -534,7 +561,11 @@ export class LearningService implements OnModuleInit {
           if (!row?.ok && !team && !(tenantWide(v, 'learning.manage') && !v.actingForOther)) throw new NotFoundException('No such certificate.');
           await audit(tx, c, 'learning.certificate.viewed', 'learning_certificate', cert.id, {});
         }
-        return { name: `${cert.courseTitle} - ${cert.personName}.pdf`.replace(/[\\/:*?"<>|]/g, ' '), data: await renderCertificate(cert, await this.company(tx, c)) };
+        // Answer 3310 (16): the course's signatory, and the company logo while the company setting is on.
+        const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: cert.courseId }, select: { signatoryName: true, signatoryTitle: true } });
+        const org = await tx.organization.findUnique({ where: { id: c.organizationId }, select: { logoPath: true } });
+        const logo = org?.logoPath && (await settingFor(tx, c, 'learning.certificate_logo', ANY_ENTITY)) === 'on' ? await this.blob.downloadToBuffer(org.logoPath).catch(() => null) : null;
+        return { name: `${cert.courseTitle} - ${cert.personName}.pdf`.replace(/[\\/:*?"<>|]/g, ' '), data: await renderCertificate(cert, await this.company(tx, c), { signatory: course?.signatoryName ? { name: course.signatoryName, title: course.signatoryTitle } : null, logo }) };
       }),
     );
   }
@@ -624,6 +655,7 @@ export class LearningService implements OnModuleInit {
   private checkCourse(dto: CourseInput) {
     if (dto.source !== 'company' && !dto.provider?.trim()) throw new BadRequestException('Name the provider.');
     if (dto.certificate && dto.certificateMonths != null && (dto.certificateMonths < 1 || dto.certificateMonths > 120)) throw new BadRequestException('A certificate is valid for 1 to 120 months.');
+    if (dto.signatoryTitle?.trim() && !dto.signatoryName?.trim()) throw new BadRequestException('Name the person who signs the certificate before their title.');
   }
 
   private courseData(dto: CourseInput) {
@@ -642,6 +674,9 @@ export class LearningService implements OnModuleInit {
       certificate: dto.certificate,
       certificateMonths: dto.certificate ? (dto.certificateMonths ?? null) : null,
       ...courseSkills(dto),
+      ...(dto.itemsInOrder !== undefined ? { itemsInOrder: dto.itemsInOrder } : {}),
+      ...(dto.inCatalogue !== undefined ? { inCatalogue: dto.inCatalogue } : {}),
+      ...(dto.signatoryName !== undefined ? { signatoryName: dto.signatoryName?.trim() || null, signatoryTitle: (dto.signatoryName?.trim() && dto.signatoryTitle?.trim()) || null } : {}),
     };
   }
 
@@ -810,15 +845,23 @@ function encodePath(p: string) {
   return path.split('/').map(encodeURIComponent).join('/') + (q < 0 ? '' : p.slice(q));
 }
 
-const SOURCE_LABEL: Record<string, string> = { rule: 'Assigned by rule', renewal: 'Assigned by rule', self: 'Self', nominated: 'Nominated' };
+const SOURCE_LABEL: Record<string, string> = { rule: 'Assigned by rule', renewal: 'Assigned by rule', self: 'Self', nominated: 'Nominated', assigned: 'Assigned' };
 
 /** The certificate: company, the person, the course, when and until when, and the public verify code. */
-function renderCertificate(cert: Prisma.LearningCertificateGetPayload<object>, company: string): Promise<Buffer> {
+function renderCertificate(cert: Prisma.LearningCertificateGetPayload<object>, company: string, extra: { signatory: { name: string; title: string | null } | null; logo: Buffer | null } = { signatory: null, logo: null }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 60, info: { Title: `${cert.courseTitle}: ${cert.personName}` } });
     const out: Buffer[] = [];
     doc.on('data', (b: Buffer) => out.push(b)).on('end', () => resolve(Buffer.concat(out))).on('error', reject);
     const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    if (extra.logo) {
+      try {
+        doc.image(extra.logo, (doc.page.width - 120) / 2, 30, { fit: [120, 48], align: 'center' });
+        doc.y = 90;
+      } catch {
+        // A logo pdfkit can't read (not PNG or JPEG) is left out rather than failing the certificate.
+      }
+    }
     doc.fontSize(14).fillColor('#555').text(company, { align: 'center' }).moveDown(1.5);
     doc.fontSize(30).fillColor('#111').text('Certificate of completion', { align: 'center' }).moveDown(1);
     doc.fontSize(14).fillColor('#555').text('This certifies that', { align: 'center' }).moveDown(0.5);
@@ -826,6 +869,11 @@ function renderCertificate(cert: Prisma.LearningCertificateGetPayload<object>, c
     doc.fontSize(14).fillColor('#555').text('completed', { align: 'center' }).moveDown(0.5);
     doc.fontSize(20).fillColor('#111').text(cert.courseTitle, { align: 'center' }).moveDown(1.5);
     doc.fontSize(12).fillColor('#333').text(`Issued on ${day(cert.issuedOn)}${cert.expiresOn ? ` · valid until ${day(cert.expiresOn)}` : ''}`, { align: 'center' }).moveDown(2);
+    if (extra.signatory) {
+      doc.fontSize(13).fillColor('#111').text(extra.signatory.name, { align: 'center' });
+      if (extra.signatory.title) doc.fontSize(11).fillColor('#555').text(extra.signatory.title, { align: 'center' });
+      doc.moveDown(1.5);
+    }
     doc.fontSize(10).fillColor('#555').text(`Check this certificate: ${verifyLink(cert.verifyCode)} (code ${cert.verifyCode})`, { align: 'center' });
     doc.end();
   });
