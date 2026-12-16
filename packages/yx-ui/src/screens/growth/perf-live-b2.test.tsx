@@ -119,6 +119,47 @@ describe('PRF-08 Quick feedback, live', () => {
     await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ toEmployeeId: 't2', requestId: 'q1', visibility: 'recipient_only', kind: 'praise', text: '<p>The audit checklist was <em>clear</em> and thorough.</p>' })));
   });
 
+  it('3306 (3): the company categories are offered and sent; one outside the list is not offered', async () => {
+    const live = feedback({ kinds: ['Praise', 'Customer focus', 'Safety'] });
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} requests={[{ ...REQUESTS[0]!, aboutId: 't2', question: 'How was the audit?' }]} defaultTab="requests" live={live} />);
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
+    const drawer = screen.getByRole('dialog');
+    const type = within(drawer).getByRole('radiogroup', { name: 'Type' });
+    expect(within(type).queryByRole('radio', { name: 'Suggestion' })).toBeNull();
+    fireEvent.click(within(type).getByRole('radio', { name: 'Customer focus' }));
+    typeRich(within(drawer).getByRole('textbox', { name: /Feedback/ }), '<p>You called the client back the same hour.</p>');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Send feedback' }));
+    await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ kind: 'customer focus' })));
+  });
+
+  it('3306 (2): with the company switch on, feedback can go anonymously; an anonymous item names no one and shows the week', async () => {
+    const live = feedback({ anonymous: true });
+    const anon = { ...RECEIVED[0]!, id: 'a1', from: '', anonymous: true, at: new Date('2026-12-14T00:00:00') };
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[anon]} given={[]} requests={[{ ...REQUESTS[0]!, aboutId: 't2', question: 'How was the audit?' }]} live={live} />);
+    expect(screen.getByText('Anonymous colleague')).toBeInTheDocument();
+    expect(screen.getByText(/Week of 14 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByText('Meera Iyer')).toBeNull();
+    // Negative: an answer to a request is never anonymous, so the switch is not offered there.
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Requests/ })); // Radix tabs switch on mouse down
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: /anonymously/ })).toBeNull();
+  });
+  it('3306 (2): my anonymous feedback that nobody sees yet says more feedback is needed; once shown, it does not', () => {
+    const mine = { ...RECEIVED[0]!, id: 'g1', from: 'Divya Raghunathan', to: 'Meera Iyer', anonymous: true, held: true };
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[mine, { ...mine, id: 'g2', held: false, text: 'Shown already.' }]} live={feedback({ anonymous: true })} defaultTab="given" />);
+    expect(screen.getAllByText('More feedback is needed before this can be shown')).toHaveLength(1);
+  });
+  it('3306 (2): the anonymous switch says nobody is told now; without the company switch it is not offered', async () => {
+    const live = feedback({ anonymous: true });
+    const { unmount } = render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen live={live} />);
+    const drawer = screen.getByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('checkbox', { name: /anonymously/ }));
+    expect(within(drawer).getByText(/Nobody is notified now/)).toBeInTheDocument();
+    unmount();
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen live={feedback()} />);
+    expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: /anonymously/ })).toBeNull();
+  });
+
   it('sealed feedback shows as removed by HR; a manager sees the My team tab only with team data', () => {
     render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[{ ...RECEIVED[0]!, text: null, sealed: true }]} given={[]} live={feedback({ team: [] })} />);
     expect(screen.getByText('Removed by HR')).toBeInTheDocument();
@@ -348,6 +389,22 @@ describe('PRF-10 Comp review sheet, live', () => {
     fireEvent.change(within(drawer).getByRole('textbox', { name: /Justification/ }), { target: { value: 'Well below peers after a late promotion.' } });
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save justification' }));
     await waitFor(() => expect(live.onPropose).toHaveBeenCalledWith('p1', expect.objectContaining({ meritPct: 20, justification: 'Well below peers after a late promotion.' })));
+  });
+
+  it('3306 (9): with pay access the hike goes in as an amount and shows its %; without it only the % is offered', async () => {
+    const live = compLive();
+    const { unmount } = render(<CompReviewScreen persona="mgr" rows={[row({ amountEntry: true })]} budget={[]} benchmark={null} live={live} justifyFor="p1" />);
+    let drawer = screen.getByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Amount' }));
+    fireEvent.change(within(drawer).getByLabelText(/Merit increase \(₹ a year\)/), { target: { value: '102000' } });
+    expect(within(drawer).getByText(/^12% of/)).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save justification' }));
+    await waitFor(() => expect(live.onPropose).toHaveBeenCalledWith('p1', expect.objectContaining({ meritAmount: 102000, meritPct: 12 })));
+    unmount();
+    render(<CompReviewScreen persona="mgr" rows={[row()]} budget={[]} benchmark={null} live={compLive()} justifyFor="p1" />);
+    drawer = screen.getByRole('dialog');
+    expect(within(drawer).queryByRole('radio', { name: 'Amount' })).toBeNull();
+    expect(within(drawer).getByLabelText(/Merit increase \(%\)/)).toBeInTheDocument();
   });
 
   it('HR or finance approve from the sheet; sending back needs what to change', async () => {

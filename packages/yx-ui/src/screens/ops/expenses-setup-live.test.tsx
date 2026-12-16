@@ -1,4 +1,4 @@
-import { render as rtl, screen, within } from '@testing-library/react';
+import { render as rtl, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { ToastProvider } from '../../components/notify';
 import userEvent from '@testing-library/user-event';
@@ -139,6 +139,74 @@ describe('Settings › Expenses', () => {
     await ue.type(within(sheet).getByRole('textbox', { name: /Ledger code/ }), '6100');
     await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
     expect(onSaveCategory).toHaveBeenCalledWith(expect.objectContaining({ ledgerCode: '6100', version: 1 }));
+  });
+
+  it('answer 3303 (9): a category can ask for a description on every bill; left alone it does not', async () => {
+    const onSaveCategory = vi.fn(async () => ({}));
+    render(<ExpenseSetupScreen {...props({ onSaveCategory })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Receipts & over-limit' }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    let sheet = screen.getByRole('dialog');
+    expect(within(sheet).getByRole('checkbox', { name: 'Ask for a description on every bill' })).not.toBeChecked();
+    await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.not.objectContaining({ descriptionRequired: true }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('checkbox', { name: 'Ask for a description on every bill' }));
+    await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.objectContaining({ descriptionRequired: true }));
+  });
+
+  it('answer 3303 (12): a per-diem rate can carry a supplement; a half-filled one says what is missing; none sends null', async () => {
+    const onAddPerDiem = vi.fn(async () => ({}));
+    render(<ExpenseSetupScreen {...props({ onAddPerDiem, rates: { mileage: [], perDiem: [{ id: 'p1', tierId: 't1', country: null, ratePerDay: '1200.00', currency: 'INR', partialDayRule: 'half_after_hours', supplement: { label: 'Own stay', pct: 50 }, validFrom: '2026-04-01', validTo: null }] } })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Mileage & per diem' }));
+    expect(screen.getByText('Own stay: 50 % of the rate a day')).toBeInTheDocument();
+    await ue.click(screen.getAllByRole('button', { name: 'Add a rate' })[1]!);
+    let sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('combobox', { name: 'City tier' }));
+    await ue.click(screen.getByRole('option', { name: 'Tier 2' }));
+    await ue.type(within(sheet).getByRole('textbox', { name: /Rate per day/ }), '1000');
+    await ue.type(within(sheet).getByRole('textbox', { name: /^Supplement/ }), 'Own stay');
+    await ue.click(within(sheet).getByRole('button', { name: 'Save rate' }));
+    expect((await within(sheet).findAllByText('Enter a percent from 1 to 300.')).length).toBeGreaterThan(0);
+    expect(onAddPerDiem).not.toHaveBeenCalled();
+    await ue.type(within(sheet).getByRole('textbox', { name: /Percent/ }), '40');
+    await ue.click(within(sheet).getByRole('button', { name: 'Save rate' }));
+    await waitFor(() => expect(onAddPerDiem).toHaveBeenCalledWith(expect.objectContaining({ tierId: 't2', ratePerDay: '1000', supplement: { label: 'Own stay', pct: 40 } })));
+    await ue.click(screen.getAllByRole('button', { name: 'Add a rate' })[1]!);
+    sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('combobox', { name: 'City tier' }));
+    await ue.click(screen.getByRole('option', { name: 'Tier 2' }));
+    await ue.type(within(sheet).getByRole('textbox', { name: /Rate per day/ }), '1000');
+    await ue.click(within(sheet).getByRole('button', { name: 'Save rate' }));
+    await waitFor(() => expect(onAddPerDiem).toHaveBeenLastCalledWith(expect.objectContaining({ supplement: null })));
+  });
+
+  it('answer 3303 (12): a spend category can be covered by the per diem; off unless ticked', async () => {
+    const onSaveCategory = vi.fn(async () => ({}));
+    render(<ExpenseSetupScreen {...props({ onSaveCategory })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Receipts & over-limit' }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.not.objectContaining({ perDiemCovers: true }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await ue.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'Covered by the per diem on trips' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.objectContaining({ perDiemCovers: true }));
+  });
+
+  it('answer 3303 (8): a category can ask who attended; off unless ticked', async () => {
+    const onSaveCategory = vi.fn(async () => ({}));
+    render(<ExpenseSetupScreen {...props({ onSaveCategory })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Receipts & over-limit' }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const sheet = screen.getByRole('dialog');
+    expect(within(sheet).getByRole('checkbox', { name: /Ask who attended/ })).not.toBeChecked();
+    await ue.click(within(sheet).getByRole('checkbox', { name: /Ask who attended/ }));
+    await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.objectContaining({ askAttendees: true }));
   });
 
   it('a GSTIN with the wrong shape is caught after Save, before any call', async () => {

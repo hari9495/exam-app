@@ -11,10 +11,11 @@ const def = (values: string[], d: string): RegistryDef => ({ label: 'x', scopes:
 const data = (registry: Record<string, RegistryDef>, company: Record<string, string> = {}): TimeSettingsData => ({ registry, company, elsewhere: {}, limits: {}, canEdit: true, canGuard: false, lastChange: null });
 
 describe('S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
-  it('the 16 expense and 18 performance choices each sit once on their page, and nowhere else', () => {
-    expect(keysOf('4.8')).toHaveLength(16); // T2-B item 67 added the advances switch and the advance limit
+  it('the 32 expense and 32 performance choices each sit once on their page, and nowhere else', () => {
+    expect(keysOf('4.8')).toHaveLength(32); // 3313 (3) bulk grid; 3313 (2) itemized bill; 3313 (1) budgets; 3303 (13) WhatsApp; 3303 (10) claim PDF; 3303 (7) petty cash; 3303 (12) per diem or actuals; 3303 (3) per diem from the trip; 3303 (5) saved-spend reminder; 3303 (11) forex mark-up; 3303 (6) trip notice (2); 3303 (2) trip dates; T2-B item 67 added the advances switch and the advance limit; 3305 (6) claims for people without a login; 3303 (1) withdraw after approval
+    expect(keysOf('4.8').filter((k) => k === 'expense.claim.on_behalf')).toHaveLength(1);
     expect(keysOf('4.8').every((k) => k.startsWith('expense.'))).toBe(true);
-    expect(keysOf('6.3')).toHaveLength(22); // batch F item 30: perf.goal.stale_days; T2-C item 72: the company guide (3)
+    expect(keysOf('6.3')).toHaveLength(32); // 3306 (2) anonymity window; 3306 (10); 3306 (9); 3306 (8); 3306 (7); 3306 (6); 3306 (5); 3306 (2); 3306 (3); 3306 (1); batch F item 30: perf.goal.stale_days; T2-C item 72: the company guide (3)
     expect(keysOf('6.3').every((k) => k.startsWith('perf.'))).toBe(true);
     const all = [TIME_SETTINGS, PAY_SETTINGS, PEOPLE_SETTINGS, MORE_SETTINGS].flatMap((g) => Object.values(g).flatMap((p) => p.settings.map((s) => s.key)));
     expect(new Set(all).size).toBe(all.length);
@@ -27,6 +28,19 @@ describe('S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
     expect(f('expense.finance_audit')).toMatchObject({ kind: 'select', value: 'flagged_only', starter: true });
     expect(f('expense.gst.capture')).toMatchObject({ kind: 'toggle', value: true, starter: false });
     expect(f('exp.policy_matrix_editor')).toMatchObject({ kind: 'link' });
+  });
+
+  it('answer 3303 (4): the old-bill choice reads its finance-check and refused labels', () => {
+    const reg = { 'expense.claim_window_days': { ...def(['60', 'refuse_60'], '60'), labels: { '60': '60 days: finance check', refuse_60: '60 days: refused' } } as RegistryDef };
+    const f = allSettings(timeSettingsPage(pageOf('4.8'), data(reg, { 'expense.claim_window_days': 'refuse_60' }), new Set())).find((d) => d.key === 'expense.claim_window_days')!;
+    expect(f).toMatchObject({ value: 'refuse_60', optionLabels: { '60': '60 days: finance check', refuse_60: '60 days: refused' } });
+  });
+
+  it('answer 3303 (5): the weekly saved-spend reminder is off unless the company picks "Every week"', () => {
+    const reg = { 'expense.saved_items.reminder': { ...def(['off', 'weekly'], 'off'), labels: { off: 'Off', weekly: 'Every week' } } as RegistryDef };
+    const f = (company: Record<string, string>) => allSettings(timeSettingsPage(pageOf('4.8'), data(reg, company), new Set())).find((d) => d.key === 'expense.saved_items.reminder')!;
+    expect(f({})).toMatchObject({ value: 'off', starter: true });
+    expect(f({ 'expense.saved_items.reminder': 'weekly' })).toMatchObject({ value: 'weekly', starter: false, optionLabels: { off: 'Off', weekly: 'Every week' } });
   });
 
   it('negative: a drawn sample field never shows live; a link the viewer cannot open is left out', () => {

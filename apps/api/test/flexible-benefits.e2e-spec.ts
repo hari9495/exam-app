@@ -221,6 +221,7 @@ describe('Flexible benefits (B8/E5)', () => {
       // Negative: someone with a login claims for themselves; without the finance key, refused; another company: no such person.
       await api('adminA', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: ids.emp1 }).expect(400);
       await api('hrNoKey', 'get', '/expenses/claim-for').expect(403);
+      await api('emp1', 'get', '/expenses/claim-for').expect(403);
       await api('hrNoKey', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: noLogin }).expect(403);
       await api('adminB', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: noLogin }).expect(404);
       await api('adminA', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: 'x' }).expect(400);

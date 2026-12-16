@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { ClaimComposerScreen, ClaimReviewScreen, ExpensesHomeScreen } from './expenses';
+import { partsText } from './expenses-itemize';
+import { rowInput } from './expenses-bulk';
 import { claimQuery, parseClaimQuery, type LiveClaim, type LiveHome, type LiveMyClaims } from './expenses-live';
 import { approvalSteps, cutText, lineChecks, money, moneyInput, paise, sumMoney, toLineInput } from './expenses-live-data';
 import { CATEGORIES, DRAFT, FINANCE, HOME, LINES, OPEN_ADVANCE, READ_LINE, SUBMITTED, TO_PAY_DATA, TRIP_WAITING } from './expenses-live-samples';
@@ -40,6 +42,11 @@ describe('live data rules', () => {
     expect(lineChecks(LINES[2]!, 'INR').map((c) => c.short)).toEqual(['No receipt']);
     expect(lineChecks({ ...LINES[2]!, selfDeclared: true }, 'INR')).toEqual([]);
     expect(lineChecks(LINES[2]!, 'INR', FINANCE.flags).map((c) => c.short)).toEqual(['No receipt', 'Looks like another bill']);
+  });
+  it('answer 3303 (2): a line outside the trip dates reads so; a closed flag says nothing', () => {
+    const flag = { id: 'f9', lineId: LINES[0]!.id, kind: 'outside_trip', detail: 'Line 1 is dated 2026-09-01, outside the trip (2026-09-05 to 2026-09-08).', status: 'open' as const, note: null };
+    expect(lineChecks(LINES[0]!, 'INR', [flag]).map((c) => c.text)).toContain('Outside the trip dates: Line 1 is dated 2026-09-01, outside the trip (2026-09-05 to 2026-09-08).');
+    expect(lineChecks(LINES[0]!, 'INR', [{ ...flag, status: 'cleared' as const }]).map((c) => c.short)).not.toContain('Outside the trip dates');
   });
   it('a reduced line reads "approved X of Y"; nothing cut reads nothing', () => {
     expect(cutText('INR', '7500.00', '9200.00', 'hotel cap')).toBe('Approved ₹7,500.00 of ₹9,200.00 — hotel cap');
@@ -225,6 +232,88 @@ describe('EXP-02 composer', () => {
     await ue.click(screen.getByRole('button', { name: 'Add line' }));
     await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'MILEAGE', mileage: { vehicle: 'car', km: 42 } })));
   });
+  it('answer 3303 (9): a category that asks for a description stops the line without one; with one it saves', async () => {
+    const CAB = { ...CATEGORIES[2]!, descriptionRequired: true };
+    const p = claim({ categories: [CAB] });
+    show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '300');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    expect((await screen.findAllByText('Your company asks for a description on every Local cab bill. Say what it was for.')).length).toBeGreaterThan(0);
+    expect(p.onSaveLine).not.toHaveBeenCalled();
+    await ue.type(screen.getByRole('textbox', { name: /Description/ }), 'Airport drop for the audit team');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'CAB', description: 'Airport drop for the audit team' })));
+  });
+  it('answer 3303 (8): a category that asks shows "Who attended" and sends the names; others have no such field', async () => {
+    const p = claim({ categories: [{ ...CATEGORIES[2]!, askAttendees: true }] });
+    const { unmount } = show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '900');
+    await ue.type(screen.getByRole('textbox', { name: /Who attended/ }), 'Asha Rao, Vikram (Acme Foods)');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ attendees: ['Asha Rao', 'Vikram (Acme Foods)'] })));
+    unmount();
+    const q = claim({ categories: [CATEGORIES[2]!] });
+    show(<ClaimComposerScreen live={{ ...q, startAdd: 'bill' }} />);
+    expect(screen.queryByRole('textbox', { name: /Who attended/ })).toBeNull();
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '900');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(q.onSaveLine).toHaveBeenCalledWith(null, expect.not.objectContaining({ attendees: expect.anything() })));
+  });
+  it("answer 3303 (11): a foreign bill at the company rate names the company's forex mark-up; without one it says nothing of it", () => {
+    const fx = { currency: 'AED', amount: '1200.00', rate: '22.75000000', source: 'company_table', rateDate: '2026-09-10', variancePct: null, hasProof: false };
+    const { unmount } = show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, lines: [{ ...LINES[2]!, fx: { ...fx, markupPct: '3.5' } }] } })} />);
+    expect(screen.getAllByText(/plus the company's 3.5 % forex mark-up/).length).toBeGreaterThan(0);
+    unmount();
+    show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, lines: [{ ...LINES[2]!, fx: { ...fx, markupPct: null } }] } })} />);
+    expect(screen.queryByText(/forex mark-up/)).toBeNull();
+  });
+  it('answer 3303 (3): a trip claim offers the per diem from the trip when the company allows it; otherwise not', async () => {
+    const p = claim({ claim: { ...DRAFT, tripId: 't1', can: { ...DRAFT.can, perDiemFromTrip: true } }, onPerDiemFromTrip: vi.fn(async () => ({})) });
+    const { unmount } = show(<ClaimComposerScreen live={p} />);
+    await ue.click(screen.getByRole('button', { name: 'Add per diem from the trip' }));
+    expect(p.onPerDiemFromTrip).toHaveBeenCalled();
+    expect((await screen.findAllByText('Per diem added from the trip. You can lower the days on a line, not raise them.')).length).toBeGreaterThan(0);
+    unmount();
+    show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, tripId: 't1', can: { ...DRAFT.can, perDiemFromTrip: false } }, onPerDiemFromTrip: vi.fn(async () => ({})) })} />);
+    expect(screen.queryByRole('button', { name: 'Add per diem from the trip' })).toBeNull();
+  });
+  it('answer 3303 (3): a per diem line from the trip can be lowered, not raised', async () => {
+    const PD = { ...LINES[0]!, id: 'pd1', categoryCode: 'PERDIEM', hasReceipt: false, ocr: null, gst: null, origin: 'trip' as const, perDiem: { fullDays: 3, partialDays: 0, meals: {}, ratePerDay: '1500.00', maxDays: 3 } };
+    const p = claim({ claim: { ...DRAFT, lines: [PD] } });
+    show(<ClaimComposerScreen live={p} />);
+    expect(screen.getByText('From the trip')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Edit line' }));
+    const days = screen.getByRole('textbox', { name: /Full days/ });
+    await ue.clear(days);
+    await ue.type(days, '4');
+    await ue.click(screen.getByRole('button', { name: 'Save line' }));
+    expect((await screen.findAllByText('The per diem from the trip covers 3 days here; you can lower it, not raise it.')).length).toBeGreaterThan(0);
+    expect(p.onSaveLine).not.toHaveBeenCalled();
+    await ue.clear(days);
+    await ue.type(days, '2');
+    await ue.click(screen.getByRole('button', { name: 'Save line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith('pd1', expect.objectContaining({ perDiem: { fullDays: 2, partialDays: 0 } })));
+  });
+  it('answer 3303 (12): a per diem line can add the supplement when the company has one; without one there is no such box', async () => {
+    const p = claim({ claim: { ...DRAFT, perDiemSupplements: ['Own stay'] } });
+    const { unmount } = show(<ClaimComposerScreen live={{ ...p, startAdd: 'perdiem' }} />);
+    await ue.click(screen.getByRole('checkbox', { name: /Add the supplement: Own stay/ }));
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ perDiem: { fullDays: 1, partialDays: 0, supplement: true } })));
+    unmount();
+    const q = claim({ claim: { ...DRAFT, perDiemSupplements: [] } });
+    show(<ClaimComposerScreen live={{ ...q, startAdd: 'perdiem' }} />);
+    expect(screen.queryByRole('checkbox', { name: /Add the supplement/ })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(q.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ perDiem: { fullDays: 1, partialDays: 0 } })));
+  });
+  it('answer 3303 (9): without the category asking, the description stays optional', async () => {
+    const p = claim({ categories: [CATEGORIES[2]!] });
+    show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '300');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'CAB', description: null })));
+  });
   it('T2-B 66: Save and add another saves the line and opens a fresh form of the same kind', async () => {
     const p = claim();
     show(<ClaimComposerScreen live={{ ...p, startAdd: 'mileage' }} />);
@@ -269,6 +358,11 @@ describe('EXP-02 composer', () => {
     await ue.type(screen.getByRole('textbox', { name: /Why it's over the limit/ }), 'Conference hotel');
     await ue.click(screen.getByRole('button', { name: 'Save reason' }));
     await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith('l2', expect.objectContaining({ justification: 'Conference hotel' })));
+  });
+  it('answer 3303 (1): once an approver has approved and the company blocks it, there is no withdraw and the reason shows', () => {
+    show(<ClaimComposerScreen live={claim({ claim: { ...SUBMITTED, can: { own: true, edit: false, withdraw: false, withdrawLocked: true, decide: false, changeAmounts: false, review: false } } })} />);
+    expect(screen.queryByRole('button', { name: 'Withdraw to change it' })).toBeNull();
+    expect(screen.getByText(/does not let you withdraw a claim after an approver has approved it/)).toBeInTheDocument();
   });
   it('submitted: no editing, withdraw is offered, and the approval timeline shows', async () => {
     const p = claim({ claim: { ...SUBMITTED, can: { own: true, edit: false, withdraw: true, decide: false, changeAmounts: false, review: false } } });
@@ -360,3 +454,110 @@ describe('add saved expenses from the claim', () => {
     expect(screen.queryByRole('button', { name: 'Add saved expenses' })).toBeNull();
   });
 });
+
+describe('answers 3303 (10) and (13)', () => {
+  it('(10) the claim PDF button shows only when the API allows it, and downloads', async () => {
+    const onPdf = vi.fn(async () => ({}));
+    const { unmount } = show(<ClaimComposerScreen live={claim({ claim: { ...SUBMITTED, can: { ...SUBMITTED.can, pdf: true } }, onPdf })} />);
+    await ue.click(screen.getByRole('button', { name: 'Download claim PDF' }));
+    expect(onPdf).toHaveBeenCalled();
+    unmount();
+    show(<ClaimComposerScreen live={claim({ claim: { ...SUBMITTED, can: { ...SUBMITTED.can, pdf: false } }, onPdf })} />);
+    expect(screen.queryByRole('button', { name: 'Download claim PDF' })).toBeNull();
+  });
+
+  it('(10) the approver sees the PDF button on the review too', () => {
+    show(<ClaimReviewScreen live={claim({ claim: { ...SUBMITTED, can: { ...SUBMITTED.can, own: false, pdf: true } }, onPdf: vi.fn(async () => ({})) })} />);
+    expect(screen.getByRole('button', { name: 'Download claim PDF' })).toBeInTheDocument();
+  });
+
+  it('(13) WhatsApp: the person says yes or no; no verified number and no channel are said plainly; off: no card', async () => {
+    const onChange = vi.fn(async () => ({}));
+    const { unmount } = show(<ExpensesHomeScreen live={home({ whatsapp: { status: { enabled: true, connected: false, mobile: false, optedIn: false }, onChange } })} />);
+    expect(screen.getByText('No verified mobile number')).toBeInTheDocument();
+    expect(screen.getByText('Not set up yet')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Get WhatsApp updates' }));
+    expect(onChange).toHaveBeenCalledWith(true);
+    unmount();
+    const second = show(<ExpensesHomeScreen live={home({ whatsapp: { status: { enabled: true, connected: true, mobile: true, optedIn: true }, onChange } })} />);
+    expect(screen.queryByText('No verified mobile number')).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Stop WhatsApp updates' }));
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    second.unmount();
+    show(<ExpensesHomeScreen live={home({ whatsapp: { status: { enabled: false, connected: false, mobile: false, optedIn: false }, onChange } })} />);
+    expect(screen.queryByText('WhatsApp updates')).toBeNull();
+  });
+});
+
+describe('answer 3313 (2): split one bill into parts', () => {
+  it('the parts against the bill, in words', () => {
+    expect(partsText('INR', '9200.00', ['6000', '3200.00'])).toEqual({ ok: true, text: 'The parts add up to the bill (₹9,200.00).' });
+    expect(partsText('INR', '9200.00', ['6000', '3000'])).toEqual({ ok: false, text: 'The parts add up to ₹9,000.00; ₹200.00 still to split.' });
+    expect(partsText('INR', '9200.00', ['6000', '3500', 'x'])).toEqual({ ok: false, text: 'The parts add up to ₹9,500.00; ₹300.00 more than the bill.' });
+  });
+
+  it('no split button unless the company allows it; a part already split shows its bill', () => {
+    const parted = { ...LINES[1]!, billGroupId: 'l2', billTotal: '9200.00' };
+    show(<ClaimComposerScreen live={claim({ onItemize: vi.fn(async () => ({})), claim: { ...DRAFT, lines: [LINES[0]!, parted] } })} />);
+    expect(screen.queryByRole('button', { name: 'Split this bill' })).toBeNull();
+    expect(screen.getByText('Part of a ₹9,200.00 bill')).toBeInTheDocument();
+  });
+
+  it('parts that do not add up are not sent; once they do, the bill is split', async () => {
+    const onItemize = vi.fn(async () => ({}));
+    show(<ClaimComposerScreen live={claim({ onItemize, claim: { ...DRAFT, lines: [LINES[1]!], can: { ...DRAFT.can, itemize: true } } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Split this bill' }));
+    const sheet = screen.getByRole('dialog');
+    const amt0 = within(sheet).getAllByRole('textbox', { name: /^Amount/ })[0]!;
+    await ue.clear(amt0);
+    await ue.type(amt0, '7000');
+    await ue.click(within(sheet).getByRole('button', { name: 'Split the bill' }));
+    expect(within(sheet).getByText('Choose a category.')).toBeInTheDocument();
+    expect(onItemize).not.toHaveBeenCalled();
+    await ue.click(within(sheet).getAllByRole('combobox', { name: /Category/ })[1]!);
+    await ue.click(await screen.findByRole('option', { name: 'Local cab' }));
+    const amts = within(sheet).getAllByRole('textbox', { name: /^Amount/ });
+    await ue.type(amts[1]!, '2000');
+    await ue.click(within(sheet).getByRole('button', { name: 'Split the bill' }));
+    expect(within(sheet).getAllByText('The parts add up to ₹9,000.00; ₹200.00 still to split.').length).toBeGreaterThan(0);
+    expect(onItemize).not.toHaveBeenCalled();
+    await ue.clear(amts[1]!);
+    await ue.type(amts[1]!, '2200');
+    await ue.click(within(sheet).getByRole('button', { name: 'Split the bill' }));
+    await waitFor(() => expect(onItemize).toHaveBeenCalledWith('l2', '9200.00', [{ categoryCode: 'HOTEL', amount: '7000' }, { categoryCode: 'CAB', amount: '2200' }], LINES[1]!.version));
+  });
+});
+
+describe('answer 3313 (3): several bills from a grid', () => {
+  it('a row as the line body', () => {
+    expect(rowInput({ spentOn: new Date('2026-09-18T00:00:00Z'), categoryCode: 'CAB', merchant: ' CityRide ', amount: '640', description: '' })).toEqual({ categoryCode: 'CAB', spentOn: '2026-09-18', merchant: 'CityRide', city: null, payMode: 'personal', description: null, amount: '640', justification: null });
+  });
+
+  it('no grid unless the company allows it', () => {
+    show(<ClaimComposerScreen live={claim({ onAddLines: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Add several' })).toBeNull();
+  });
+
+  it('empty rows are not sent; a refused row stays with its reason while the good one is added', async () => {
+    const onAddLines = vi.fn().mockResolvedValueOnce({ added: 1, failed: [{ row: 2, message: 'A bill cannot be dated in the future.' }] });
+    show(<ClaimComposerScreen live={claim({ onAddLines, claim: { ...DRAFT, can: { ...DRAFT.can, bulk: true } } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Add several' }));
+    const sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('button', { name: 'Remove row 3' }));
+    await ue.click(within(sheet).getByRole('button', { name: 'Add 2 lines' }));
+    expect(within(sheet).getAllByText('Choose a category.').length).toBe(2);
+    expect(onAddLines).not.toHaveBeenCalled();
+    for (const [i, amt] of [[0, '640'], [1, '300']] as const) {
+      await ue.click(within(sheet).getAllByRole('combobox', { name: /Category/ })[i]!);
+      await ue.click(await screen.findByRole('option', { name: 'Local cab' }));
+      await ue.type(within(sheet).getAllByRole('textbox', { name: /^Amount/ })[i]!, amt);
+    }
+    await ue.click(within(sheet).getByRole('button', { name: 'Add 2 lines' }));
+    await waitFor(() => expect(onAddLines).toHaveBeenCalledTimes(1));
+    expect((onAddLines.mock.calls[0]![0] as { amount: string }[]).map((r) => r.amount)).toEqual(['640', '300']);
+    expect(await within(sheet).findByText('A bill cannot be dated in the future.')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Add 1 line' })).toBeInTheDocument();
+    expect((await screen.findAllByText('1 line added')).length).toBeGreaterThan(0);
+  });
+});
+

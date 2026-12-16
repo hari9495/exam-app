@@ -443,8 +443,11 @@ export class FeedbackDto {
   @IsUUID()
   toEmployeeId!: string;
 
-  @IsIn(['praise', 'suggestion'])
-  kind!: 'praise' | 'suggestion';
+  // 3306 (3): one of the company's categories (perf.feedback.kinds), checked by the service.
+  @trim()
+  @IsString()
+  @Length(2, 40)
+  kind!: string;
 
   @trim()
   @IsString()
@@ -463,6 +466,11 @@ export class FeedbackDto {
   @IsOptional()
   @IsUUID()
   requestId?: string | null;
+
+  /** 3306 (2): given anonymously, when the company allows it. */
+  @IsOptional()
+  @IsBoolean()
+  anonymous?: boolean;
 }
 
 export class FeedbackListDto {

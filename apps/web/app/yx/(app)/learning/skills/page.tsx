@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { SkillsProfileScreen, type LiveSkillProfileData } from '@yukthix/ui/frame';
 import { loadState } from '../../../../../lib/yx-org';
-import { useLearning, useLearningWrite } from '../../../../../lib/yx-learning';
+import { skillBody, useLearning, useLearningWrite } from '../../../../../lib/yx-learning';
 import { learnState } from '../my-learning';
 
 // Learning › My skills: the designed LRN-10 skills profile with `live` (G3d). The person, their manager chain or L&D
@@ -21,9 +21,9 @@ export default function YxMySkillsPage() {
         onRetry: () => void data.refetch(),
         data: data.data ?? null,
         onSuggestions: () => router.push('/yx/learning/skills/suggestions'),
-        onAssess: (skillId, level) => write('POST', `/skills/people/${encodeURIComponent(data.data!.employeeId)}/assess`, { skillId, level }),
+        onAssess: (skillId, level, reason, file) => write('POST', `/skills/people/${encodeURIComponent(data.data!.employeeId)}/assess`, skillBody({ skillId, level, ...(reason ? { reason } : {}) }, file)),
         // Answer 2673: add a skill to my profile; my manager confirms it.
-        onAddOwn: (skillId, level, note) => write('POST', '/skills/me', { skillId, level, ...(note ? { note } : {}) }),
+        onAddOwn: (skillId, level, note, file) => write('POST', '/skills/me', skillBody({ skillId, level, ...(note ? { note } : {}) }, file)),
       }}
     />
   );

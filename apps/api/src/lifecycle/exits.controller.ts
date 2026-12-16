@@ -6,14 +6,13 @@ import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../rbac/permissions.decorator';
 import type { ScopeUser } from '../access/scope';
-import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto } from './exit-dto';
+import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto, ExitListDto, InterviewFormDto, RecordResignationDto } from './exit-dto';
 import { ExitsService } from './exits.service';
 import { OffboardingService } from './offboarding.service';
 import { LastDayService } from './last-day.service';
 import { ItAssetsService } from './it-assets.service';
 import { BookableDto, BookingDto, BookingHandOverDto, BookingReasonDto, BookingSearchDto, ContractDto, FreeSeatDto, LicenceDto, LicenceSeatDto, SupplierDto } from './it-assets-dto';
 import { AssetBookingsService } from './asset-bookings.service';
-import { EntityFilterDto } from '../common/entity-filter.dto';
 
 // Lifecycle batch 6c (design §13). Keys (P02 YX-SEC-01), checked again per person, case, item and asset:
 //   lifecycle.exit.view                 exit cases of the people in scope (the manager sees their team's without a key)
@@ -47,6 +46,13 @@ export class ExitsController {
   @Post('me/resignation')
   resign(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ResignDto) {
     return this.exits.resign(ctx, this.user(req), dto);
+  }
+
+  /** Answer 3308 (6): the employee disputes a resignation HR recorded for them (no key: their own, before acceptance). */
+  @Post('me/resignation/dispute')
+  @HttpCode(200)
+  dispute(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ReasonDto) {
+    return this.exits.dispute(ctx, this.user(req), dto.reason);
   }
 
   @Post('me/resignation/withdraw')
@@ -116,8 +122,15 @@ export class ExitsController {
   // ------------------------------------------------------------------------------------------ exit cases
 
   @Get('exits')
-  list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: EntityFilterDto) {
-    return this.exits.list(ctx, this.user(req), q.legalEntityId);
+  list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: ExitListDto) {
+    return this.exits.list(ctx, this.user(req), q.legalEntityId, q);
+  }
+
+  /** Answer 3308 (6): HR records a resignation received by email or on paper (setting on; checked per person). */
+  @Post('exits/recorded-resignation')
+  @RequirePermissions('lifecycle.exit.manage')
+  recordResignation(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: RecordResignationDto) {
+    return this.exits.recordResignation(ctx, this.user(req), dto);
   }
 
   @Post('exits')
@@ -216,6 +229,27 @@ export class ExitsController {
   @HttpCode(200)
   block(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockItemDto) {
     return this.offboarding.block(ctx, this.user(req), id, dto);
+  }
+
+  /** Answer 3308 (3): the company's exit interview form and its versions; publish the next one (company-wide HR). */
+  @Get('exit-interview-forms')
+  @RequirePermissions('lifecycle.exit.manage')
+  interviewForms(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.offboarding.interviewForms(ctx, this.user(req));
+  }
+
+  @Post('exit-interview-forms')
+  @RequirePermissions('lifecycle.exit.manage')
+  publishInterviewForm(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: InterviewFormDto) {
+    return this.offboarding.publishInterviewForm(ctx, this.user(req), dto);
+  }
+
+  /** Answer 3308 (4): HR reopens a signed-off item with the reason (audited); checked per leaver by the service. */
+  @Post('clearance/:id/reopen')
+  @HttpCode(200)
+  @RequirePermissions('lifecycle.exit.manage')
+  reopen(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockItemDto) {
+    return this.offboarding.reopen(ctx, this.user(req), id, dto);
   }
 
   @Post('clearance/:id/sign-off')

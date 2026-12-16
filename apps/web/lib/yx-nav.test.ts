@@ -320,11 +320,17 @@ describe('buildNav: Time, Pay, Compliance', () => {
   });
 
   it('Expenses sit under Pay (founder decision 15 Oct 2026), each by its key', () => {
-    expect(labels(nav(['expense.payout.manage', 'expense.report.view', 'expense.policy.manage']), 'pay')).toEqual(['Advances', 'To pay', 'Card statements', 'Expense reports', 'Expense policy']);
+    expect(labels(nav(['expense.payout.manage', 'expense.report.view', 'expense.policy.manage']), 'pay')).toEqual(['Advances', 'To pay', 'Card statements', 'Budgets', 'Expense reports', 'Expense policy']);
     expect(labels(nav([], { employee: true }), 'pay')).toEqual(expect.arrayContaining(['Expenses', 'Trips', 'Advances']));
     expect(labels(nav([], { employee: true }), 'pay')).not.toContain('Team claims');
     expect(labels(nav([], { employee: true, manager: true }), 'pay')).toContain('Team claims');
     expect(labels(nav(['travel.booking.manage']), 'pay')).toContain('Trips');
+    // Answer 3303 (7): Petty cash only when the company turned it on and the person is finance or holds a box.
+    expect(labels(nav(['expense.payout.manage']), 'pay')).not.toContain('Petty cash');
+    expect(labels(nav([], { employee: true, pettyCash: true }), 'pay')).toContain('Petty cash');
+    // Answer 3313 (1): Budgets for finance and managers, not for an employee alone.
+    expect(labels(nav(['expense.finance.review'], {}), 'pay')).toContain('Budgets');
+    expect(labels(nav([], { employee: true }), 'pay')).not.toContain('Budgets');
   });
 
   // Walk-through 3 Nov 2026: the breadcrumb named /yx/expenses "Pay › Claims" while its title is "Expenses".

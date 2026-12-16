@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 // Expenses batch E2 request bodies (M05-BUILD-DESIGN §18 "Claims"). Amounts travel as decimal strings.
 
@@ -92,6 +92,11 @@ export class PerDiemDto {
   @ValidateNested()
   @Type(() => MealsDto)
   meals?: MealsDto;
+
+  /** Answer 3303 (12): add the rate's supplement. */
+  @IsOptional()
+  @IsBoolean()
+  supplement?: boolean;
 }
 
 export class GstDto {
@@ -231,6 +236,14 @@ export class LineDto {
   @MaxLength(500)
   description?: string | null;
 
+  /** Answer 3303 (8): who attended, when the category asks (names, up to 20). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  attendees?: string[];
+
   /** Spend lines: what the bill says. Mileage and per diem are worked out and never typed (YX-EXP-03). */
   @IsOptional()
   @Matches(MONEY)
@@ -369,5 +382,71 @@ export class ReceiptQueryDto {
   @IsOptional()
   @IsUUID()
   lineId?: string;
+}
+
+/** Answer 3303 (13): the person's yes or no to WhatsApp updates for their claims. */
+export class WhatsappOptInDto {
+  @IsBoolean()
+  optedIn!: boolean;
+}
+
+/** Answer 3313 (2): one part of an itemized bill: its own category, amount, GST and description. */
+export class BillItemDto {
+  @IsString()
+  @Length(1, 40)
+  categoryCode!: string;
+
+  @Matches(MONEY, { message: 'Enter each amount, for example 450.00.' })
+  amount!: string;
+
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(500)
+  justification?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  attendees?: string[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GstDto)
+  gst?: GstDto;
+}
+
+/** Answer 3313 (2): a bill split into its parts; the parts add up to the bill. */
+export class ItemizeDto {
+  @Matches(MONEY, { message: 'Enter the bill total, for example 2400.00.' })
+  billTotal!: string;
+
+  @IsArray()
+  @ArrayMinSize(2, { message: 'Split the bill into at least two parts.' })
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => BillItemDto)
+  items!: BillItemDto[];
+
+  @IsOptional()
+  @IsInt()
+  version?: number;
+}
+
+/** Answer 3313 (3): rows from the grid; each is checked on its own as a line (a bad row never stops the rest). */
+export class BulkLinesDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Add at least one row.' })
+  @ArrayMaxSize(50, { message: 'Add up to 50 rows at a time.' })
+  @IsObject({ each: true })
+  lines!: Record<string, unknown>[];
 }
 

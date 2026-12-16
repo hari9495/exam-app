@@ -89,6 +89,17 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       await tx.file.create({ data: { organizationId: org.T, area: 'documents', storageRef: refs[0]!, fileName: 'a.bin', mime: 'application/octet-stream', size: 10, sha256: '0'.repeat(64), uploadedVia: 'staff' } });
       await tx.companyExport.create({ data: { organizationId: org.T, requestedBy: users.adminT!, fileRef: refs[1]!, sizeBytes: BigInt(10), tables: 1, rows: 1, expiresAt: new Date(Date.now() + 3_600_000) } });
     });
+    // Answer 3303 (7): a petty cash box with a spend and its bill (a stored file): both go with the company.
+    refs.push(await store.put(`test/deletion-${run}/petty-bill.bin`, Buffer.from(`bill ${run}`)));
+    await tenantPrisma.forTenant({ organizationId: org.T, isSuperAdmin: false }, async (tx) => {
+      const x = { organizationId: org.T };
+      const entity = await tx.legalEntity.findFirstOrThrow({ where: x, select: { id: true } });
+      const person = await tx.person.create({ data: { ...x, givenName: 'Holder' } });
+      const holder = await tx.employee.create({ data: { ...x, personId: person.id, givenName: 'Holder' } });
+      const bill = await tx.file.create({ data: { ...x, area: 'expense', storageRef: refs[2]!, fileName: 'bill.bin', mime: 'application/octet-stream', size: 10, sha256: '1'.repeat(64), uploadedVia: 'self' } });
+      const box = await tx.pettyCashBox.create({ data: { ...x, legalEntityId: entity.id, name: 'Front desk', holderEmployeeId: holder.id, currency: 'INR' } });
+      await tx.pettyCashEntry.create({ data: { ...x, boxId: box.id, kind: 'spend', status: 'recorded', amount: '10', onDate: new Date(), categoryCode: 'meals', description: 'Tea', billFileId: bill.id } });
+    });
     token.adminK = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: `del-k-${run}`, email: `admin-k-${run}@deletion.test`, password: PASSWORD }).expect(200)).body.accessToken;
     await markSteppedUp(tenantPrisma, token.adminK!);
   }, 180_000);
@@ -180,7 +191,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 1, company_exports: 1, analytics_dashboards: 1, custom_buttons: 1 });
+    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, custom_buttons: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));
@@ -203,7 +214,8 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
     expect(person).toEqual({ passwordHash: '!', status: 'deactivated' });
     const left = await footprint(org.T);
     // company_record_groups: the kept groups and their days (answer 1976), written as the deletion is done.
-    expect(Object.keys(left).sort()).toEqual(['audit_logs', 'company_deletions', 'company_record_groups', 'legal_entities', 'users']);
+    // employees, persons: the petty cash holder seeded above is one of the company's people, kept with the records (1975).
+    expect(Object.keys(left).sort()).toEqual(['audit_logs', 'company_deletions', 'company_record_groups', 'employees', 'legal_entities', 'persons', 'users']);
     // (A refused sign-in writes its own login event, after the deletion.)
     await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: `del-t-${run}`, email: `admin-t-${run}@deletion.test`, password: PASSWORD }).expect((r) => expect(r.status).toBeGreaterThanOrEqual(400));
 
@@ -213,8 +225,8 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
     await expect(sup((tx) => tx.organization.update({ where: { id: org.T }, data: { lifecycle: 'active' } }))).rejects.toThrow(/kept read-only until/);
 
     // Stored files (1972): dropped.
-    expect(out.storedFilesDropped).toBe(2);
-    expect(out.certificate.storedFiles).toEqual({ dropped: 2, keptWithRecords: 0 });
+    expect(out.storedFilesDropped).toBe(3);
+    expect(out.certificate.storedFiles).toEqual({ dropped: 3, keptWithRecords: 0 });
     for (const ref of refs) await expect(store.get(ref)).rejects.toThrow();
 
     // Another company: not one row changed.

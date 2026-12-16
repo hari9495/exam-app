@@ -258,10 +258,10 @@ describe('Performance batch PM4', () => {
   it('reminds owners two days before a stage is due and escalates the day after (YX-PERF-06)', async () => {
     const svc = app.get(PerformanceReviewsService);
     // Priya, Meena and Sita still owe their self reviews.
-    expect(await svc.sweepOrg(org.A.id, shift(today, 5))).toEqual({ soon: 3, late: 0 });
-    expect(await svc.sweepOrg(org.A.id, shift(today, 5))).toEqual({ soon: 0, late: 0 });
+    expect(await svc.sweepOrg(org.A.id, shift(today, 5))).toEqual({ soon: 3, late: 0, digests: 0 });
+    expect(await svc.sweepOrg(org.A.id, shift(today, 5))).toEqual({ soon: 0, late: 0, digests: 0 });
     // Now overdue: each of them gets a nudge, and so do their managers (Priya for Meena and Sita, Arun for Priya).
-    expect(await svc.sweepOrg(org.A.id, shift(today, 8))).toEqual({ soon: 0, late: 4 });
+    expect(await svc.sweepOrg(org.A.id, shift(today, 8))).toEqual({ soon: 0, late: 4, digests: 0 });
   });
 
   it('the skip-level agrees or sends back with a reason, and never rates (PM-4.05)', async () => {

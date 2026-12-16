@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { MobileExpensesScreen } from '@yukthix/ui/frame';
 import { usePhone } from '../../../../lib/yx-phone';
 import { useCopilotDraft } from '../../../../lib/yx-copilot';
-import { ExpensesHomeScreen, EXP_LINKS, claimQuery, parseClaimQuery, type AdvanceSummary, type ClaimSummary, type ExpenseHome, type MyCardLines, type MyClaimsPage, type SavedExpense, type ToPayData, type TripSummary } from '@yukthix/ui/expenses';
+import { ExpensesHomeScreen, EXP_LINKS, claimQuery, parseClaimQuery, type AdvanceSummary, type ClaimSummary, type ExpenseHome, type MyCardLines, type MyClaimsPage, type SavedExpense, type ToPayData, type TripSummary, type WhatsappStatus } from '@yukthix/ui/expenses';
 import { loadState, todayIst, useYxPermissions } from '../../../../lib/yx-org';
 import { useExp, useExpWrite } from '../../../../lib/yx-expenses';
 import { useScopeParams, withParams } from '../../../../lib/yx-shell';
@@ -38,6 +38,8 @@ function ExpensesHome() {
   const mine = useExp<{ advances: AdvanceSummary[] }>('/advances', Boolean(h));
   // EXP-08: my company card lines waiting for me to explain.
   const cardLines = useExp<MyCardLines>('/card-lines/mine', Boolean(h));
+  // Answer 3303 (13): my WhatsApp updates for my claims (the card shows once the company turned them on).
+  const whatsapp = useExp<WhatsappStatus>('/me/whatsapp', Boolean(h));
   const pays = perms.has('expense.payout.manage');
   const toPay = useExp<ToPayData>(withParams('/to-pay', sp.entity), pays);
   const payout = useExp<{ advances: AdvanceSummary[] }>(withParams('/advances?view=payout', sp.entity), pays);
@@ -108,6 +110,7 @@ function ExpensesHome() {
         onRequestTrip: () => router.push(`${EXP_LINKS.trips}?new=1`),
         onGo: (href) => router.push(href),
         cardLines: cardLines.data?.lines.length ?? null,
+        whatsapp: { status: whatsapp.data ?? null, onChange: (optedIn) => write('PUT', '/me/whatsapp', { optedIn }) },
         myClaims: {
           ...filter,
           state: loadState(myClaims),

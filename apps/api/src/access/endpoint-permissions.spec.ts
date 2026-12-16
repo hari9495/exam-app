@@ -99,7 +99,7 @@ const IMPLICIT: Record<string, string[]> = {
   ExpensesController: ['categories', 'tiers', 'myLimits'],
   // M05 E2: the service decides per claim (claimant, approver whose turn it is, expense.claim.view in scope, finance).
   // Saved expenses (Keka ideas): the person's own only; the service matches the employee and their own draft claim.
-  ExpenseClaimsController: ['home', 'list', 'create', 'get', 'rename', 'receipt', 'addLine', 'updateLine', 'removeLine', 'receiptFile', 'fxProof', 'fxProofFile', 'check', 'submit', 'withdraw', 'approveAmount', 'decide', 'myItems', 'addItem', 'removeItem', 'claimItems', 'mine'], // mine: batch E, my own claims
+  ExpenseClaimsController: ['home', 'list', 'create', 'get', 'rename', 'receipt', 'addLine', 'updateLine', 'removeLine', 'receiptFile', 'fxProof', 'fxProofFile', 'check', 'submit', 'withdraw', 'approveAmount', 'decide', 'myItems', 'addItem', 'removeItem', 'claimItems', 'mine', 'perDiemFromTrip', 'claimPdf', 'whatsappStatus', 'whatsappOptIn', 'addLines', 'itemize'], // mine: batch E, my own claims; 3303 (3)(10)(13), 3313 (2)(3): the service checks claimant, approver or finance, and each setting
   // E4: the traveller, the approver whose task it is and the travel desk (in scope) are decided per trip or advance.
   ExpenseTripsController: ['list', 'create', 'get', 'update', 'submit', 'cancel', 'addBooking', 'partner', 'removeBooking', 'bookingFile', 'advances', 'request', 'advance', 'amount'],
   ExpenseReportsController: [],
@@ -112,7 +112,7 @@ const IMPLICIT: Record<string, string[]> = {
   // One's own learning, the manager's team, a person's Learning tab (self, team or learning.report.view in scope).
   // G4: the report library (entries follow their area's keys) and company documents (the service decides per folder).
   LibraryController: ['reports', 'favourite', 'documents', 'file', 'schedulesList', 'schedule', 'schedulePreview', 'endSchedule'],
-  LearningController: ['me', 'mySkills', 'teamSkills', 'personSkills', 'assessSkill', 'decideSkill', 'addOwnSkill', 'raiseTeamNeed', 'feedbackDue', 'react', 'checks', 'check', 'roles', 'external', 'sessionList', 'upcoming', 'sessionPage', 'nominate', 'checkinCode', 'closeCheckin', 'mark', 'checkIn', 'decline', 'enrol', 'player', 'markDone', 'scormSave', 'itemFile', 'certificatePdf', 'team', 'person'],
+  LearningController: ['me', 'mySkills', 'teamSkills', 'personSkills', 'assessSkill', 'decideSkill', 'addOwnSkill', 'skillEvidence', 'raiseTeamNeed', 'feedbackDue', 'react', 'checks', 'check', 'roles', 'external', 'sessionList', 'upcoming', 'sessionPage', 'nominate', 'checkinCode', 'closeCheckin', 'mark', 'checkIn', 'decline', 'enrol', 'player', 'markDone', 'scormSave', 'itemFile', 'certificatePdf', 'team', 'person'],
   // PM3: feedback and 1:1s are decided per item (the two people of a 1:1; giver, recipient, manager chain).
   // counts: the record's Performance tab, counts only; the service checks who may ask.
   PerformanceFeedbackController: ['list', 'give', 'withdraw', 'requests', 'request', 'decline', 'meetings', 'createMeeting', 'meeting', 'updateMeeting', 'addAgenda', 'agendaDone', 'privateNote', 'addAction', 'actionDone', 'counts', 'goalOptions', 'myNotes', 'addNote', 'editNote', 'deleteNote', 'agendaTemplates', 'addAgendaTemplate', 'updateAgendaTemplate', 'deleteAgendaTemplate', 'agendaFromTemplate'], // batch F item 32: the author alone (service and RLS)
@@ -129,7 +129,7 @@ const IMPLICIT: Record<string, string[]> = {
   PerformancePipsController: ['list', 'propose', 'get', 'acknowledge', 'checkin'],
   // PRF-13: the new manager's own hand-overs (or HR, checked again); PRF-15: the employee's own dispute; PRF-16: my coach
   // card and the 1:1's manager; PRF-17: the review's current manager. The service decides per record (404 otherwise).
-  PerformanceB3Controller: ['handoverMine', 'handoverOptions', 'handoverDecide', 'myDispute', 'raise', 'addFile', 'coach', 'optOut', 'dismiss', 'agenda', 'assistant', 'draft', 'check', 'flag'],
+  PerformanceB3Controller: ['handoverMine', 'handoverOptions', 'handoverDecide', 'myDispute', 'raise', 'addFile', 'addCheckinFile', 'addSelfFile', 'supportingFile', 'removeSupportingFile', 'coach', 'optOut', 'dismiss', 'agenda', 'assistant', 'draft', 'check', 'flag'],
   // People › Import, buddies, union register and succession: every route has its key.
   EmployeeImportController: [],
   PoliciesAdminController: [],
@@ -154,7 +154,7 @@ const IMPLICIT: Record<string, string[]> = {
   MyEngageController: ['announcements', 'acknowledge', 'feed', 'spaces', 'post', 'like', 'comments', 'comment', 'reportPost', 'reportComment', 'kudosOptions', 'giveKudos', 'wall', 'vote', 'mySurveys', 'toTake', 'answer', 'teamSurveys', 'teamResults', 'myPlan', 'savePlan', 'celebrationsToday', 'myCelebrations', 'setMyCelebrations'],
   SurveysController: [],
   ModerationController: [],
-  ExitsController: ['mine', 'myExit', 'resign', 'withdraw', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only)
+  ExitsController: ['mine', 'myExit', 'resign', 'withdraw', 'dispute', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only); 3308 (6) dispute: one's own HR-recorded resignation
   // Time and leave: the me/* routes are the caller's own (peers-away: only the caller's own peers, the same manager today);
   // team/*, requests/:id and people/:employeeId/* are decided per person by the service (self, the manager chain, HR in
   // scope); set-up, the balance grid and adjustments need their keys.

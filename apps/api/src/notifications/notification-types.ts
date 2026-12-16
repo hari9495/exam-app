@@ -152,6 +152,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   // PM4: review cycles.
   { type: 'perf.cycle.launched', group: 'assignments', label: 'A review cycle started and you have a review to write' },
   { type: 'perf.review.stage_due', group: 'reminders', label: 'A review you owe is ready, due soon or overdue' },
+  { type: 'perf.review.digest', group: 'reminders', label: 'Every review waiting for you, once a day (when your company turns it on)' },
   { type: 'perf.review.released', group: 'reminders', label: 'Your review is released for you to read' },
   { type: 'perf.review.disagreed', group: 'assignments', label: 'An employee disagrees with their review (HR)' },
   // PM5: peer and 360° feedback.
@@ -195,6 +196,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'expense.payment.update', group: 'reminders', label: 'An expense claim was paid, or its payment did not go through' },
   // EXP-08: a company card line to explain, and its reminders.
   { type: 'expense.card.update', group: 'reminders', label: 'A company card line needs you to explain it' },
+  { type: 'expense.saved.reminder', group: 'reminders', label: 'A weekly reminder of saved expenses not yet on a claim' },
   // Contract labour CL-1 (answer 627): a contractor's licence ends soon.
   { type: 'clra.licence.expiring', group: 'reminders', label: 'A contractor’s licence ends soon (contract labour)' },
   // CL-5 (answer 743): a new liability alert on Vendor compliance.

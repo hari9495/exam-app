@@ -61,7 +61,7 @@ function panelFor(area: OpsArea, active: string, member: boolean, counts: Record
     case 'expenses':
       return [
         { items: mk(['Payroll', 'Compensation', 'One-time pay & holds', 'Tax centre', 'Loans, recoveries & EWA']) },
-        { label: 'Expenses & advances', items: mk(['Expenses home', 'Team claims', 'Claims', 'Trips', 'Advances', 'To pay', 'Card statements', 'Expense policy', 'Expense reports']) },
+        { label: 'Expenses & advances', items: mk(['Expenses home', 'Team claims', 'Claims', 'Trips', 'Advances', 'To pay', 'Card statements', 'Petty cash', 'Budgets', 'Expense policy', 'Expense reports']) },
         { items: mk(['Payments & files', 'Reports']) },
       ];
     case 'contract':

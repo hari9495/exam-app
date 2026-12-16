@@ -6,7 +6,7 @@ import { MyGoalsScreen, type GoalDetail, type GoalImportPreview, type GoalImport
 import type { TeamMember } from '@yukthix/ui/workforce';
 import { loadState, useYxPermissions } from '../../../../../lib/yx-org';
 import { usePeople } from '../../../../../lib/yx-people';
-import { perfState, usePerf, usePerfWrite, refused } from '../../../../../lib/yx-performance';
+import { perfState, usePerf, usePerfDownload, usePerfUpload, usePerfWrite, refused } from '../../../../../lib/yx-performance';
 import { useColleagues, useRichTextFor } from '../../../../../lib/yx-rich-text';
 
 type List = { goals: GoalItem[]; totalWeight: number | null; canDecide: boolean };
@@ -32,6 +32,8 @@ export default function YxMyGoalsPage() {
   const align = usePerf<{ id: string; title: string; owner: string }[]>(periodId ? `/goals/align-options?period=${periodId}` : null);
   const team = usePeople<{ managerId: string | null; members: TeamMember[] }>('/team');
   const write = usePerfWrite();
+  const upload = usePerfUpload();
+  const download = usePerfDownload();
   const templates = usePerf<GoalTemplate[]>('/goal-templates');
   const canImport = useYxPermissions().has('perf.goal.manage');
   const members = (team.data?.members ?? []).filter((m) => m.relation !== 'dotted');
@@ -86,6 +88,10 @@ export default function YxMyGoalsPage() {
         onSave: (id, input) => write('PUT', `/goals/${encodeURIComponent(id)}`, input),
         onSubmit: () => write('POST', '/goals/submit', { periodId }),
         onCheckIn: (id, input) => write('POST', `/goals/${encodeURIComponent(id)}/checkins`, input),
+        // 3306 (7): supporting files on my check-ins (the API says whether the company takes them).
+        onCheckinFile: (goalId, checkinId, file) => upload(`/goals/${encodeURIComponent(goalId)}/checkins/${encodeURIComponent(checkinId)}/files`, file),
+        onOpenFile: (fileId) => download(`/supporting-files/${encodeURIComponent(fileId)}`, 'file'),
+        onRemoveFile: (fileId) => write('DELETE', `/supporting-files/${encodeURIComponent(fileId)}`),
         onDrop: (id, reason) => write('POST', `/goals/${encodeURIComponent(id)}/drop`, { reason }),
         onCascade: (id, employeeIds) => write('POST', `/goals/${encodeURIComponent(id)}/cascade`, { employeeIds }),
         onDecide: (decision, reason) => write('POST', '/goals/decide', { employeeId, periodId, decision, ...(reason ? { reason } : {}) }),

@@ -29,11 +29,18 @@ describe('applyTerms', () => {
 
 describe('term settings', () => {
   it('fourteen company settings, YukthiX words by default, plain words of up to 30 characters', () => {
-    expect(Object.keys(TERM_SETTINGS)).toHaveLength(14);
+    expect(Object.keys(TERM_SETTINGS)).toHaveLength(20);
     expect(TERM_SETTINGS['terms.legal_entity.many']).toEqual(expect.objectContaining({ default: 'Legal entities', scopes: ['tenant'], text: { maxLength: 30 } }));
     expect(termProblem('Business unit')).toBeNull();
     expect(termProblem('व्यावसायिक इकाई')).toBeNull();
     expect(termProblem('<b>Unit</b>')).toMatch(/letters, numbers/);
     expect(termProblem('Unit\nTwo')).toMatch(/one line/);
+  });
+
+  it('3306 (11): Performance words: goals, 360° and increment take the company word', () => {
+    const t = terms({ goal: { one: 'KRA', many: 'KRAs' }, review_360: { one: 'Multi-rater', many: 'Multi-rater' }, increment: { one: 'Hike', many: 'Hikes' } });
+    expect(applyTerms('Goals and 360° feedback', t)).toBe('KRAs and Multi-rater feedback');
+    expect(applyTerms('Your increment letter for this goal', t)).toBe('Your hike letter for this KRA');
+    expect(applyTerms('Goals and 360° feedback', DEFAULT_TERMS)).toBe('Goals and 360° feedback');
   });
 });

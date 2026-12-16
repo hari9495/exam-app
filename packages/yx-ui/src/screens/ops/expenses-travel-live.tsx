@@ -382,6 +382,9 @@ export function LiveTripRecord({ live }: { live: LiveTrip }) {
   const body = (
     <>
       {t.decisionNote && t.status === 'rejected' && <InlineAlert tone="danger" title="Approver's note">{t.decisionNote}</InlineAlert>}
+      {t.lateNotice && t.status !== 'closed' && t.status !== 'cancelled' && (
+        <InlineAlert tone="warning" title="Late notice">{`${t.lateNotice.given} ${t.lateNotice.given === 1 ? "day's" : "days'"} notice; your company asks for ${t.lateNotice.needed} days for ${t.lateNotice.kind} trips. It can still be approved.`}</InlineAlert>
+      )}
       <StatusTrail steps={trail.steps} current={trail.current} failed={trail.failed} label="Trip timeline" />
       <Card title="Itinerary and bookings" actions={t.can.book ? <Button size="sm" icon={Plus} onClick={() => setBooking(true)}>Add a booking</Button> : undefined}>
         <div className="yx-ops-stack">

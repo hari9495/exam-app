@@ -57,15 +57,16 @@ test('feedback → 1:1 with a private note → HR seals a concern', async ({ bro
   // Murugan sees the shared agenda; his private note saves when he leaves the box and stays his alone.
   await mu.goto(meetingUrl);
   await expect(meeting(mu).getByText(`Line audit ${tag}`)).toBeVisible({ timeout: 30_000 });
+  // The note is the rich text editor (answer 3328): typed into, and read back as its text.
   await meeting(mu).getByRole('textbox', { name: 'My private notes' }).fill(`Ask about the course ${tag}`);
   await meeting(mu).getByRole('textbox', { name: 'My private notes' }).press('Tab');
   await expect(async () => {
     await mu.reload();
-    await expect(meeting(mu).getByRole('textbox', { name: 'My private notes' })).toHaveValue(`Ask about the course ${tag}`, { timeout: 3_000 });
+    await expect(meeting(mu).getByRole('textbox', { name: 'My private notes' })).toHaveText(`Ask about the course ${tag}`, { timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
   await kv.reload();
   await expect(meeting(kv).getByText(`Line audit ${tag}`)).toBeVisible({ timeout: 30_000 });
-  await expect(meeting(kv).getByRole('textbox', { name: 'My private notes' })).toHaveValue('');
+  await expect(meeting(kv).getByRole('textbox', { name: 'My private notes' })).toHaveText('');
 
   // HR who handle concerns read Kavya's feedback (given and received) and seal the praise.
   const admin = await signedIn(browser, 'admin@demo-org.test', 'DevAdmin123!');

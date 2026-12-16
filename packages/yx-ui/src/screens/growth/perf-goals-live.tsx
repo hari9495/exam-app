@@ -22,6 +22,7 @@ import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { Timeline, type TimelineItem } from '../../components/timeline';
+import { FileUpload } from '../../components/upload';
 import { useToast } from '../../components/notify';
 import { useNarrow } from '../../components/stepper';
 import { countText, formatDate } from '../../lib/format';
@@ -32,7 +33,7 @@ import { GoalImportDialog, type GoalImportPreview, type GoalImportResult } from 
 import { CoachCard, GoalTree, GrowthFrame, ProgressRing, StageTrack } from './growth-kit';
 import { goalProgress, krProgress, reviewStages, weightCheck, type Goal, type GoalConfidence } from './growth-logic';
 import { GoalCheckInSheet, type LiveCoach } from './perf-goals';
-import { CONFIDENCE, day, toActions, toGoal, type GoalItem, type LoadState, type PerfHome } from './perf-live-data';
+import { CONFIDENCE, day, feedbackKindLabel, toActions, toGoal, type GoalItem, type LoadState, type PerfHome } from './perf-live-data';
 
 /** Where the live pages are (the performance menu). */
 export const PERF_LINKS = {
@@ -194,7 +195,7 @@ export function LivePerformanceHome({ live }: { live: LiveHome }) {
         {h.feedback.map((f) => (
           <li key={f.id} className="yx-growth-list__item">
             <PersonLabel name={f.from} secondary={formatDate(day(f.at))} />
-            <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{f.kind === 'praise' ? 'Praise' : 'Suggestion'}</Badge>
+            <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{feedbackKindLabel(f.kind)}</Badge>
             <p className="yx-growth-p yx-growth-grow">{richTextPlain(f.text)}</p>
           </li>
         ))}
@@ -582,6 +583,84 @@ export function PerfReasonDialog({ title, label, confirmLabel, consequence, help
   );
 }
 
+/**
+ * 3306 (7): the supporting files of a check-in or a self-review answer: each opens; "Add a file" when the company takes
+ * them and the viewer may add (PDF, JPG or PNG, up to 10 MB; up to 5 each).
+ */
+export function SupportingFiles({ label, files, canAdd, onAdd, onOpen, onRemove }: { label: string; files: { id: string; name: string; canRemove?: boolean }[]; canAdd: boolean; onAdd?: (file: File) => Promise<unknown>; onOpen?: (id: string) => Promise<unknown>; onRemove?: (id: string) => Promise<unknown> }) {
+  const done = useDone();
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  if (!files.length && !(canAdd && onAdd)) return null;
+  return (
+    <div className="yx-growth-row" aria-label={label}>
+      {files.map((f) => (
+        <span key={f.id} className="yx-growth-row">
+          <Button size="sm" icon={Download} onClick={() => void onOpen?.(f.id)}>
+            {f.name}
+          </Button>
+          {f.canRemove && onRemove && (
+            <Button size="sm" icon={Trash2} aria-label={`Remove ${f.name}`} onClick={() => setRemoving(f)}>
+              Remove
+            </Button>
+          )}
+        </span>
+      ))}
+      {removing && onRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRemoving(null)}
+          title={`Remove ${removing.name}?`}
+          confirmLabel="Remove"
+          destructive
+          onConfirm={async () => {
+            await onRemove(removing.id);
+            done('File removed.');
+            setRemoving(null);
+          }}
+        >
+          The file is deleted for good. Nobody can open it afterwards.
+        </ConfirmDialog>
+      )}
+      {canAdd && onAdd && files.length < 5 && (
+        <Button size="sm" icon={Upload} onClick={() => setAdding(true)}>
+          Add a file
+        </Button>
+      )}
+      {adding && onAdd && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => {
+            if (!o) {
+              setAdding(false);
+              setFile(null);
+              setTried(false);
+            }
+          }}
+          size="md"
+          title={`Add a file to ${label.toLowerCase()}`}
+          confirmLabel="Attach"
+          onConfirm={async () => {
+            setTried(true);
+            if (!file) return false;
+            await onAdd(file);
+            done('File attached.');
+            setAdding(false);
+            setFile(null);
+            setTried(false);
+          }}
+        >
+          <FormField id="sf-file" label="File" required helper="PDF, JPG or PNG, up to 10 MB. You can remove it while this is still open." error={tried && !file ? 'Choose a file.' : null}>
+            <FileUpload upload={async () => undefined} accept={['.pdf', '.jpg', '.jpeg', '.png']} multiple={false} onItemsChange={(xs) => setFile(xs.find((x) => x.status === 'done')?.file ?? null)} />
+          </FormField>
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
 /** Pick one option before an action (a person to cascade to, a parent to suggest, a goal to align). */
 export function PerfPickDialog({ title, label, confirmLabel, consequence, options, onClose, onPick }: { title: string; label: string; confirmLabel: string; consequence?: string; options: Choice[]; onClose: () => void; onPick: (value: string) => Promise<unknown> }) {
   const [value, setValue] = useState<string | null>(null);
@@ -683,6 +762,11 @@ export interface LiveMyGoals {
   onImportPreview?: (csv: string) => Promise<GoalImportPreview>;
   onImport?: (csv: string) => Promise<GoalImportResult>;
   onCheckIn: (id: string, input: CheckinInput) => Promise<unknown>;
+  /** 3306 (7): a supporting file on my check-in, and opening one. */
+  onCheckinFile?: (goalId: string, checkinId: string, file: File) => Promise<unknown>;
+  onOpenFile?: (id: string) => Promise<unknown>;
+  /** 3306 (7): the uploader removes their own file while it is still open. */
+  onRemoveFile?: (id: string) => Promise<unknown>;
   onDrop: (id: string, reason: string) => Promise<unknown>;
   onCascade: (id: string, employeeIds: string[]) => Promise<unknown>;
   onDecide: (decision: 'approve' | 'send_back', reason?: string) => Promise<unknown>;
@@ -932,6 +1016,9 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
             ) : (
               <Timeline today={new Date()} aria-label="Check-ins" items={detail.checkins.map<TimelineItem>((c) => ({ id: c.id, actor: { name: `${Math.round(c.progress)}% · ${CONFIDENCE[c.confidence]}` }, action: c.note ? <RichTextEditor readOnly value={c.note} fileUrl={live.text?.(detail.id).fileUrl} aria-label="Check-in note" /> : 'Checked in', at: day(c.on) }))} />
             )}
+            {detail.checkins.map((c) => (
+              <SupportingFiles key={c.id} label={`Check-in of ${formatDate(day(c.on))}`} files={c.files ?? []} canAdd={Boolean(c.canAttach)} onAdd={live.onCheckinFile ? (f) => live.onCheckinFile!(detail.id, c.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />
+            ))}
           </section>
         </div>
       )}

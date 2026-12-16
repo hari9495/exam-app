@@ -1126,6 +1126,8 @@ model UserNotificationPreference {
   emailEnabled   Boolean  @map("email_enabled")
   /// T2-E 52 (2877): push for this kind; null = the kind's default (on for approvals, off for the rest).
   pushEnabled    Boolean? @map("push_enabled")
+  /// Answer 3303 (13): WhatsApp for this kind, only when the person said yes (null: not chosen, not sent).
+  whatsappEnabled Boolean? @map("whatsapp_enabled")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -8433,6 +8435,14 @@ model ExitCase {
   exitType             String    @map("exit_type") @db.VarChar(24)
   initiatedBy          String    @map("initiated_by") @db.VarChar(8)
   reasonCode           String?   @map("reason_code") @db.VarChar(40)
+  /// Answer 3308 (2): voluntary · involuntary, from the company reason when it was given
+  reasonKind           String?   @map("reason_kind") @db.VarChar(12)
+  /// Answer 3308 (6): HR recorded it from an email or paper letter (the person's document); the employee's dispute
+  recordedBy           String?   @map("recorded_by") @db.Uuid
+  receivedVia          String?   @map("received_via") @db.VarChar(8)
+  letterDocumentId     String?   @map("letter_document_id") @db.Uuid
+  disputedAt           DateTime? @map("disputed_at") @db.Timestamptz(3)
+  disputeReason        String?   @map("dispute_reason") @db.VarChar(1000)
   reasonText           String?   @map("reason_text") @db.Text
   submittedOn          DateTime  @map("submitted_on") @db.Date
   requestedLwd         DateTime? @map("requested_lwd") @db.Date
@@ -8730,6 +8740,13 @@ model ClearanceItem {
   blockedReason     String?   @map("blocked_reason") @db.VarChar(300)
   blockedAt         DateTime? @map("blocked_at") @db.Timestamptz(3)
   blockedBy         String?   @map("blocked_by") @db.Uuid
+  /// Answer 3308 (4): due this many days after the last working day (null: no due day); the last overdue reminder.
+  dueDays           Int?      @map("due_days")
+  remindedOn        DateTime? @map("reminded_on") @db.Date
+  /// Answer 3308 (4): HR reopened a signed-off item, with the reason (audited).
+  reopenedAt        DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenedBy        String?   @map("reopened_by") @db.Uuid
+  reopenReason      String?   @map("reopen_reason") @db.VarChar(300)
   version           Int       @default(1)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -8748,6 +8765,20 @@ model ExitInterview {
   @@unique([organizationId, id])
   @@unique([organizationId, exitCaseId])
   @@map("exit_interviews")
+}
+
+/// Answer 3308 (3): a company's published exit interview form versions (version 1 is the starter in the code).
+model ExitInterviewForm {
+  organizationId String   @map("organization_id") @db.Uuid
+  version        Int
+  form           Json
+  intro          String   @db.VarChar(1000)
+  thanks         String   @db.VarChar(1000)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, version])
+  @@map("exit_interview_forms")
 }
 
 model ExitInterviewAnswers {
@@ -10503,6 +10534,12 @@ model ExpenseCategory {
   taxable          String   @default("never") @db.VarChar(12)
   ledgerCode       String?  @map("ledger_code") @db.VarChar(40)
   active           Boolean  @default(true)
+  /// Answer 3303 (9): every bill in this category needs a description.
+  descriptionRequired Boolean @default(false) @map("description_required")
+  /// Answer 3303 (8): lines in this category may name who attended (meals, entertainment).
+  askAttendees     Boolean  @default(false) @map("ask_attendees")
+  /// Answer 3303 (12): the per diem covers this category on trips (e.g. meals); default not covered.
+  perDiemCovers    Boolean  @default(false) @map("per_diem_covers")
   starterKey       String?  @map("starter_key") @db.VarChar(40)
   version          Int      @default(1)
   createdBy        String?  @map("created_by") @db.Uuid
@@ -10589,6 +10626,8 @@ model PerDiemRate {
   currency       String    @db.Char(3)
   partialDayRule String    @default("full") @map("partial_day_rule") @db.VarChar(18)
   mealsDeduction Json      @default("{}") @map("meals_deduction")
+  /// Answer 3303 (12): { label, pct } (percent of the day rate) or { label, amount } (per day); null: none.
+  supplement     Json?
   validFrom      DateTime  @map("valid_from") @db.Date
   validTo        DateTime? @map("valid_to") @db.Date
   createdBy      String?   @map("created_by") @db.Uuid
@@ -10655,6 +10694,10 @@ model ExpenseLine {
   spentOn          DateTime  @map("spent_on") @db.Date
   merchant         String?   @db.VarChar(120)
   city             String?   @db.VarChar(60)
+  /// Answer 3303 (11): the company's forex mark-up added to a bill converted at the company rate.
+  fxMarkupPct      Decimal?  @map("fx_markup_pct") @db.Decimal(5, 2)
+  /// Answer 3303 (8): who attended (names), when the category asks.
+  attendees        String[]  @default([])
   country          String    @default("IN") @db.Char(2)
   tierId           String?   @map("tier_id") @db.Uuid
   payMode          String    @default("personal") @map("pay_mode") @db.VarChar(14)
@@ -10666,6 +10709,9 @@ model ExpenseLine {
   /// Projects P-5 (answer 1419): the project the spend is for, and whether it is re-billed to the client.
   projectId        String?   @map("project_id") @db.Uuid
   rebill           Boolean   @default(false)
+  /// Answer 3313 (2): lines of one itemized bill share the first line's id and the bill's total.
+  billGroupId      String?   @map("bill_group_id") @db.Uuid
+  billTotal        Decimal?  @map("bill_total") @db.Decimal(14, 2)
   claimed          Decimal   @db.Decimal(14, 2)
   approved         Decimal?  @db.Decimal(14, 2)
   reduceReason     String?   @map("reduce_reason") @db.VarChar(300)
@@ -10724,6 +10770,8 @@ model ExpenseItem {
   claimedAt      DateTime? @map("claimed_at") @db.Timestamptz(3)
   removedAt      DateTime? @map("removed_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Answer 3303 (5): last part of the weekly saved-spend reminder.
+  remindedAt     DateTime? @map("reminded_at") @db.Timestamptz(3)
   /// Answer 2252: what was read from the receipt when it was saved (moves to the claim line).
   ocr            Json?
 
@@ -10981,6 +11029,71 @@ model ExpenseCardStatement {
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("expense_card_statements")
+}
+
+/// Answer 3303 (7): a petty cash box, its named holder and its currency.
+model PettyCashBox {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  legalEntityId    String   @map("legal_entity_id") @db.Uuid
+  name             String   @db.VarChar(80)
+  holderEmployeeId String   @map("holder_employee_id") @db.Uuid
+  currency         String   @db.Char(3)
+  status           String   @default("open") @db.VarChar(8)
+  createdBy        String?  @map("created_by") @db.Uuid
+  version          Int      @default(1)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, holderEmployeeId], map: "petty_cash_boxes_holder_idx")
+  @@map("petty_cash_boxes")
+}
+
+/// A top-up (asked for, then approved or rejected), a spend with its bill, or a month's reconcile.
+model PettyCashEntry {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  boxId          String    @map("box_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  status         String    @db.VarChar(10)
+  amount         Decimal   @db.Decimal(14, 2)
+  onDate         DateTime  @map("on_date") @db.Date
+  categoryCode   String?   @map("category_code") @db.VarChar(40)
+  description    String?   @db.VarChar(300)
+  billFileId     String?   @map("bill_file_id") @db.Uuid
+  period         String?   @db.Char(7)
+  expected       Decimal?  @db.Decimal(14, 2)
+  difference     Decimal?  @db.Decimal(14, 2)
+  reason         String?   @db.VarChar(500)
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, boxId, onDate], map: "petty_cash_entries_box_idx")
+  @@map("petty_cash_entries")
+}
+
+/// Answer 3313 (1): an expense budget for a category, department, cost centre or person over a period.
+model ExpenseBudget {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  scopeType      String    @map("scope_type") @db.VarChar(12)
+  scopeKey       String    @map("scope_key") @db.VarChar(80)
+  label          String    @db.VarChar(160)
+  fromOn         DateTime  @map("from_on") @db.Date
+  toOn           DateTime  @map("to_on") @db.Date
+  amount         Decimal   @db.Decimal(14, 2)
+  currency       String    @db.Char(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by") @db.Uuid
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, toOn], map: "expense_budgets_org_idx")
+  @@map("expense_budgets")
 }
 
 model ExpenseCardLine {
@@ -11486,7 +11599,7 @@ model FeedbackItem {
   organizationId String    @map("organization_id") @db.Uuid
   fromEmployeeId String    @map("from_employee_id") @db.Uuid
   toEmployeeId   String    @map("to_employee_id") @db.Uuid
-  kind           String    @db.VarChar(10)
+  kind           String    @db.VarChar(40)
   text           String    @db.Text
   visibility     String    @default("private") @db.VarChar(14)
   goalId         String?   @map("goal_id") @db.Uuid
@@ -11495,6 +11608,8 @@ model FeedbackItem {
   sealedAt       DateTime? @map("sealed_at") @db.Timestamptz(3)
   sealedBy       String?   @map("sealed_by") @db.Uuid
   sealReason     String?   @map("seal_reason") @db.VarChar(500)
+  /// 3306 (2): the author is kept only for the audited reveal; no view shows it.
+  anonymous      Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("feedback_items")
@@ -11787,6 +11902,35 @@ model PerfDisputeFile {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("perf_dispute_files")
+}
+
+/// Answer 3306 (7): a supporting file on a goal check-in (ref = the check-in) or a self-review answer (ref = the review,
+/// item = the goal or question).
+model PerfSupportingFile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// checkin · self_review
+  kind           String   @db.VarChar(12)
+  refId          String   @map("ref_id") @db.Uuid
+  itemId         String?  @map("item_id") @db.VarChar(60)
+  fileId         String   @map("file_id") @db.Uuid
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, kind, refId], map: "perf_supporting_files_ref_idx")
+  @@map("perf_supporting_files")
+}
+
+/// Answer 3306 (8): one reviewer digest per person per day (the row is the claim; a re-run finds it taken).
+model PerfReviewDigest {
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  sentOn         DateTime @map("sent_on") @db.Date
+  reviews        Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, userId, sentOn])
+  @@map("perf_review_digests")
 }
 
 model PerfDisputeExport {
@@ -16684,6 +16828,8 @@ model LearningSkillLevel {
   /// course · manager · self (answer 2673: added by the person, confirmed by the manager)
   source         String   @db.VarChar(8)
   evidence       String?  @db.VarChar(200)
+  /// 3306 (5): the file given with a raise (a files row), when the company asks for one.
+  evidenceFileId String?  @map("evidence_file_id") @db.Uuid
   setBy          String?  @map("set_by") @db.Uuid
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
 
@@ -16702,6 +16848,8 @@ model LearningSkillSuggestion {
   source         String    @db.VarChar(8)
   sourceRef      String    @map("source_ref") @db.Uuid
   evidence       String    @db.VarChar(200)
+  /// 3306 (5): the file given with a raise the person asked for (a files row).
+  evidenceFileId String?   @map("evidence_file_id") @db.Uuid
   /// pending · confirmed · rejected
   status         String    @default("pending") @db.VarChar(10)
   decidedBy      String?   @map("decided_by") @db.Uuid

@@ -283,6 +283,13 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Our words', key: 'terms.legal_entity.many' },
       { section: 'Our words', key: 'terms.employee.one', synonyms: ['rename', 'employee'] },
       { section: 'Our words', key: 'terms.employee.many' },
+      // 3306 (11): Performance's words: Goals (KRA), 360° and Increment (hike).
+      { section: 'Our words', key: 'terms.goal.one', synonyms: ['rename', 'goal', 'KRA', 'KPI', 'objective'] },
+      { section: 'Our words', key: 'terms.goal.many' },
+      { section: 'Our words', key: 'terms.review_360.one', synonyms: ['rename', '360', 'multi-rater'] },
+      { section: 'Our words', key: 'terms.review_360.many' },
+      { section: 'Our words', key: 'terms.increment.one', synonyms: ['rename', 'hike', 'increment', 'raise'] },
+      { section: 'Our words', key: 'terms.increment.many' },
     ],
   },
   '1.5': {
@@ -368,16 +375,31 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     settings: [
       { section: 'Receipts, OCR and GST', key: 'expense.gst.capture', synonyms: ['GST', 'input tax credit', 'GSTIN'] },
       { section: 'Receipts, OCR and GST', key: 'expense.fx_tolerance_pct', synonyms: ['forex', 'currency', 'exchange rate'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.fx.markup_pct', synonyms: ['forex mark-up', 'bank charges'] },
       { section: 'Approval and finance check', key: 'expense.cc_owner_above', synonyms: ['cost centre owner'] },
       { section: 'Approval and finance check', key: 'expense.finance_audit', synonyms: ['finance check', 'audit'] },
       { section: 'Approval and finance check', key: 'expense.claim_window_days', synonyms: ['old bills'] },
       { section: 'Approval and finance check', key: 'expense.claim.on_behalf', synonyms: ['no login', 'claim for someone', 'on behalf', 'reimbursement'] },
+      { section: 'Approval and finance check', key: 'expense.claim.withdraw_after_approval', synonyms: ['withdraw', 'recall'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.claim.pdf', synonyms: ['claim pdf', 'audit file', 'print claim'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.itemize', synonyms: ['itemize', 'split bill', 'itemized bill', 'hotel bill'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.bulk_add', synonyms: ['bulk add', 'grid', 'several lines', 'many bills'] },
+      { section: 'Approval and finance check', key: 'expense.saved_items.reminder', synonyms: ['saved expenses', 'unclaimed', 'reminder'] },
+      { section: 'Advances, travel and cards', key: 'expense.petty_cash', synonyms: ['petty cash', 'cash box', 'imprest', 'float'] },
+      { section: 'Over-limit and payment', key: 'expense.whatsapp', synonyms: ['whatsapp', 'message', 'sms', 'claim status'] },
+      { section: 'Over-limit and payment', key: 'expense.budget.check', synonyms: ['budget', 'budget vs actual', 'overspend'] },
+      { section: 'Over-limit and payment', key: 'expense.budget.warn_pct', synonyms: ['budget warning', 'budget percent'] },
       { section: 'Over-limit and payment', key: 'expense.route.default', synonyms: ['reimbursement', 'pay claims'] },
       { section: 'Over-limit and payment', key: 'expense.route.payout_above', synonyms: ['direct payout'] },
       { section: 'Over-limit and payment', key: 'expense.payroll_cutoff_day', synonyms: ['payroll cut-off'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.enabled', synonyms: ['advances on', 'advances off', 'imprest'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.cap', synonyms: ['advance limit', 'advance cap', 'grade'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.settle_days', synonyms: ['advance settlement', 'imprest'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.date_grace_days', synonyms: ['trip dates', 'outside the trip'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.notice_days_domestic', synonyms: ['notice', 'late trip'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.notice_days_international', synonyms: ['notice', 'late trip'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.per_diem_auto', synonyms: ['per diem', 'daily allowance', 'trip allowance'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.per_diem_or_actuals', synonyms: ['per diem or actuals', 'meals on trips'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.recovery_instalments' },
       { section: 'Advances, travel and cards', key: 'expense.card.match_amount_within', synonyms: ['corporate card', 'card statement'] },
       { section: 'Advances, travel and cards', key: 'expense.card.match_days' },
@@ -391,6 +413,9 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     links: ['perf.templates', 'perf.comp_matrix', 'perf.competencies'],
     settings: [
       { section: 'Goals and reviews', key: 'perf.goal.approval', synonyms: ['goal approval'] },
+      { section: 'Goals and reviews', key: 'perf.goal.weight_rule', synonyms: ['weightage', 'kra weight'] },
+      { section: 'Goals and reviews', key: 'perf.review.attachments', synonyms: ['evidence files', 'attachments'] },
+      { section: 'Goals and reviews', key: 'perf.notify.reviewer_digest', synonyms: ['review digest', 'reviewer reminder'] },
       { section: 'Goals and reviews', key: 'perf.goal.checkin_days', synonyms: ['check-in'] },
       // Batch F item 30 (answer 2575): when a goal shows as not updated to the manager.
       { section: 'Goals and reviews', key: 'perf.goal.stale_days', synonyms: ['not updated', 'stale goals'] },
@@ -400,11 +425,17 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: '360° and calibration', key: 'perf.anonymity.min_responses', synonyms: ['360 anonymity'] },
       { section: '360° and calibration', key: 'perf.report.min_cell', synonyms: ['distribution'] },
       { section: '360° and calibration', key: 'perf.feedback.default_visibility', synonyms: ['feedback'] },
+      { section: '360° and calibration', key: 'perf.feedback.kinds', synonyms: ['feedback type', 'feedback category'], list: { columns: ['Category'], addLabel: 'Add category', helper: 'People choose one when they give feedback. Praise counts towards the manager coach; renaming a category leaves earlier feedback as it was.' } },
+      { section: '360° and calibration', key: 'perf.feedback.anonymous', synonyms: ['anonymous feedback'] },
+      { section: '360° and calibration', key: 'perf.feedback.anonymous_window_days', synonyms: ['anonymous feedback window', 'anonymity'] },
       // Batch T2-C item 72 (answer 2845): the company bell-curve guide, off by default; the drawn Rating / Guide share table.
       { section: '360° and calibration', key: 'perf.calibration.default_guide', synonyms: ['bell curve', 'normalisation'] },
       { section: '360° and calibration', key: 'perf.calibration.guide_shares', synonyms: ['bell curve', 'calibration guide'], list: { columns: ['Rating', 'Guide share'], addLabel: 'Add rating', helper: 'A guide only: it fills a new calibration session, which can change it, and never blocks sign-off. Use the rating names of your scale.' } },
       { section: '360° and calibration', key: 'perf.calibration.guide_tolerance', synonyms: ['bell curve tolerance'] },
+      { section: '360° and calibration', key: 'perf.calibration.tell_employee', synonyms: ['calibration notice', 'calibrated rating'] },
+      { section: '360° and calibration', key: 'perf.nine_box.labels', synonyms: ['9-box', 'nine box', 'talent grid'], list: { columns: ['Box name'], addLabel: 'Add box name', helper: 'Nine names, in this order: high performance with high, medium and low potential; then medium performance; then low. They show on the calibration 9-box.' } },
       { section: 'Compensation review and PIP', key: 'perf.comp.budget_overrun', synonyms: ['comp budget', 'increment budget'] },
+      { section: 'Compensation review and PIP', key: 'perf.comp.entry', synonyms: ['hike amount', 'increment amount'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_band.visible', synonyms: ['pay band'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_equity.flag_pct', synonyms: ['pay equity'] },
       { section: 'Compensation review and PIP', key: 'perf.comp.market_stale_months', synonyms: ['market data'] },
@@ -412,6 +443,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Compensation review and PIP', key: 'perf.pip.extend_days' },
       { section: 'Compensation review and PIP', key: 'perf.pip.after_not_met_days' },
       { section: 'Competencies and 1:1s', key: 'perf.one_on_one.cadence_days', synonyms: ['one on one'] },
+      { section: 'Competencies and 1:1s', key: 'perf.skill.raise_evidence', synonyms: ['skill upgrade', 'skill evidence'] },
       { section: 'Manager assistants', key: 'perf.coach.frequency', synonyms: ['manager coach', 'nudges'] },
       { section: 'Manager assistants', key: 'perf.ai.review_assistant', synonyms: ['help me draft'] },
     ],
@@ -454,6 +486,12 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
     settings: [
       { section: 'Notice and resignation', key: 'exit.notice.probation', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.notice.confirmed', synonyms: ['notice period', 'resignation'] },
+      { section: 'Notice and resignation', key: 'exit.reasons', synonyms: ['exit reason', 'resignation reason', 'attrition'], list: { columns: ['Reason', 'Voluntary or involuntary'], addLabel: 'Add reason', helper: 'People pick one when they resign, in this order. Voluntary or involuntary splits attrition. Removing a reason retires it; earlier exits keep theirs.' } },
+      { section: 'Notice and resignation', key: 'exit.clearance.items', synonyms: ['clearance', 'no dues', 'exit checklist'], list: { columns: ['Item', 'Owner team', 'Due (days after the last working day)'], addLabel: 'Add item', helper: 'Each exit gets these items. Owner team is Manager, IT, Admin, Finance or HR. 0 is due on the last working day, -2 two days before it. Overdue items remind their owner, then weekly.' } },
+      { section: 'Notice and resignation', key: 'exit.death.confirm', synonyms: ['death in service', 'four eyes', 'second HR'] },
+      { section: 'Notice and resignation', key: 'exit.resignation.hr_recorded', synonyms: ['resignation by email', 'resignation letter', 'paper resignation'] },
+      { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
+      { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
       { section: 'Company lifecycle policies', key: 'retirement.alert_months' },
       { section: 'Company lifecycle policies', key: 'vrs.benefit_days', synonyms: ['voluntary retirement'] },
@@ -644,8 +682,12 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       : {};
     // Answer 2123: a comma list shown as a table (one row a value); saved back by timeSettingsListChanges.
     if (d.text && p.list) {
-      // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'.
-      const cell = (v: string) => (p.list!.columns.length === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), `${v.slice(v.lastIndexOf(':') + 1).trim()} %`] : [v]);
+      // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'; a word pair
+      // list (answer 3308 (2)) shows the word as it is.
+      const second = (w: string) => (TEXT_PAIR_LISTS.has(p.key) ? w : `${w} %`);
+      const n = p.list.columns.length;
+      // Answer 3308 (4): three columns, 'name:word:number' (the name may not hold a colon; the last parts are the others).
+      const cell = (v: string) => (n >= 3 ? ((b) => [b.slice(0, b.length - (n - 1)).join(' ').trim(), ...b.slice(-(n - 1)).map((x) => x.trim())])(v.split(':')) : n === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), second(v.slice(v.lastIndexOf(':') + 1).trim())] : [v]);
       const rows = value ? value.split(',').map((v) => v.trim()).filter(Boolean).map(cell) : [];
       return { ...base, ...(p.list.helper ? { helper: p.list.helper } : {}), kind: 'list', columns: p.list.columns, rows, addLabel: p.list.addLabel };
     }
@@ -672,6 +714,9 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
   return { ...design, ...((spec as { summary?: string }).summary ? { summary: (spec as { summary?: string }).summary } : {}), note: undefined, related: (spec as { related?: { label: string; screenId: string }[] }).related, scopes: places.length ? ['Company', ...places] : undefined, sections: kept };
 }
 
+/** Two-column lists whose second column is a word, not a share (answer 3308 (2)). */
+export const TEXT_PAIR_LISTS: ReadonlySet<string> = new Set(['exit.reasons', 'exit.clearance.items']);
+
 /** The page's changes as company-wide settings, for PUT /org/settings (one each). */
 export function timeSettingsChanges(values: Record<string, SettingValue>, data: TimeSettingsData): { key: string; value: string }[] {
   return Object.entries(values).flatMap(([key, v]) => {
@@ -690,6 +735,9 @@ export function timeSettingsListChanges(rows: Record<string, string[][]>, data: 
   return Object.entries(rows).flatMap(([key, list]) => {
     if (!data.registry[key]?.text) return [];
     const name = (r: string[]) => (r[0] ?? '').replace(/[,:]/g, ' ').replace(/\s+/g, ' ').trim();
+    // Answer 3308 (2) and (4): 'name:word' or 'name:word:number' (the API checks the rest).
+    const rest = (r: string[]) => r.slice(1).map((x) => (x ?? '').replace(/[,:]/g, ' ').trim());
+    if (TEXT_PAIR_LISTS.has(key)) return [{ key, value: list.filter((r) => name(r)).map((r) => [name(r), ...rest(r)].join(':')).join(',') }];
     // Two columns (answer 2845): 'name:number' pairs; the API refuses shares that do not add up to 100.
     if (list.some((r) => r.length >= 2)) return [{ key, value: list.filter((r) => name(r)).map((r) => `${name(r)}:${parseFloat((r[1] ?? '').replace(/[^0-9.]/g, '')) || 0}`).join(',') }];
     const names = [...new Set(list.map(name).filter(Boolean))];

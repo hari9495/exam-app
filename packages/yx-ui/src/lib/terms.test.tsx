@@ -22,6 +22,18 @@ describe('applyTerms (the same rules as the API)', () => {
   });
 });
 
+describe('3306 (11): Performance words', () => {
+  const PERF: Terms = { ...DEFAULT_TERMS, goal: { one: 'KRA', many: 'KRAs' }, review_360: { one: 'Multi-rater', many: 'Multi-rater' }, increment: { one: 'Hike', many: 'Hikes' } };
+  it('goals, 360° and increments take the company word on a page title; defaults stay', () => {
+    expect(applyTerms('360° feedback and merit increments', PERF)).toBe('Multi-rater feedback and merit hikes');
+    const { unmount } = render(<TermsProvider terms={PERF}><PageHeader title="My goals" /></TermsProvider>);
+    expect(screen.getByRole('heading', { name: 'My KRAs' })).toBeInTheDocument();
+    unmount();
+    render(<PageHeader title="My goals" />);
+    expect(screen.getByRole('heading', { name: 'My goals' })).toBeInTheDocument();
+  });
+});
+
 describe('the kit labels', () => {
   const ui = (
     <>
@@ -57,7 +69,7 @@ describe('the kit labels', () => {
 
   it('every term has its two settings on Settings 1.1 (Our words)', () => {
     const keys = MORE_SETTINGS['1.1']!.settings.filter((p) => p.section === 'Our words').map((p) => p.key);
-    expect(keys).toHaveLength(14);
+    expect(keys).toHaveLength(20);
     for (const k of Object.keys(DEFAULT_TERMS)) expect(keys).toEqual(expect.arrayContaining([`terms.${k}.one`, `terms.${k}.many`]));
   });
 });

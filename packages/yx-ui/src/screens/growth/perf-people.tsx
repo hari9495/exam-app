@@ -16,6 +16,7 @@ import { useToast } from '../../components/notify';
 import { FormField, useTooEarly } from '../../components/field';
 import { DatePicker } from '../../components/date';
 import { Segment } from '../../components/segment';
+import { feedbackKindLabel } from './perf-live-data';
 import { dayKey } from '../../lib/dates';
 import { useNarrow } from '../../components/stepper';
 import { useAct } from './perf-live';
@@ -44,7 +45,8 @@ export interface FeedbackItem {
   id: string;
   from: string;
   to: string;
-  kind: 'Praise' | 'Suggestion';
+  /** 3306 (3): one of the company's categories, as shown (Praise and Suggestion by default). */
+  kind: string;
   /** Null when HR removed it (a concern): the people see that HR removed it. */
   text: string | null;
   at: Date;
@@ -54,6 +56,10 @@ export interface FeedbackItem {
   canWithdraw?: boolean;
   canSeal?: boolean;
   sealed?: boolean;
+  /** 3306 (2): given anonymously; to anyone but the author `from` is empty and `at` is the week it was given. */
+  anonymous?: boolean;
+  /** 3306 (2): the author's own anonymous item, held back until enough people gave anonymously around the same time. */
+  held?: boolean;
 }
 
 export interface FeedbackAsk {
@@ -87,7 +93,11 @@ export interface LiveQuickFeedback {
   askAbout: { value: string; label: string }[];
   /** Where a concern is reported confidentially. */
   concernHref: string;
-  onGive: (input: { toEmployeeId: string; kind: 'praise' | 'suggestion'; text: string; visibility: keyof typeof VISIBILITY; goalId: string | null; requestId?: string }) => Promise<unknown>;
+  /** 3306 (3): the company's feedback categories (default Praise and Suggestion). */
+  kinds?: string[];
+  /** 3306 (2): the company lets people give quick feedback anonymously. */
+  anonymous?: boolean;
+  onGive: (input: { toEmployeeId: string; kind: string; text: string; visibility: keyof typeof VISIBILITY; goalId: string | null; requestId?: string; anonymous?: boolean }) => Promise<unknown>;
   onWithdraw: (id: string) => Promise<unknown>;
   onAsk: (input: { aboutEmployeeId: string; askedEmployeeIds: string[]; question: string; dueOn: string | null }) => Promise<unknown>;
   onDecline: (id: string) => Promise<unknown>;
@@ -119,20 +129,26 @@ export interface QuickFeedbackProps {
   live?: LiveQuickFeedback;
 }
 
+/** 3306 (2): an anonymous item names no one and shows only the week. */
+const from = (f: FeedbackItem) => (f.anonymous && !f.from ? 'Anonymous colleague' : f.from);
+const when = (f: FeedbackItem) => (f.anonymous && !f.from ? `Week of ${formatDate(f.at)}` : formatDate(f.at));
+
 function FeedbackList({ items, dir, onWithdraw, onSeal, busy }: { items: FeedbackItem[]; dir: 'from' | 'to' | 'both'; onWithdraw?: (f: FeedbackItem) => void; onSeal?: (f: FeedbackItem) => void; busy?: string | null }) {
   if (items.length === 0) return <EmptyState compact title={dir === 'from' ? 'No feedback received yet' : dir === 'to' ? 'You haven’t given feedback yet' : 'No feedback here yet'} description="Feedback works best when it’s specific and soon after the moment." />;
   return (
     <ul className="yx-growth-list">
       {items.map((f) => (
         <li key={f.id} className="yx-growth-list__item" data-top="">
-          <PersonLabel name={dir === 'from' ? f.from : f.to} secondary={dir === 'both' ? `From ${f.from} · ${formatDate(f.at)}` : formatDate(f.at)} size={32} />
+          <PersonLabel name={dir === 'from' ? from(f) : f.to} secondary={dir === 'both' ? `From ${from(f)} · ${when(f)}` : when(f)} size={32} />
           <div className="yx-growth-list__main">
             {f.text === null ? <Text tone="secondary">Removed by HR</Text> : <RichTextEditor readOnly value={f.text} aria-label={`Feedback from ${f.from}`} />}
             <span className="yx-growth-meta">
               {f.goal ? `Linked to “${f.goal}” · ` : ''}Visible to: {f.visibility.toLowerCase()}
             </span>
+            {f.held && <Text size="sm" tone="secondary">More feedback is needed before this can be shown</Text>}
           </div>
           {f.sealed && <Badge tone="warning">Sealed</Badge>}
+          {f.anonymous && <Badge tone="neutral">Anonymous</Badge>}
           <Badge tone={f.kind === 'Praise' ? 'success' : 'info'}>{f.kind}</Badge>
           {f.canWithdraw && onWithdraw && (
             <Button size="sm" loading={busy === `w-${f.id}`} onClick={() => onWithdraw(f)}>
@@ -286,9 +302,11 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
   const device: Device = deviceProp ?? (live && narrow ? 'phone' : 'desktop');
   const [open, setOpen] = useState(!!composerOpen);
   const [to, setTo] = useState<string | null>(composerOpen && !live ? (people[1]?.id ?? null) : null);
-  const [kind, setKind] = useState<'Praise' | 'Suggestion'>('Praise');
+  const kinds = live?.kinds?.length ? live.kinds : ['Praise', 'Suggestion'];
+  const [kind, setKind] = useState<string>(kinds[0]!);
   const [text, setText] = useState(composerOpen && !live ? 'Thanks for staying back to re-run the seal-strength tests on line 3. We shipped on time because of it.' : '');
   const [goal, setGoal] = useState<string | null>(null);
+  const [anon, setAnon] = useState(false);
   const [vis, setVis] = useState<FeedbackVisibility>(live?.defaultVisibility ?? 'Them and their manager');
   const [answering, setAnswering] = useState<FeedbackAsk | null>(null);
   const [chosen, setChosen] = useState<PersonOption | null>(null);
@@ -320,7 +338,8 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
     setTo(null);
     setText('');
     setGoal(null);
-    setKind('Praise');
+    setKind(kinds[0]!);
+    setAnon(false);
     setVis(live?.defaultVisibility ?? 'Them and their manager');
     live?.onRecipient(null);
   };
@@ -336,7 +355,7 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
     }
     setError(null);
     if (!live) return close();
-    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind === 'Praise' ? 'praise' : 'suggestion', text, visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
+    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind.toLowerCase(), text, visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}), ...(anon && !answering ? { anonymous: true } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
     if (done) {
       close();
       reset();
@@ -361,7 +380,11 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
         </FormField>
       )}
       <FormField label="Type">
-        <Segment label="Type" value={kind} onChange={setKind} options={[{ value: 'Praise' as const, label: 'Praise' }, { value: 'Suggestion' as const, label: 'Suggestion' }]} />
+        {kinds.length <= 3 ? (
+          <Segment label="Type" value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k, label: k }))} />
+        ) : (
+          <Select aria-label="Type" value={kind} onChange={(k) => k && setKind(k)} options={kinds.map((k) => ({ value: k, label: k }))} />
+        )}
       </FormField>
       <FormField label="Feedback" required id="fb-text" helper="Say what they did and what it led to. Up to 2,000 characters." error={error && (to || answering) ? error : null}>
         <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
@@ -381,10 +404,13 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
           ]}
         />
       </FormField>
+      {live?.anonymous && !answering && (
+        <Checkbox checked={anon} onChange={setAnon} label="Give it anonymously" description="Nobody sees your name or the time, only the week. It shows once at least three people gave them anonymous feedback around the same time." />
+      )}
       <div className="yx-growth-effect" aria-live="polite">
         <span className="yx-growth-effect__title">When you send</span>
         <ul>
-          <li>{person ? `${person.name} gets an in-app notification.` : 'Choose a person to see who is notified.'}</li>
+          <li>{anon && !answering ? 'Nobody is notified now; it shows once enough people gave anonymously.' : person ? `${person.name} gets an in-app notification.` : 'Choose a person to see who is notified.'}</li>
           <li>It shows in their feedback list{vis !== 'Only them' ? ' and their manager’s view' : ''}, and as context in their next review.</li>
           <li>Feedback outside a review never changes a rating. You can withdraw it within 24 hours.</li>
         </ul>

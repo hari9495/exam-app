@@ -18,6 +18,18 @@ describe('review eligibility (J11)', () => {
     expect(eligibilityFor(left, DEFAULT_RULES)).toMatchObject({ rule: 'leaver', reviewed: false, eligibleMonths: 9 });
     expect(eligibilityFor(left, { ...DEFAULT_RULES, rateLeavers: true })).toMatchObject({ rule: 'leaver', reviewed: true });
   });
+  it('3323 (1): people serving notice are left out by default and reviewed when the cycle includes them', () => {
+    const p = { ...FY, joinedOn: '2020-01-01', servingNotice: true };
+    expect(eligibilityFor(p, DEFAULT_RULES)).toMatchObject({ rule: 'notice', reviewed: false, eligibleMonths: 12 });
+    expect(eligibilityFor(p, { ...DEFAULT_RULES, notice: 'include' })).toMatchObject({ rule: 'included', reviewed: true });
+    expect(eligibilityFor({ ...p, servingNotice: false }, DEFAULT_RULES)).toMatchObject({ rule: 'included', reviewed: true });
+  });
+  it('3306 (4): people on probation are reviewed by default and left out when the cycle skips them; the cut-off comes first', () => {
+    const p = { ...FY, joinedOn: '2026-06-01', onProbation: true };
+    expect(eligibilityFor(p, DEFAULT_RULES)).toMatchObject({ rule: 'included', reviewed: true });
+    expect(eligibilityFor(p, { ...DEFAULT_RULES, probation: 'skip' })).toMatchObject({ rule: 'probation', reviewed: false });
+    expect(eligibilityFor({ ...p, joinedOn: '2027-02-01' }, { ...DEFAULT_RULES, probation: 'skip' })).toMatchObject({ rule: 'excluded_cutoff' });
+  });
   it('people outside the period are not in the cycle', () => {
     expect(eligibilityFor({ ...FY, joinedOn: '2027-04-02' }, DEFAULT_RULES)).toBeNull();
     expect(eligibilityFor({ ...FY, joinedOn: '2020-01-01', exitedOn: '2026-03-31' }, DEFAULT_RULES)).toBeNull();

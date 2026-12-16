@@ -20,6 +20,14 @@ const FORM: FormDef = {
 };
 
 describe('Me › Exit interview (PPL-21)', () => {
+  it('3308 (3): the company introduction shows above the questions and its thank-you once answered', () => {
+    const live = (status: 'sent' | 'submitted'): Extract<LiveExitInterview, { kind: 'mine' }> => ({ kind: 'mine', state: 'ready', onRetry: vi.fn(), data: { form: FORM, intro: 'Tell us honestly, it stays with HR.', thanks: 'Thank you, really.', formVersion: 2, status, lastDay: '2026-10-31' }, onSubmit: vi.fn(async () => ({})) });
+    const { unmount } = render(<ExitInterview live={live('sent')} />);
+    expect(screen.getByText('Tell us honestly, it stays with HR.')).toBeTruthy();
+    unmount();
+    render(<ExitInterview live={live('submitted')} />);
+    expect(screen.getByText('Thank you, really.')).toBeTruthy();
+  });
   const mine = (over: Partial<Extract<LiveExitInterview, { kind: 'mine' }>> = {}) => {
     const live: Extract<LiveExitInterview, { kind: 'mine' }> = { kind: 'mine', state: 'ready', onRetry: vi.fn(), data: { form: FORM, status: 'sent', lastDay: '2026-10-31' }, onSubmit: vi.fn(async () => ({})), ...over };
     render(<ExitInterview live={live} />);

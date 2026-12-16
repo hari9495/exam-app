@@ -6,7 +6,11 @@ import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, implicitSql, tenantWide } from '../access/scope';
 import { LEARNING_KEYS, asDate, iso, jobsToday, ownEmployee } from './learning-core';
 import { NotificationsService } from '../notifications/notifications.service';
+import { FilesService } from '../documents/files.service';
+import { settingFor } from '../people/probation';
 import { randomUUID } from 'crypto';
+
+const EVIDENCE_MIME = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 
 // G3d (M07): skills (LRN-09 team matrix, LRN-10 profile, LRN-15 suggestions) on the company skills library that
 // Settings › Performance keeps (company_skills), with the level each job title needs from the role map
@@ -59,7 +63,21 @@ export class LearningSkillsService {
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly notifications: NotificationsService,
+    private readonly files: FilesService,
   ) {}
+
+  /**
+   * 3306 (5): what a higher level needs by the company rule (perf.skill.raise_evidence): nothing, a reason, or a reason
+   * and a file. A file given is kept either way (PDF, JPG or PNG, up to 10 MB), pending until scanned.
+   */
+  private async raiseEvidence(tx: Tx, c: CompanyContext, raising: boolean, reason: string | undefined, file: Express.Multer.File | undefined, via: 'staff' | 'self') {
+    const rule = raising ? await settingFor(tx, c, 'perf.skill.raise_evidence', { legalEntityId: '' }) : 'off';
+    const why = reason?.trim() ?? '';
+    if (rule !== 'off' && why.length < 10) throw new BadRequestException('Give the reason for the higher level (at least 10 characters).');
+    if (rule === 'reason_file' && !file?.buffer?.length) throw new BadRequestException('Attach the evidence for the higher level: a certificate or a document (PDF, JPG or PNG).');
+    const stored = file?.buffer?.length ? await this.files.storeIn(tx, c, { area: 'skill-evidence', name: file.originalname, data: file.buffer, allowedMime: EVIDENCE_MIME, maxMb: 10, via }) : null;
+    return { why, fileId: stored?.id ?? null };
+  }
 
   private viewer(user: ScopeUser) {
     return buildViewer(this.prisma, this.tenantPrisma, user, LEARNING_KEYS);
@@ -120,7 +138,7 @@ export class LearningSkillsService {
         .filter((s) => req.some((r) => r.company_skill_id === s) || levels.some((l) => l.companySkillId === s))
         .map((s) => {
           const l = levels.find((x) => x.companySkillId === s);
-          return { id: s, name: names.get(s) ?? '', level: l?.level ?? null, required: req.find((r) => r.company_skill_id === s)?.expected_level ?? null, source: l ? SOURCE_WORDS[l.source as keyof typeof SOURCE_WORDS] : 'Not assessed', evidence: l?.evidence ?? '', updated: iso(l?.updatedAt) };
+          return { id: s, name: names.get(s) ?? '', level: l?.level ?? null, required: req.find((r) => r.company_skill_id === s)?.expected_level ?? null, source: l ? SOURCE_WORDS[l.source as keyof typeof SOURCE_WORDS] : 'Not assessed', evidence: l?.evidence ?? '', hasFile: Boolean(l?.evidenceFileId), updated: iso(l?.updatedAt) };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
       return {
@@ -134,6 +152,7 @@ export class LearningSkillsService {
         // Answer 2673: a skill the person added waits for the manager; the person sees it but cannot confirm it.
         suggestions: who.self || who.manager ? pending.map((p) => ({ id: p.id, skillId: p.companySkillId, skill: names.get(p.companySkillId) ?? '', level: p.level, from: p.source === 'self' ? 'Added by the person' : 'Course', evidence: p.evidence, canDecide: p.source === 'self' ? who.manager : true })) : [],
         library: who.manager || who.self ? (await tx.companySkill.findMany({ where: { organizationId: c.organizationId, status: 'active', kind: { not: 'domain' } }, select: { id: true, name: true }, orderBy: { name: 'asc' } })) : [],
+        raiseEvidence: await settingFor(tx, c, 'perf.skill.raise_evidence', { legalEntityId: '' }),
       };
     });
   }
@@ -154,8 +173,8 @@ export class LearningSkillsService {
         if (!cur || cur.level < s.level)
           await tx.learningSkillLevel.upsert({
             where: { employeeId_companySkillId: { employeeId: s.employeeId, companySkillId: s.companySkillId } },
-            create: { organizationId: c.organizationId, employeeId: s.employeeId, companySkillId: s.companySkillId, level: s.level, source: s.source, evidence: s.evidence, setBy: c.userId },
-            update: { level: s.level, source: s.source, evidence: s.evidence, setBy: c.userId, updatedAt: new Date() },
+            create: { organizationId: c.organizationId, employeeId: s.employeeId, companySkillId: s.companySkillId, level: s.level, source: s.source, evidence: s.evidence, evidenceFileId: s.evidenceFileId, setBy: c.userId },
+            update: { level: s.level, source: s.source, evidence: s.evidence, evidenceFileId: s.evidenceFileId, setBy: c.userId, updatedAt: new Date() },
           });
       }
       await audit(tx, c, confirm ? 'learning.skill.confirmed' : 'learning.skill.rejected', 'learning_skill_suggestion', s.id, { by: who.self ? 'self' : 'manager' });
@@ -164,24 +183,47 @@ export class LearningSkillsService {
   }
 
   /** LRN-10: the manager (chain) sets a report's level of a library skill. */
-  async assess(ctx: TenantContext, user: ScopeUser, employeeId: string, dto: { skillId: string; level: number }) {
+  async assess(ctx: TenantContext, user: ScopeUser, employeeId: string, dto: { skillId: string; level: number; reason?: string }, file?: Express.Multer.File) {
     const v = await this.viewer(user);
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const who = await this.access(tx, c, v, employeeId);
       if (!who.manager) throw new ForbiddenException('Their manager sets a confirmed level.');
       if (!(await tx.companySkill.count({ where: { organizationId: c.organizationId, id: dto.skillId, status: 'active', kind: { not: 'domain' } } }))) throw new BadRequestException('Choose a skill from the library.');
+      const cur = await tx.learningSkillLevel.findUnique({ where: { employeeId_companySkillId: { employeeId, companySkillId: dto.skillId } } });
+      const e = await this.raiseEvidence(tx, c, !cur || dto.level > cur.level, dto.reason, file, 'staff');
+      const evidence = e.why ? e.why.slice(0, 200) : 'Assessed by the manager';
+      const keepFile = e.fileId ?? (cur && cur.level === dto.level ? cur.evidenceFileId : null);
       await tx.learningSkillLevel.upsert({
         where: { employeeId_companySkillId: { employeeId, companySkillId: dto.skillId } },
-        create: { organizationId: c.organizationId, employeeId, companySkillId: dto.skillId, level: dto.level, source: 'manager', evidence: 'Assessed by the manager', setBy: c.userId },
-        update: { level: dto.level, source: 'manager', evidence: 'Assessed by the manager', setBy: c.userId, updatedAt: new Date() },
+        create: { organizationId: c.organizationId, employeeId, companySkillId: dto.skillId, level: dto.level, source: 'manager', evidence, evidenceFileId: e.fileId, setBy: c.userId },
+        update: { level: dto.level, source: 'manager', evidence, evidenceFileId: keepFile, setBy: c.userId, updatedAt: new Date() },
       });
-      await audit(tx, c, 'learning.skill.assessed', 'employee', employeeId, { skillId: dto.skillId, level: dto.level });
-      return { ok: true };
+      await audit(tx, c, 'learning.skill.assessed', 'employee', employeeId, { skillId: dto.skillId, level: dto.level, from: cur?.level ?? null, ...(e.why ? { reason: e.why } : {}), ...(e.fileId ? { fileId: e.fileId } : {}) });
+      return e.fileId;
     });
+    if (out) void this.files.scan(ctx.organizationId!, out).catch(() => undefined);
+    return { ok: true };
+  }
+
+  /** 3306 (5): the evidence file of a level, for the person and their manager chain; anyone else 404. Audited. */
+  async evidenceFile(ctx: TenantContext, user: ScopeUser, employeeId: string, skillId: string) {
+    const v = await this.viewer(user);
+    const row = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const who = await this.access(tx, c, v, employeeId);
+      if (!who.self && !who.manager) throw new NotFoundException('Not found');
+      const l = await tx.learningSkillLevel.findFirst({ where: { organizationId: c.organizationId, employeeId, companySkillId: skillId } });
+      if (!l?.evidenceFileId) throw new NotFoundException('No file was given for this level.');
+      const f = await tx.file.findFirst({ where: { organizationId: c.organizationId, id: l.evidenceFileId } });
+      if (!f) throw new NotFoundException('No file was given for this level.');
+      if (f.scanStatus !== 'clean') throw new ConflictException('The file is still being checked. Try again in a minute.');
+      await audit(tx, c, 'learning.skill.evidence_viewed', 'employee', employeeId, { skillId, fileId: f.id });
+      return f;
+    });
+    return { file: await this.files.bytes(row), name: row.fileName, contentType: row.mime };
   }
 
   /** Answer 2673: a person adds a library skill at a level to their own profile; it waits for their manager. */
-  async addOwn(ctx: TenantContext, user: ScopeUser, dto: { skillId: string; level: number; note?: string }) {
+  async addOwn(ctx: TenantContext, user: ScopeUser, dto: { skillId: string; level: number; note?: string }, file?: Express.Multer.File) {
     const v = await this.viewer(user);
     if (v.actingForOther) throw new ForbiddenException('Only the person adds their own skills.');
     const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -193,12 +235,14 @@ export class LearningSkillsService {
       const cur = await tx.learningSkillLevel.findUnique({ where: { employeeId_companySkillId: { employeeId: me, companySkillId: skill.id } } });
       if (cur && cur.level >= dto.level) throw new BadRequestException(`Your profile already has ${skill.name} at level ${cur.level}.`);
       if (await tx.learningSkillSuggestion.count({ where: { organizationId: org, employeeId: me, companySkillId: skill.id, source: 'self', status: 'pending' } })) throw new ConflictException(`${skill.name} is already waiting for your manager.`);
-      const s = await tx.learningSkillSuggestion.create({ data: { organizationId: org, employeeId: me, companySkillId: skill.id, level: dto.level, source: 'self', sourceRef: randomUUID(), evidence: dto.note?.trim().slice(0, 200) || 'Added by the person' } });
-      await audit(tx, c, 'learning.skill.self_added', 'learning_skill_suggestion', s.id, { skillId: skill.id, level: dto.level });
+      const e = await this.raiseEvidence(tx, c, true, dto.note, file, 'self');
+      const s = await tx.learningSkillSuggestion.create({ data: { organizationId: org, employeeId: me, companySkillId: skill.id, level: dto.level, source: 'self', sourceRef: randomUUID(), evidence: e.why.slice(0, 200) || 'Added by the person', evidenceFileId: e.fileId } });
+      await audit(tx, c, 'learning.skill.self_added', 'learning_skill_suggestion', s.id, { skillId: skill.id, level: dto.level, ...(e.fileId ? { fileId: e.fileId } : {}) });
       const [job] = await jobsToday(tx, c, todayIst(), [me]);
       const mgr = job?.managerEmployeeId ? await tx.employee.findFirst({ where: { organizationId: org, id: job.managerEmployeeId }, select: { userId: true } }) : null;
-      return { id: s.id, managerUserId: mgr?.userId ?? null, text: `${job?.name ?? 'Someone on your team'} added ${skill.name} at level ${dto.level} to their skills. Confirm or reject it.`, me };
+      return { fileId: e.fileId, id: s.id, managerUserId: mgr?.userId ?? null, text: `${job?.name ?? 'Someone on your team'} added ${skill.name} at level ${dto.level} to their skills. Confirm or reject it.`, me };
     });
+    if (out.fileId) void this.files.scan(ctx.organizationId!, out.fileId).catch(() => undefined);
     if (out.managerUserId)
       await this.notifications
         .notifySystem(ctx, [out.managerUserId], 'learning.skill_added', { entityType: 'learning_skill_suggestion', entityId: out.id, contextText: out.text, linkPath: `/yx/learning/skills/people/${out.me}/suggestions` }, { subject: out.text, html: `<p>${out.text} Open YukthiX to decide.</p>` })

@@ -82,7 +82,7 @@ export interface ExpenseSetupScreenProps {
   onSaveTier: (t: TierInput) => Promise<unknown>;
   onSavePolicy: (s: PolicySave) => Promise<unknown>;
   onAddMileage: (r: { vehicle: string; ratePerKm: string; monthlyKmCap: number | null; validFrom: string }) => Promise<unknown>;
-  onAddPerDiem: (r: { tierId: string | null; country: string | null; ratePerDay: string; currency: string; partialDayRule: 'full' | 'half_after_hours'; validFrom: string }) => Promise<unknown>;
+  onAddPerDiem: (r: { tierId: string | null; country: string | null; ratePerDay: string; currency: string; partialDayRule: 'full' | 'half_after_hours'; supplement?: { label: string; pct?: number; amount?: string } | null; validFrom: string }) => Promise<unknown>;
   onAddGst: (r: { legalEntityId: string; gstin: string; validFrom: string }) => Promise<unknown>;
   onEndGst: (id: string, validTo: string) => Promise<unknown>;
   /** E5: the company's own exchange-rate table (FBIL and ECB feeds stay off until their reuse terms are confirmed). */
@@ -527,6 +527,9 @@ function CategoryDrawer({ value, onClose, onSave }: { value: CategoryInput; onCl
       <FormField id="cat-ledger" label="Ledger code" optional helper="The expense account in your books. Without it, journal lines wait in Unmapped.">
         <TextField value={c.ledgerCode ?? ''} onChange={(x) => set({ ledgerCode: x })} maxLength={40} />
       </FormField>
+      <Checkbox checked={Boolean(c.descriptionRequired)} onChange={(x) => set({ descriptionRequired: x })} label="Ask for a description on every bill" />
+      <Checkbox checked={Boolean(c.askAttendees)} onChange={(x) => set({ askAttendees: x })} label="Ask who attended (meals, entertainment)" />
+      {c.kind === 'spend' && <Checkbox checked={Boolean(c.perDiemCovers)} onChange={(x) => set({ perDiemCovers: x })} label="Covered by the per diem on trips" />}
       <Checkbox checked={c.active} onChange={(x) => set({ active: x })} label="In use" />
     </Drawer>
   );
@@ -644,6 +647,7 @@ function RatesTab({ rates, tiers, today, onAddMileage, onAddPerDiem, start }: { 
     { key: 'place', header: 'Where', value: (r) => (r.tierId ? (tierName.get(r.tierId) ?? 'Tier') : (r.country ?? '')), width: 180, hideable: false },
     { key: 'rate', header: 'Rate per day', value: (r) => `${r.currency} ${r.ratePerDay}`, width: 140 },
     { key: 'partial', header: 'First and last day', value: (r) => (r.partialDayRule === 'full' ? 'Full rate' : 'Half rate'), width: 160 },
+    { key: 'supplement', header: 'Supplement', value: (r) => (r.supplement ? `${r.supplement.label}: ${r.supplement.pct !== undefined ? `${r.supplement.pct} % of the rate` : `${r.currency} ${r.supplement.amount}`} a day` : 'None'), width: 220, optional: true },
     { key: 'from', header: 'From', value: (r) => dateText(r.validFrom), width: 130 },
     { key: 'to', header: 'To', value: (r) => until(r.validTo), width: 130 },
   ];
@@ -669,6 +673,9 @@ function RateDrawer({ kind, tiers, today, onClose, onAddMileage, onAddPerDiem }:
   const [rate, setRate] = useState('');
   const [cap, setCap] = useState<number | null>(null);
   const [half, setHalf] = useState(true);
+  const [supName, setSupName] = useState('');
+  const [supKind, setSupKind] = useState<'pct' | 'amount'>('pct');
+  const [supValue, setSupValue] = useState('');
   const [from, setFrom] = useState<Date | null>(fromKey(today));
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -678,6 +685,8 @@ function RateDrawer({ kind, tiers, today, onClose, onAddMileage, onAddPerDiem }:
     ...(kind === 'per_diem' && where === 'tier' && !tierId ? [{ fieldId: 'rate-tier', message: 'Choose the city tier.' }] : []),
     ...(kind === 'per_diem' && where === 'country' && !/^[A-Za-z]{2}$/.test(country.trim()) ? [{ fieldId: 'rate-country', message: 'Enter the two-letter country code, e.g. AE.' }] : []),
     ...(kind === 'per_diem' && !/^[A-Za-z]{3}$/.test(currency.trim()) ? [{ fieldId: 'rate-currency', message: 'Enter the three-letter currency code, e.g. AED.' }] : []),
+    ...(kind === 'per_diem' && (supName.trim() || supValue.trim()) && supName.trim().length < 2 ? [{ fieldId: 'rate-sup-name', message: 'Name the supplement, e.g. Own stay.' }] : []),
+    ...(kind === 'per_diem' && supName.trim() && !(supKind === 'pct' ? /^\d{1,3}$/.test(supValue.trim()) && Number(supValue) >= 1 && Number(supValue) <= 300 : /^\d{1,10}(\.\d{1,2})?$/.test(supValue.trim()) && Number(supValue) > 0) ? [{ fieldId: 'rate-sup-value', message: supKind === 'pct' ? 'Enter a percent from 1 to 300.' : 'Enter the amount per day.' }] : []),
   ];
   const v = useSaveErrors(errors);
   const save = async () => {
@@ -686,7 +695,7 @@ function RateDrawer({ kind, tiers, today, onClose, onAddMileage, onAddPerDiem }:
     setFailed(null);
     try {
       if (kind === 'mileage') await onAddMileage({ vehicle: vehicle!, ratePerKm: rate.trim(), monthlyKmCap: cap, validFrom: dayKey(from!) });
-      else await onAddPerDiem({ tierId: where === 'tier' ? tierId : null, country: where === 'country' ? country.trim().toUpperCase() : null, ratePerDay: rate.trim(), currency: currency.trim().toUpperCase(), partialDayRule: half ? 'half_after_hours' : 'full', validFrom: dayKey(from!) });
+      else await onAddPerDiem({ tierId: where === 'tier' ? tierId : null, country: where === 'country' ? country.trim().toUpperCase() : null, ratePerDay: rate.trim(), currency: currency.trim().toUpperCase(), partialDayRule: half ? 'half_after_hours' : 'full', supplement: supName.trim() ? { label: supName.trim(), ...(supKind === 'pct' ? { pct: Number(supValue) } : { amount: supValue.trim() }) } : null, validFrom: dayKey(from!) });
       onClose();
     } catch (e) {
       setFailed(errorText(e));
@@ -751,6 +760,20 @@ function RateDrawer({ kind, tiers, today, onClose, onAddMileage, onAddPerDiem }:
             </FormField>
           </div>
           <Checkbox checked={half} onChange={setHalf} label="Half rate on a first or last day that is not a full day" />
+          {/* Answer 3303 (12): an optional supplement the employee can add to the per diem, e.g. own stay instead of a hotel. */}
+          <FormField id="rate-sup-name" label="Supplement" optional error={v.errorOf('rate-sup-name')} helper="For example: Own stay (no hotel bill). Leave empty for none.">
+            <TextField value={supName} onChange={setSupName} maxLength={60} />
+          </FormField>
+          {supName.trim() && (
+            <div className="yx-field-row">
+              <FormField id="rate-sup-kind" label="Supplement is">
+                <Segment label="Supplement is" value={supKind} onChange={(x) => setSupKind(x as 'pct' | 'amount')} options={[{ value: 'pct', label: '% of the rate' }, { value: 'amount', label: 'An amount a day' }]} />
+              </FormField>
+              <FormField id="rate-sup-value" label={supKind === 'pct' ? 'Percent' : 'Amount a day'} required error={v.errorOf('rate-sup-value')}>
+                <TextField value={supValue} onChange={(x) => setSupValue(x.replace(/[^0-9.]/g, ''))} inputMode="decimal" maxLength={13} />
+              </FormField>
+            </div>
+          )}
         </>
       )}
       <FormField id="rate-from" label="From" required error={v.errorOf('rate-from')}>

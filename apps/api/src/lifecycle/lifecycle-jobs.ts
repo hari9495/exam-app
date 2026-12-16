@@ -11,6 +11,7 @@ import { PreboardingPortalService } from './portal.service';
 import { LastDayService } from './last-day.service';
 import { ExitExtrasService } from './exit-extras.service';
 import { LifeEventsService } from './life-events.service';
+import { OffboardingService } from './offboarding.service';
 import { OfferBuilderService } from '../offers/offer-builder.service';
 
 const QUEUE = 'lifecycle-jobs';
@@ -34,6 +35,7 @@ export class LifecycleJobs implements OnModuleInit, OnModuleDestroy {
     private readonly extras: ExitExtrasService,
     private readonly lifeEvents: LifeEventsService,
     private readonly offers: OfferBuilderService,
+    private readonly offboarding: OffboardingService,
   ) {
     this.queue = logBullErrors(new Queue(QUEUE, bullOpts(connection)), QUEUE);
   }
@@ -71,6 +73,8 @@ export class LifecycleJobs implements OnModuleInit, OnModuleDestroy {
         // Lifecycle 6e: absconding timelines (and their start from unauthorised absence), retirements and contract ends.
         await this.extras.abscondingSweep();
         await this.extras.policySweep();
+        // Answer 3308 (4): overdue clearance items remind their owner (then weekly).
+        await this.offboarding.overdueSweep();
       }
     } catch (e) {
       this.logger.warn(`${name}: ${(e as Error).message}`);

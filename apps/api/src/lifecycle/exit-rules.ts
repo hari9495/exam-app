@@ -21,6 +21,27 @@ export const DEATH_CLAIMS = ['EDLI claim (Form 5 IF): attest', 'Family or widow 
 
 export const RESIGNATION_REASONS = ['better_opportunity', 'higher_studies', 'relocation', 'family', 'health', 'career_change', 'manager', 'work_environment', 'compensation', 'other'] as const;
 
+/** Answer 3308 (2): the company's exit reasons (setting exit.reasons), "Reason:voluntary" pairs in order. Default: today's 10. */
+export const EXIT_REASONS_DEFAULT = 'A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary';
+export type ExitReason = { label: string; kind: 'voluntary' | 'involuntary' };
+/** The earlier fixed codes, read as the default reason they stood for (older clients and records). */
+export const REASON_OF_CODE: Record<string, string> = Object.fromEntries(RESIGNATION_REASONS.map((code, i) => [code, EXIT_REASONS_DEFAULT.split(',')[i]!.split(':')[0]!]));
+export function parseExitReasons(value: string): { reasons: ExitReason[] } | { problem: string } {
+  const reasons: ExitReason[] = [];
+  for (const part of value.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const at = part.lastIndexOf(':');
+    const label = (at < 0 ? part : part.slice(0, at)).trim();
+    const kind = (at < 0 ? '' : part.slice(at + 1)).trim().toLowerCase();
+    if (label.length < 2 || label.length > 40) return { problem: `Each exit reason is 2 to 40 characters ("${label}").` };
+    if (kind !== 'voluntary' && kind !== 'involuntary') return { problem: `Mark "${label}" as voluntary or involuntary.` };
+    if (reasons.some((r) => r.label.toLowerCase() === label.toLowerCase())) return { problem: `"${label}" is in the list twice.` };
+    reasons.push({ label, kind });
+  }
+  if (!reasons.length) return { problem: 'Keep at least one exit reason.' };
+  if (reasons.length > 30) return { problem: 'Keep to 30 exit reasons or fewer.' };
+  return { reasons };
+}
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -53,6 +74,18 @@ export function standardLwd(submittedOn: string, notice: string): string {
   return iso(new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last))));
 }
 
+/**
+ * Answer 3323 (2), 3308 (5): a standard last working day on a weekend or a holiday of the person's calendar stays, moves
+ * to the previous working day (the default: nobody serves longer), or to the next. HR can still edit the date.
+ */
+export const LWD_RULES = ['keep', 'previous', 'next'] as const;
+export function lwdOnWorkingDay(lwd: string, rule: string, holidays: ReadonlySet<string>): string {
+  if (rule !== 'previous' && rule !== 'next') return lwd;
+  let d = lwd;
+  for (let i = 0; i < 60 && !workday(d, holidays); i++) d = new Date(day(d).getTime() + (rule === 'previous' ? -1 : 1) * 86_400_000).toISOString().slice(0, 10);
+  return d;
+}
+
 /** Days from one ISO day to another (b − a). */
 export const daysFrom = (a: string, b: string) => Math.round((day(b).getTime() - day(a).getTime()) / 86_400_000);
 
@@ -65,8 +98,33 @@ export const CLEARANCE_STARTER: { department: 'manager_handover' | 'it' | 'admin
   { department: 'hr', title: 'Documents and exit formalities done' },
 ];
 
-/** The starter exit-interview form (setting exit.interview.form). Answers are HR-only (YX-LC-09). */
+/** Answer 3308 (4): the company clearance list (setting exit.clearance.items), "Item:Team:Days" in order; Days from the last working day. */
+export const CLEARANCE_TEAMS: Record<string, (typeof CLEARANCE_STARTER)[number]['department']> = { manager: 'manager_handover', it: 'it', admin: 'admin', finance: 'finance', hr: 'hr' };
+export const CLEARANCE_ITEMS_DEFAULT = 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0';
+export type ClearanceListItem = { title: string; department: (typeof CLEARANCE_STARTER)[number]['department']; dueDays: number };
+export function parseClearanceItems(value: string): { items: ClearanceListItem[] } | { problem: string } {
+  const items: ClearanceListItem[] = [];
+  for (const part of value.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const bits = part.split(':').map((b) => b.trim());
+    if (bits.length < 3) return { problem: `Give "${bits[0]}" its owner team and due day.` };
+    const days = bits.pop()!;
+    const team = bits.pop()!;
+    const title = bits.join(' ').trim();
+    if (title.length < 2 || title.length > 150) return { problem: `Each clearance item is 2 to 150 characters ("${title}").` };
+    const department = CLEARANCE_TEAMS[team.toLowerCase()];
+    if (!department) return { problem: `The owner team of "${title}" is Manager, IT, Admin, Finance or HR.` };
+    if (!/^-?\d{1,3}$/.test(days) || Number(days) < -90 || Number(days) > 180) return { problem: `The due day of "${title}" is a whole number of days from the last working day, -90 to 180.` };
+    items.push({ title, department, dueDays: Number(days) });
+  }
+  if (!items.length) return { problem: 'Keep at least one clearance item.' };
+  if (items.length > 20) return { problem: 'Keep to 20 clearance items or fewer.' };
+  return { items };
+}
+
+/** The starter exit-interview form (version 1; a company publishes its own as versions 2 on, answer 3308 (3)). Answers are HR-only (YX-LC-09). */
 export const EXIT_INTERVIEW_FORM_VERSION = 1;
+export const EXIT_INTERVIEW_INTRO = 'Thank you for your time with us. This short form helps us get better. Only HR reads your answers; your manager never sees them.';
+export const EXIT_INTERVIEW_THANKS = 'Thank you. Your answers are with HR only.';
 export const EXIT_INTERVIEW_FORM: FormDef = {
   sections: [
     {

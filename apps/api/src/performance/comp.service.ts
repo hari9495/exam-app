@@ -9,6 +9,7 @@ import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { holdersOf } from '../time/time-core';
 import { withPayScope } from '../payroll/pay-access';
+import { ownOf, reachesPerson } from '../documents/person-access';
 import { PayrollIntakeService } from '../payroll/intake.service';
 import { EmployeeHistoryService } from '../employee-history/employee-history.service';
 import { LettersService } from '../documents/letters/letters.service';
@@ -73,7 +74,7 @@ export class PerformanceCompService implements OnModuleInit {
   }
 
   private viewer(user: ScopeUser) {
-    return buildViewer(this.prisma, this.tenantPrisma, user, ['perf.comp.manage', 'perf.comp.approve', 'perf.cycle.manage']);
+    return buildViewer(this.prisma, this.tenantPrisma, user, ['perf.comp.manage', 'perf.comp.approve', 'perf.cycle.manage', 'employee.salary.view']);
   }
 
   private run<T>(ctx: TenantContext, fn: (tx: Tx, c: CompanyContext) => Promise<T>) {
@@ -322,6 +323,19 @@ export class PerformanceCompService implements OnModuleInit {
     });
   }
 
+  /**
+   * 3306 (9): who may enter a hike as an amount: the company allows it (perf.comp.entry) and payroll's own check says
+   * the caller sees this person's salary (employee.salary.view over them). Everyone else enters the %.
+   */
+  private async amountEntry(tx: Tx, c: CompanyContext, v: Viewer, x: Prisma.CompCycleGetPayload<object>, employeeIds: string[]) {
+    if ((await settingFor(tx, c, 'perf.comp.entry', { legalEntityId: x.legalEntityId })) !== 'pct_or_amount' || v.actingForOther) return new Set<string>();
+    const own = await ownOf(tx, c, v);
+    const people = await tx.employee.findMany({ where: { organizationId: c.organizationId, id: { in: employeeIds } }, select: { id: true, personId: true } });
+    const out = new Set<string>();
+    for (const p of people) if (p.personId && (await reachesPerson(tx, c, v, 'employee.salary.view', p.personId, own))) out.add(p.id);
+    return out;
+  }
+
   private proposalView(p: Proposal, people: Map<string, string>) {
     return {
       id: p.id,
@@ -371,11 +385,12 @@ export class PerformanceCompService implements OnModuleInit {
       // PRF-10: the entity's latest salary survey gives each grade's market range (read inside the pay scope).
       const survey = await this.latestSurvey(tx, c, x.legalEntityId);
       const rates = survey ? new Map(survey.rates.map((m) => [m.gradeId, m])) : new Map<string, { min: number; median: number; max: number }>();
+      const byAmount = await this.amountEntry(tx, c, v, x, rows.map((p) => p.employeeId));
       return {
         benchmark: survey ? { source: survey.source, asOf: survey.asOf, version: survey.version, currency: survey.currency, stale: survey.stale } : null,
         cycle: this.cycleView(x),
         role: a.hr ? 'hr' : a.finance ? 'finance' : 'manager',
-        proposals: rows.map((p) => ({ ...this.proposalView(p, people), grade: facts.get(p.employeeId)?.grade ?? null, department: depts.get(p.departmentId) ?? '', score: p.reviewId ? (scores.get(p.reviewId) ?? null) : null, belowPeers: below.has(p.employeeId), market: rates.get(facts.get(p.employeeId)?.gradeId ?? '') ?? null })),
+        proposals: rows.map((p) => ({ ...this.proposalView(p, people), grade: facts.get(p.employeeId)?.grade ?? null, department: depts.get(p.departmentId) ?? '', score: p.reviewId ? (scores.get(p.reviewId) ?? null) : null, belowPeers: below.has(p.employeeId), market: rates.get(facts.get(p.employeeId)?.gradeId ?? '') ?? null, amountEntry: byAmount.has(p.employeeId) })),
         budgets: a.hr || a.finance ? await this.budgets(tx, org, x) : (await this.budgets(tx, org, x)).filter((b) => rows.some((p) => p.departmentId === b.departmentId)),
         overrun,
         can: { edit: x.status === 'open', submit: x.status === 'open' && rows.some((p) => p.status === 'draft' && (a.hr || p.managerEmployeeId === a.me)), apply: a.hr && x.status === 'approved', decide: decide.length > 0 },
@@ -491,15 +506,21 @@ export class PerformanceCompService implements OnModuleInit {
         if (x.status !== 'open' || p.status !== 'draft') throw new ConflictException('Only a draft proposal in an open cycle changes.');
         if (p.version !== dto.version) throw new ConflictException('Someone else changed this proposal. Reload it.');
         const ctc = num(p.currentCtc)!;
+        // 3306 (9): an amount becomes the % of the current pay (from payroll at the cycle's opening), when allowed.
+        if ((dto.meritPct === undefined) === (dto.meritAmount === undefined)) throw new BadRequestException('Enter the merit increase as a % or as an amount, one of the two.');
+        if (dto.meritAmount !== undefined && !(await this.amountEntry(tx, c, v, x, [p.employeeId])).has(p.employeeId)) throw new ForbiddenException('Enter the increase as a %: an amount needs your company to allow it and access to this person’s pay.');
+        if (dto.meritAmount !== undefined && ctc <= 0) throw new BadRequestException('There is no current pay to work the % out from. Enter the % instead.');
+        const meritPct = dto.meritAmount !== undefined ? Math.round((dto.meritAmount / ctc) * 10_000) / 100 : dto.meritPct!;
+        if (meritPct > 100) throw new BadRequestException('That amount is more than the current pay. Check the figure.');
         const promotion = Boolean(dto.promotionToGradeId || dto.promotionToDesignationId || (dto.promotionAmount ?? 0) > 0);
         if (promotion && (!dto.promotionToDesignationId || (dto.promotionAmount ?? 0) <= 0)) throw new BadRequestException('A promotion names the new designation and its increase.');
-        const meritAmount = Math.round(ctc * dto.meritPct) / 100;
-        const out = outOfRange(dto.meritPct, (p.cell as Cell | null) ?? null, num(p.proration)!, promotion);
+        const meritAmount = dto.meritAmount ?? Math.round(ctc * meritPct) / 100;
+        const out = outOfRange(meritPct, (p.cell as Cell | null) ?? null, num(p.proration)!, promotion);
         if (out && !dto.justification?.trim()) throw new BadRequestException('Outside the matrix, or with a promotion: say why (YX-PERF-10).');
         const updated = await tx.compProposal.update({
           where: { id: proposalId },
           data: {
-            meritPct: dto.meritPct,
+            meritPct,
             meritAmount: money(meritAmount),
             promotionToGradeId: dto.promotionToGradeId ?? null,
             promotionToDesignationId: dto.promotionToDesignationId ?? null,
@@ -511,7 +532,7 @@ export class PerformanceCompService implements OnModuleInit {
             version: { increment: 1 },
           },
         });
-        await audit(tx, c, 'perf.comp.proposal_changed', 'comp_proposal', proposalId, { meritPct: dto.meritPct, outOfRange: out });
+        await audit(tx, c, 'perf.comp.proposal_changed', 'comp_proposal', proposalId, { meritPct, ...(dto.meritAmount !== undefined ? { enteredAs: 'amount' } : {}), outOfRange: out });
         return this.proposalView(updated, await this.names(tx, org, [p.employeeId, p.managerEmployeeId]));
       });
     });

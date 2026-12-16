@@ -47,6 +47,7 @@ export default function YxCalibrationBoardPage() {
         notes: b?.distribution.notes ?? [],
         open: b?.status === 'open',
         can: { change: Boolean(b?.can.change), signOff: Boolean(b?.can.signOff), potential: Boolean(b?.can.potential) },
+        boxLabels: b?.boxLabels,
         onMove: (reviewId, to, reason) => write('POST', `${base}/changes`, { reviewId, toBand: levels[to - 1], reason }),
         onPotential: (reviewId, potential, reason) => write('POST', `${base}/potential`, { reviewId, potential, reason }),
         onSignOff: () => write('POST', `${base}/sign-off`),

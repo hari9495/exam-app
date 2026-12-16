@@ -70,6 +70,8 @@ export interface LiveCalibration {
   notes: string[];
   open: boolean;
   can: { change: boolean; signOff: boolean; potential: boolean };
+  /** 3306 (10): the company's 9-box names. */
+  boxLabels?: Record<string, string>;
   onMove: (personId: string, level: number, reason: string) => Promise<unknown>;
   onPotential: (personId: string, potential: 1 | 2 | 3, reason: string) => Promise<unknown>;
   onSignOff: () => Promise<unknown>;
@@ -229,6 +231,7 @@ export function CalibrationScreen({ persona, session, people: initial, guide, ch
               <NineBox
                 key={live ? nine.map((x) => `${x.id}${x.performance}${x.potential}`).join() : 'sample'}
                 people={nine}
+                labels={live?.boxLabels}
                 readOnly={live ? !live.can.potential : persona === 'mgr'}
                 onMove={
                   live
@@ -331,12 +334,14 @@ export interface CompRow {
   justification?: string;
   peerMedian: number;
   /** Live: the server's matrix cell, band, compa-ratio and checks replace the sample's worked-out ones. */
-  live?: { band: string; compa: number | null; range: [number, number] | null; outOfRange: boolean; newCtc: number; increment: number; belowPeers: boolean; editable: boolean; promotionToDesignationId: string | null; promotionAmount: number; bonusAmount: number };
+  live?: { band: string; compa: number | null; range: [number, number] | null; outOfRange: boolean; newCtc: number; increment: number; belowPeers: boolean; editable: boolean; promotionToDesignationId: string | null; promotionAmount: number; bonusAmount: number; amountEntry?: boolean };
 }
 
 /** What a manager (or HR) changes on one proposal; the app adds the version. */
 export interface CompProposalInput {
   meritPct: number;
+  /** 3306 (9): the yearly amount typed instead of the %; the server works the % out from the current pay. */
+  meritAmount?: number;
   promotionToDesignationId: string | null;
   promotionAmount: number;
   bonusAmount: number;
@@ -446,6 +451,8 @@ export function CompReviewScreen({ persona, rows: initial, budget, equity: sampl
   // Live proposal drawer: merit %, a promotion and a bonus, saved together with the justification when one is needed.
   const first = initial.find((r) => r.id === justifyFor);
   const [merit, setMerit] = useState<number | null>(first?.proposed ?? null);
+  const [entry, setEntry] = useState<'pct' | 'amount'>('pct');
+  const [amount, setAmount] = useState<number | null>(null);
   const [promote, setPromote] = useState<'no' | 'yes'>(first?.live?.promotionToDesignationId ? 'yes' : 'no');
   const [desig, setDesig] = useState<string | null>(first?.live?.promotionToDesignationId ?? null);
   const [promoAmount, setPromoAmount] = useState<number | null>(first?.live?.promotionAmount || null);
@@ -478,6 +485,8 @@ export function CompReviewScreen({ persona, rows: initial, budget, equity: sampl
   const openDrawer = (r: Calc, pct?: number) => {
     if (pct !== undefined) setDraftPct((d) => ({ ...d, [r.id]: pct }));
     setMerit(pct ?? r.proposed);
+    setEntry('pct');
+    setAmount(null);
     setPromote(r.live?.promotionToDesignationId ? 'yes' : 'no');
     setDesig(r.live?.promotionToDesignationId ?? null);
     setPromoAmount(r.live?.promotionAmount || null);
@@ -534,7 +543,9 @@ export function CompReviewScreen({ persona, rows: initial, budget, equity: sampl
     },
   ];
   const current = withCalc.find((r) => r.id === justify);
-  const pct = current ? (live ? merit : (draftPct[current.id] ?? current.proposed)) : null;
+  // 3306 (9): typed as an amount, the % follows from the current pay (the server works it out the same way).
+  const byAmount = Boolean(live && entry === 'amount' && current?.live?.amountEntry);
+  const pct = current ? (byAmount ? (amount != null && current.ctc > 0 ? Math.round((amount / current.ctc) * 10_000) / 100 : null) : live ? merit : (draftPct[current.id] ?? current.proposed)) : null;
   const needsWhy = Boolean(current && live && (promote === 'yes' || (pct != null && outside(current, pct))));
   const preview = current && pct != null ? Math.round(current.ctc * (pct / 100) * (current.live ? 1 : current.factor)) : (current?.increment ?? 0);
   const closeJustify = () => {
@@ -545,14 +556,14 @@ export function CompReviewScreen({ persona, rows: initial, budget, equity: sampl
   };
   const saveJustify = async () => {
     if (!current) return;
-    if (live && (pct == null || pct < 0)) return document.getElementById('comp-merit')?.focus();
+    if (live && (byAmount ? amount == null || amount < 0 : pct == null || pct < 0)) return document.getElementById('comp-merit')?.focus();
     if (live && promote === 'yes' && (!desig || !promoAmount)) return document.getElementById(!desig ? 'comp-desig' : 'comp-promo')?.focus();
     if ((!live || needsWhy) && text.trim().length < 20) {
       setTextError('Write at least 20 characters: why this person needs a different increase.');
       return document.getElementById('comp-justify')?.focus();
     }
     if (live) {
-      const input = { meritPct: pct ?? 0, promotionToDesignationId: promote === 'yes' ? desig : null, promotionAmount: promote === 'yes' ? (promoAmount ?? 0) : 0, bonusAmount: bonus ?? 0, justification: text.trim() || null };
+      const input = { meritPct: pct ?? 0, ...(byAmount ? { meritAmount: amount! } : {}), promotionToDesignationId: promote === 'yes' ? desig : null, promotionAmount: promote === 'yes' ? (promoAmount ?? 0) : 0, bonusAmount: bonus ?? 0, justification: text.trim() || null };
       if (await act('justify', () => live.onPropose(current.id, input), `${current.name}: proposal saved`)) closeJustify();
       return;
     }
@@ -729,9 +740,20 @@ export function CompReviewScreen({ persona, rows: initial, budget, equity: sampl
             <PersonLabel name={current.name} secondary={`${current.grade} · current ${formatINR(current.ctc)}`} />
             {live && (
               <>
-                <FormField label="Merit increase (%)" required id="comp-merit" error={pct == null ? 'Enter the increase, 0 for none.' : null}>
-                  <NumberField value={merit} onChange={setMerit} min={0} max={100} decimals />
-                </FormField>
+                {current.live?.amountEntry && (
+                  <FormField label="Enter the increase as">
+                    <Segment label="Enter the increase as" value={entry} onChange={setEntry} options={[{ value: 'pct' as const, label: '%' }, { value: 'amount' as const, label: 'Amount' }]} />
+                  </FormField>
+                )}
+                {entry === 'amount' && current.live?.amountEntry ? (
+                  <FormField label="Merit increase (₹ a year)" required id="comp-merit" helper={amount != null && current.ctc > 0 ? `${Math.round((amount / current.ctc) * 10_000) / 100}% of ${formatINR(current.ctc)}` : undefined} error={amount == null ? 'Enter the amount, 0 for none.' : null}>
+                    <NumberField value={amount} onChange={setAmount} min={0} />
+                  </FormField>
+                ) : (
+                  <FormField label="Merit increase (%)" required id="comp-merit" error={pct == null ? 'Enter the increase, 0 for none.' : null}>
+                    <NumberField value={merit} onChange={setMerit} min={0} max={100} decimals />
+                  </FormField>
+                )}
                 <FormField label="Promotion">
                   <Segment label="Promotion" value={promote} onChange={setPromote} options={[{ value: 'no' as const, label: 'No promotion' }, { value: 'yes' as const, label: 'Promote' }]} />
                 </FormField>

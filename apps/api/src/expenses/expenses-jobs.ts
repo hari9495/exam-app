@@ -5,6 +5,7 @@ import { REDIS_CONNECTION, logBullErrors, bullOpts } from '../jobs/redis-connect
 import { ExpenseTripsService } from './trips.service';
 import { ExpensePaymentsService } from './payments.service';
 import { ExpenseCardsService } from './cards.service';
+import { ExpenseSavedReminders } from './saved-reminders';
 
 const QUEUE = 'expenses-jobs';
 
@@ -20,6 +21,7 @@ export class ExpensesJobs implements OnModuleInit, OnModuleDestroy {
     private readonly trips: ExpenseTripsService,
     private readonly payments: ExpensePaymentsService,
     private readonly cards: ExpenseCardsService,
+    private readonly saved: ExpenseSavedReminders,
   ) {
     this.queue = logBullErrors(new Queue(QUEUE, bullOpts(connection)), QUEUE);
   }
@@ -39,6 +41,7 @@ export class ExpensesJobs implements OnModuleInit, OnModuleDestroy {
     try {
       if (name === 'daily') await this.trips.sweep();
       if (name === 'daily') await this.cards.remindAll();
+      if (name === 'daily') await this.saved.remindAll();
       if (name === 'hourly') await this.payments.reconcileAll();
     } catch (e) {
       this.logger.warn(`${name}: ${(e as Error).message}`);

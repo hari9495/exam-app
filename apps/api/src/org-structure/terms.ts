@@ -5,7 +5,8 @@ import type { SettingDef } from './settings-registry';
 // company setting (Settings 1.1 › Language and region), YukthiX's word by default. The web and the kit change the words
 // on their labels (packages/yx-ui/src/lib/terms.ts, the same rules); here they change notification and email text.
 
-export const TERM_KEYS = ['department', 'sub_department', 'grade', 'designation', 'location', 'legal_entity', 'employee'] as const;
+// 3306 (11): Performance's words too: goals (KRA), 360° and increment (hike).
+export const TERM_KEYS = ['department', 'sub_department', 'grade', 'designation', 'location', 'legal_entity', 'employee', 'goal', 'review_360', 'increment'] as const;
 export type TermKey = (typeof TERM_KEYS)[number];
 export type Terms = Record<TermKey, { one: string; many: string }>;
 
@@ -17,6 +18,9 @@ export const DEFAULT_TERMS: Terms = {
   location: { one: 'Location', many: 'Locations' },
   legal_entity: { one: 'Legal entity', many: 'Legal entities' },
   employee: { one: 'Employee', many: 'Employees' },
+  goal: { one: 'Goal', many: 'Goals' },
+  review_360: { one: '360°', many: '360°' },
+  increment: { one: 'Increment', many: 'Increments' },
 };
 
 export const TERM_MAX = 30;
@@ -67,7 +71,7 @@ export function applyTerms(text: string, terms: Terms): string {
   const re = new RegExp(`(?<![\\p{L}\\p{N}/_-])(${pairs.map(([from]) => escape(from)).join('|')})(?![\\p{L}\\p{N}/_-])`, 'giu');
   const swap = (part: string) =>
     part.replace(re, (match: string, _w: string, offset: number) => {
-      if (match.length > 1 && match === match.toUpperCase()) return match;
+      if (match.length > 1 && /\p{L}/u.test(match) && match === match.toUpperCase()) return match; // "360°" has no letters: not a capitals word
       if (LAW_AFTER.test(part.slice(offset + match.length))) return match;
       const to = byWord.get(match.toLowerCase())!;
       const abbreviation = to.length > 1 && to[1] === to[1]!.toUpperCase() && /\p{Lu}/u.test(to[1]!);

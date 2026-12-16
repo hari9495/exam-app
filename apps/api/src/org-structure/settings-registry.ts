@@ -273,6 +273,18 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // uses the policy in force on the day it is submitted (YX-LC-04). Starter values: probation 15 days, confirmed 30.
   'exit.notice.probation': { label: 'Notice period during probation', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '15d' },
   'exit.notice.confirmed': { label: 'Notice period once confirmed', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '30d' },
+  // Answer 3308 (1): a second HR person confirms a death record before the login closes and dues go to the nominees.
+  'exit.death.confirm': { label: 'Another HR person confirms a death in service', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
+  // Answer 3308 (6): HR records a resignation received by email or on paper (the letter attached); the employee can dispute it.
+  'exit.resignation.hr_recorded': { label: 'HR can record a resignation received by email or on paper', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
+  // Answer 3308 (4): the company clearance list: item, owner team, due day from the last working day.
+  'exit.clearance.items': { label: 'Clearance items (item, owner team, due days from the last working day)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 3000 }, default: 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0' },
+  // Answer 3308 (7): "clearance complete" to the leaver, manager and HR, and the last-day alumni sign-in notice.
+  'exit.notices': { label: 'Exit notices (clearance complete; staff login closes, use the alumni sign-in)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Answer 3308 (2): the company's exit reasons, each voluntary or involuntary (attrition splits by it); order as listed.
+  'exit.reasons': { label: 'Exit reasons (reason and voluntary or involuntary)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 1500 }, default: 'A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary' },
+  // Answer 3323 (2): a standard last working day on a weekend or holiday (the person's calendar) moves; HR can still edit it.
+  'exit.lwd.non_working': { label: 'If the last working day by notice falls on a weekend or holiday (HR can still edit the date)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['keep', 'previous', 'next'], labels: { keep: 'Keep as is', previous: 'Previous working day', next: 'Next working day' }, default: 'previous' },
   // IT assets part 1 (answer 2712, Settings 2.8): how a person confirms an asset they receive ("E-sign" waits for the
   // e-sign partner), and the F&F recovery of an asset not returned. "Written-down value" is the net book value on the
   // leaver's last working day (answers 2713, 2820, from the category's depreciation; without one HR decides).
@@ -294,9 +306,28 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // M05 E2 (§9): when finance checks claims, how old a bill may be before it needs that check, and above what claim
   // total the cost-centre owner approves too.
   'expense.finance_audit': { label: 'Expenses: finance check of claims', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'flagged_only', 'all', 'sample_10pct'], default: 'flagged_only' },
-  'expense.claim_window_days': { label: 'Expenses: bills older than this many days need the finance check', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '60', '90', '180'], default: '60' },
+  // Answer 3303 (4): 'refuse_N' refuses a bill older than N days instead (keeps GST input credit inside the return window).
+  'expense.claim_window_days': { label: 'Expenses: bills older than this many days need the finance check', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '60', '90', '180', 'refuse_30', 'refuse_60', 'refuse_90', 'refuse_180'], labels: { '30': '30 days: finance check', '60': '60 days: finance check', '90': '90 days: finance check', '180': '180 days: finance check', refuse_30: '30 days: refused', refuse_60: '60 days: refused', refuse_90: '90 days: refused', refuse_180: '180 days: refused' }, default: '60' },
   // Answer 3305 (6): finance may add a claim for someone without a login (off: everyone claims for themselves).
   'expense.claim.on_behalf': { label: 'Expenses: finance adds claims for people without a login', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'no_login'], default: 'off' },
+  // Answer 3303 (1): whether the employee may still withdraw a claim once an approver has approved it (allowed: today's behaviour).
+  'expense.claim.withdraw_after_approval': { label: 'Expenses: an employee may withdraw a claim after an approver has approved it', scopes: ['tenant', 'legal_entity'], dated: false, values: ['allowed', 'blocked'], labels: { allowed: 'Allowed', blocked: 'Not after the first approval' }, default: 'allowed' },
+  // Answer 3303 (10): a claim as one PDF with its bills and the GST split, for the person claiming, the approvers and finance (off by default).
+  'expense.claim.pdf': { label: 'Expenses: download a claim as one PDF with its bills, for the audit file', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // Answer 3313 (2): split one bill across categories; each part its own GST and policy check, the parts adding up to the bill (off by default).
+  'expense.itemize': { label: 'Expenses: split one bill into parts across categories', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // Answer 3313 (3): add several lines from a grid; each row checked as if added alone (off by default).
+  'expense.bulk_add': { label: 'Expenses: add several lines at once from a grid', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // Answer 3303 (5): remind people weekly of saved spends not yet on a claim (off by default).
+  'expense.saved_items.reminder': { label: 'Expenses: remind people of saved spends not yet on a claim', scopes: ['tenant'], dated: false, values: ['off', 'weekly'], labels: { off: 'Off', weekly: 'Every week' }, default: 'off' },
+  // Answer 3303 (7): petty cash boxes with a named holder, top-ups, spends with bills and a monthly reconcile (off by default).
+  'expense.petty_cash': { label: 'Expenses: petty cash boxes', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // Answer 3303 (13): WhatsApp messages when a claim is approved, rejected or paid, to people who said yes (off by default; needs the company WhatsApp channel).
+  'expense.whatsapp': { label: 'Expenses: WhatsApp messages when a claim is approved, rejected or paid (each person chooses)', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // Answer 3313 (1): budgets per category, department, cost centre or person; warn (a flag for the approver) by default, or refuse claims over the budget.
+  'expense.budget.check': { label: 'Expenses: budgets: flag claims that near or pass a budget, or refuse claims over it', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'warn', 'block'], labels: { off: 'Off', warn: 'Flag for the approver', block: 'Refuse over the budget' }, default: 'warn' },
+  // Answer 3313 (1): how full a budget is (percent) when the approver is warned.
+  'expense.budget.warn_pct': { label: 'Expenses: budgets: warn when a budget is this full (percent)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['50', '60', '70', '75', '80', '85', '90', '95', '100'], default: '80' },
   'expense.cc_owner_above': { label: 'Expenses: the cost-centre owner also approves claims above', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '10000', '25000', '50000', '100000'], default: 'off' },
   // Batch E3 (M05 §10.1 – §10.2, §11.3): how approved claims are paid, the payroll cut-off, and recovering overdue advances.
   'expense.route.default': { label: 'Expenses: approved claims are paid', scopes: ['tenant', 'legal_entity'], dated: false, values: ['payroll', 'payout'], default: 'payroll' },
@@ -307,9 +338,21 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'expense.advance.enabled': { label: 'Expenses: employees can ask for advances', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on', labels: { on: 'Allowed', off: 'Switched off' } },
   'expense.advance.cap': { label: 'Expenses: the most one advance can be', scopes: ['tenant', 'legal_entity', 'grade'], dated: false, values: ['off', '5000', '10000', '25000', '50000', '100000', '200000'], default: 'off', labels: { off: 'No limit' } },
   'expense.advance.settle_days': { label: 'Expenses: a trip advance is settled within this many days of the trip ending', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '15', '30', '45'], default: '15' },
+  // Answer 3303 (2): flag a trip claim's line dated outside the trip by more than these days (off: not checked).
+  'expense.trip.date_grace_days': { label: 'Expenses: flag trip claim lines dated outside the trip, allowing this many days either side', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '0', '1', '2', '3', '7'], labels: { off: 'Not checked' }, default: 'off' },
+  // Answer 3303 (6): trips sent with less notice are flagged to the approver (off: not checked).
+  'expense.trip.notice_days_domestic': { label: 'Expenses: days of notice asked for a domestic trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
+  // Answer 3303 (6): trips sent with less notice are flagged to the approver (off: not checked).
+  'expense.trip.notice_days_international': { label: 'Expenses: days of notice asked for an international trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
+  // Answer 3303 (3): a trip claim gets its per diem lines from the trip's legs and city tiers (off: typed by hand).
+  'expense.trip.per_diem_auto': { label: 'Expenses: add the per diem to a trip claim from the trip legs and city tiers', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3303 (12): for categories the per diem covers (e.g. meals): per diem only on trip claims (default), or either the per diem or the bills, day by day.
+  'expense.trip.per_diem_or_actuals': { label: 'Expenses: for categories the per diem covers, allow per diem only, or either per diem or actual bills for a day', scopes: ['tenant', 'legal_entity'], dated: false, values: ['per_diem_only', 'either'], labels: { per_diem_only: 'Per diem only', either: 'Per diem or the bills, per day' }, default: 'per_diem_only' },
   // Expenses round 2 (founder 3 Nov 2026): a rate the employee typed is flagged for the approver when it is further than
   // this from the company rate (was FX_TOLERANCE_PCT = 3 in code).
   'expense.fx_tolerance_pct': { label: 'Expenses: flag a typed exchange rate this far (%) from the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '5', '10'], default: '3' },
+  // Answer 3303 (11): the forex mark-up (bank mark-up plus GST, %) added to a foreign bill the employee paid, converted at the company rate. Off: none.
+  'expense.fx.markup_pct': { label: 'Expenses: forex mark-up (bank mark-up plus GST, %) added to foreign bills paid by the employee at the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '1', '1.5', '2', '2.5', '3', '3.5', '4', '5'], labels: { off: 'None' }, default: 'off' },
   'expense.gst.capture': { label: 'Expenses: capture GST for input credit', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // EXP-08 card statements (founder answer 3 Nov 2026): how close a claim line must be to a card line to be suggested,
   // how often an employee is reminded about a card line to explain, and how personal spend is recovered from salary.
@@ -321,6 +364,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Batch F item 30 (answer 2575): a goal with no check-in for this many days shows as "not updated" to the manager.
   'perf.goal.stale_days': { label: 'Performance: a goal shows as not updated after this many days without a check-in', scopes: ['tenant'], dated: false, values: ['14', '30', '45', '60'], default: '30' },
   'perf.goal.approval': { label: 'Performance: the manager approves a person’s goals', scopes: ['tenant'], dated: false, values: ['manager', 'none'], default: 'manager' },
+  // 3306 (1): goal weight rule, checked when goals go to the manager
+  'perf.goal.weight_rule': { label: 'Performance: goal weights when goals go to the manager', scopes: ['tenant'], dated: false, values: ['none', 'max_100', 'exact_100'], labels: { none: 'No rule', max_100: 'At most 100', exact_100: 'Exactly 100' }, default: 'none' },
+  // 3306 (7): supporting files on goal check-ins and self-review answers
+  'perf.review.attachments': { label: 'Performance: supporting files on check-ins and self reviews', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, up to 5 per check-in or answer' }, default: 'off' },
+  // 3306 (8): one daily email per reviewer listing the reviews waiting
+  'perf.notify.reviewer_digest': { label: 'Performance: a daily email to each reviewer with every review waiting for them', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, one email a day' }, default: 'off' },
   'perf.self_review.visible_to_manager': { label: 'Performance: the manager reads the self review', scopes: ['tenant'], dated: false, values: ['after_manager_draft', 'immediately'], default: 'after_manager_draft' },
   'perf.disagreement.days': { label: 'Performance: days after release to disagree with a review', scopes: ['tenant'], dated: false, values: ['7', '15', '30'], default: '15' },
   'perf.anonymity.min_responses': { label: 'Performance: fewest answers before anonymous feedback is shown (never below 3)', scopes: ['tenant'], dated: false, values: ['3', '4', '5'], default: '3' },
@@ -331,11 +380,25 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.calibration.guide_shares': { label: 'Performance: the company calibration guide (rating and share)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 400 }, default: 'Outstanding:10,Exceeds:20,Meets:55,Partly meets:10,Needs improvement:5' },
   'perf.calibration.guide_tolerance': { label: 'Performance: the company guide allows a band to differ by (points)', scopes: ['tenant'], dated: false, values: ['5', '10', '15', '20'], default: '10' },
   'perf.comp.budget_overrun': { label: 'Performance: a comp proposal over budget', scopes: ['tenant', 'legal_entity'], dated: false, values: ['extra_approval', 'block'], default: 'extra_approval' },
+  // 3306 (9): a hike entered as an amount, turned into a %
+  'perf.comp.entry': { label: 'Performance: how a merit increase is entered', scopes: ['tenant'], dated: false, values: ['pct', 'pct_or_amount'], labels: { pct: 'As a % only', pct_or_amount: 'As a % or an amount' }, default: 'pct' },
   'perf.pay_band.visible': { label: 'Performance: employees see their own pay band', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   'perf.pay_equity.flag_pct': { label: 'Performance: flag pay below the grade-and-role median by more than (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['5', '10', '15'], default: '10' },
   // PRF-08 / PRF-11 / PRF-12 (performance designs, builder 2): the choice each form starts with.
   'perf.feedback.default_visibility': { label: 'Performance: new feedback is shown to', scopes: ['tenant'], dated: false, values: ['private', 'recipient_only', 'with_hr'], default: 'private' },
+  // 3306 (3): company feedback categories
+  'perf.feedback.kinds': { label: 'Performance: feedback categories (comma list)', scopes: ['tenant'], dated: false, values: [], default: 'Praise,Suggestion', text: { maxLength: 400 } },
+  // 3306 (2): anonymous quick feedback
+  'perf.feedback.anonymous': { label: 'Performance: people may give quick feedback anonymously', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // 3306 (2): anonymous items show only once enough different people gave within this many days of each other
+  'perf.feedback.anonymous_window_days': { label: 'Performance: anonymous feedback shows once enough people gave within (days)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '90' },
   'perf.one_on_one.cadence_days': { label: 'Performance: a new 1:1 repeats every (days)', scopes: ['tenant'], dated: false, values: ['7', '14', '30'], default: '14' },
+  // 3306 (5): reason and file for a skill level raise
+  'perf.skill.raise_evidence': { label: 'Performance: a higher skill level needs', scopes: ['tenant'], dated: false, values: ['off', 'reason', 'reason_file'], labels: { off: 'Nothing extra', reason: 'A reason', reason_file: 'A reason and a file' }, default: 'off' },
+  // 3306 (6): tell the person when calibration changed their rating
+  'perf.calibration.tell_employee': { label: 'Performance: tell the person when calibration changes their rating', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, with the reason' }, default: 'off' },
+  // 3306 (10): the company names of the 9 boxes
+  'perf.nine_box.labels': { label: 'Performance: the names of the 9 boxes (nine, high performance first)', scopes: ['tenant'], dated: false, values: [], default: 'Future leader,High performer,Trusted professional,Growth talent,Core player,Effective,Rough diamond,Inconsistent,Under-performer', text: { maxLength: 400 } },
   // PRF-10 market data (founder answer 12): a salary survey older than this shows as stale on the comp sheet.
   'perf.comp.market_stale_months': { label: 'Performance: market data is out of date after (months)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['6', '12', '18', '24'], default: '12' },
   'perf.pip.extend_days': { label: 'Performance: an improvement plan is extended by (days)', scopes: ['tenant'], dated: false, values: ['15', '30', '45', '60'], default: '30' },
