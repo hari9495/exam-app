@@ -19,8 +19,18 @@ for (const theme of ['light', 'dark'] as const) {
       await page.waitForTimeout(s.id.includes('live-validation') ? 4000 : 800);
       await page.addScriptTag({ path: axePath });
       const violations = await page.evaluate(async () => {
-        // @ts-expect-error axe is injected above
-        const r = await window.axe.run(document.body, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] });
+        // Storybook's a11y addon can still be running its own axe after a slow play function: wait for it (5 s at most).
+        const run = async (tries: number): Promise<{ violations: unknown[] }> => {
+          try {
+            // @ts-expect-error axe is injected above
+            return await window.axe.run(document.body, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] });
+          } catch (e) {
+            if (tries <= 0 || !String(e).includes('Axe is already running')) throw e;
+            await new Promise((ok) => setTimeout(ok, 200));
+            return run(tries - 1);
+          }
+        };
+        const r = await run(25);
         return r.violations.map(
           (v: { id: string; nodes: { target: string[]; any: { message: string }[]; all: { message: string }[] }[] }) =>
             `${v.id}: ${v.nodes
