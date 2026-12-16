@@ -4,7 +4,7 @@ import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Spinner, useToast } from '@yukthix/ui';
 import { IssuedLettersRegister } from '@yukthix/ui/frame';
-import type { Letter, LetterTemplate, LetterTemplates, Signatory } from '@yukthix/ui/lifecycle';
+import type { CosignerInput, Letter, LetterTemplate, LetterTemplates, Signatory } from '@yukthix/ui/lifecycle';
 import { useAuth } from '../../../../../lib/auth-context';
 import { apiFetchBlob } from '../../../../../lib/api-client';
 import { decodeJwtPayload } from '../../../../../lib/jwt';
@@ -73,6 +73,36 @@ function Letters() {
                 const what = `${l.title.split(': ')[0]} for ${l.person ?? 'the person'}`;
                 toast({ tone: 'success', title: after.status === 'pending_approval' ? `${what} sent for approval` : after.status === 'issued' ? `${what} issued` : `${what} released` });
               },
+              ...(templates.data?.switches?.recall
+                ? {
+                    // Answer 3325 (1): recalled before anyone accepts it; the API refuses it once signed (409).
+                    onRecall: async (l: Letter, reason: string) => {
+                      await write('POST', `/letters/${encodeURIComponent(l.id)}/recall`, { reason });
+                      toast({ tone: 'success', title: `${l.referenceNo ?? 'The letter'} recalled` });
+                    },
+                  }
+                : {}),
+              ...(templates.data?.switches?.extend
+                ? {
+                    // Answer 3325 (2): a later accept-by date for a letter still waiting for acceptance.
+                    onExtend: async (l: Letter, acceptBy: string) => {
+                      await write('POST', `/letters/${encodeURIComponent(l.id)}/accept-by`, { acceptBy });
+                      toast({ tone: 'success', title: `${l.referenceNo ?? 'The letter'} now to be accepted by ${new Date(`${acceptBy}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` });
+                    },
+                  }
+                : {}),
+              ...(templates.data?.switches?.paperCopy
+                ? {
+                    // Answer 3325 (3): a scanned paper-signed copy, virus-scanned before anyone opens it.
+                    onPaperCopy: async (l: Letter, file: File) => {
+                      const form = new FormData();
+                      form.append('file', file);
+                      await write('POST', `/letters/${encodeURIComponent(l.id)}/paper-copy`, form);
+                      toast({ tone: 'success', title: `Paper-signed copy of ${l.referenceNo ?? 'the letter'} kept` });
+                    },
+                  }
+                : {}),
+              onDownloadPaper: (l: Letter) => download(l.id, 'paper', `${l.referenceNo ?? 'letter'}-signed-on-paper`),
               onRetryRender: async (l: Letter) => {
                 try {
                   const after = await write<Letter>('POST', `/letters/${encodeURIComponent(l.id)}/render`);
@@ -98,8 +128,9 @@ function Letters() {
                   const { blob } = await apiFetchBlob('/letters/preview', { method: 'POST', body: JSON.stringify({ letterType: t.letterType, personId, templateId: t.id }) }, accessToken ?? undefined);
                   return URL.createObjectURL(blob); // the issue sheet lets it go when it stops showing it
                 },
-                onIssue: async (personId: string, t: LetterTemplate, supersedes?: Letter) => {
-                  await write('POST', '/letters/issue', { letterType: t.letterType, personId, templateId: t.id, ...(supersedes ? { supersedesId: supersedes.id } : {}) });
+                onIssue: async (personId: string, t: LetterTemplate, supersedes?: Letter, cosigners?: CosignerInput[]) => {
+                  // Answer 3327: the template's extra signers, named in the sheet.
+                  await write('POST', '/letters/issue', { letterType: t.letterType, personId, templateId: t.id, ...(supersedes ? { supersedesId: supersedes.id } : {}), ...(cosigners?.length ? { cosigners } : {}) });
                   toast({ tone: 'success', title: `${supersedes ? 'Correction of ' : ''}${t.name} for ${nameOf(personId)} ${t.requiresApproval ? 'sent for approval' : 'issued'}` });
                 },
                 onBulk: () => router.push('/yx/people/letters/bulk'),

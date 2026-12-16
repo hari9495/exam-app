@@ -310,6 +310,7 @@ export const LONG_TEXT: Record<string, LongText> = {
   "people/documents.tsx › Message to ${first}": { kind: 'plain', why: "a one-line or short note" },
   "people/documents.tsx › Message to the employee": { kind: 'plain', why: "a one-line or short note (the design sample of the live 'Message to' box, which is plain)" },
   "people/documents.tsx › Reason": { kind: 'plain', why: "a short reason" },
+  "people/letter-cosign.tsx › Reason": { kind: 'plain', why: "a short reason (an extra signer declining, answer 3327)" },
   "people/exits.tsx › Anything you want your manager and HR to know": { kind: 'rich', why: "exit text: formatting only (no @mention or pictures; a resignation and interview notes are personal and confidential)" },
   "people/exits.tsx › Notes": { kind: 'rich', why: "exit text: formatting only (no @mention or pictures; a resignation and interview notes are personal and confidential)" },
   "people/exits.tsx › Reason": { kind: 'plain', why: "a short reason" },

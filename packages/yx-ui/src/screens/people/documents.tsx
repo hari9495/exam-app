@@ -28,7 +28,7 @@ import { MenuItem } from '../../components/menu';
 import { Icon, Text } from '../../components/foundations';
 import { formatBytes, formatDate } from '../../lib/format';
 import type { FieldClass,  } from './people-logic';
-import type { BulkLetterCheck, BulkLetterQuery, EditorParagraph, EditorRun, Letter as LiveLetter, LetterTemplate, LetterTemplates, QueueDocument } from './live/types';
+import type { BulkLetterCheck, BulkLetterQuery, CosignerInput, EditorParagraph, EditorRun, Letter as LiveLetter, LetterTemplate, LetterTemplates, QueueDocument } from './live/types';
 import { useToast } from '../../components/notify';
 import { ISSUED_LETTERS, MY_DOCS, TEMPLATES, VERIFY_QUEUE } from './people-data';
 import { ClassBadge, exportCsv, ListSkeleton, MeFrame, MePageFrame, PeopleFrame, useSay } from './people-kit';
@@ -350,7 +350,7 @@ export interface LiveLetters {
     /** The letter filled with the person's real data, as a preview PDF (an object URL). Refused while a field is blank. */
     onPreview: (personId: string, t: LetterTemplate) => Promise<string>;
     /** `supersedes`: the issued letter this one corrects (it then shows as superseded). */
-    onIssue: (personId: string, t: LetterTemplate, supersedes?: LiveLetter) => Promise<void>;
+    onIssue: (personId: string, t: LetterTemplate, supersedes?: LiveLetter, cosigners?: CosignerInput[]) => Promise<void>;
     onBulk: () => void;
     /** Opened from one person's record or the directory: the sheet starts with them chosen. */
     person?: string;
@@ -371,9 +371,153 @@ export interface LiveLetters {
   onRelease?: (l: LiveLetter) => Promise<void>;
   /** Stories: the release confirmation opens on this letter. */
   releaseOpen?: string;
+  /** Answer 3325 (1): recall an issued letter nobody has accepted yet, with the reason (the company switched it on). */
+  onRecall?: (l: LiveLetter, reason: string) => Promise<void>;
+  /** Answer 3325 (2): a later accept-by date (YYYY-MM-DD) for a letter still waiting for acceptance. */
+  onExtend?: (l: LiveLetter, acceptBy: string) => Promise<void>;
+  /** Stories and tests: today, for the earliest date offered. */
+  today?: Date;
+  /** Answer 3325 (3): keep a scanned paper-signed copy (PDF, JPG or PNG); resolves once stored. */
+  onPaperCopy?: (l: LiveLetter, file: File) => Promise<void>;
+  /** Answer 3325 (3): open the paper-signed copy (refused while its virus check runs). */
+  onDownloadPaper?: (l: LiveLetter) => Promise<void>;
 }
 
-const LETTER_STATE: Record<LiveLetter['status'], string> = { draft: 'Draft', discarded: 'Discarded', pending_approval: 'Pending approval', rejected: 'Not approved', held: 'Held', rendering: 'Being made', awaiting_signature: 'Waiting for signature', issued: 'Issued', superseded: 'Superseded', withdrawn: 'Withdrawn' };
+const LETTER_STATE: Record<LiveLetter['status'], string> = { draft: 'Draft', discarded: 'Discarded', pending_approval: 'Pending approval', rejected: 'Not approved', held: 'Held', rendering: 'Being made', awaiting_signature: 'Waiting for signature', issued: 'Issued', superseded: 'Superseded', withdrawn: 'Withdrawn', recalled: 'Recalled' };
+/** Answer 3327: where the extra signers stand once the person accepted (null: the letter has none). */
+const cosignText = (r: LiveLetter) => {
+  const s = r.cosigners;
+  if (!s?.length) return null;
+  const declined = s.find((x) => x.status === 'declined');
+  if (declined) return `Declined by the ${declined.role}${declined.declineReason ? `: ${declined.declineReason}` : ''}`;
+  if (r.completedAt) return `Signed by everyone ${formatDate(new Date(r.completedAt))}`;
+  const open = s.find((x) => x.status === 'open');
+  return open ? `Accepted; waiting for the ${open.role} (${open.step} of ${s.length})` : null;
+};
+/** Answer 3325: a letter still waiting for the person's acceptance (recall and extend apply only to these). */
+const waitingForAcceptance = (r: LiveLetter) => r.status === 'issued' && r.personSigns && !r.acceptedAt && r.signature?.status === 'open';
+/** Answer 3327: an extra signer's link is out (extend applies to their step too). */
+const waitingForCosigner = (r: LiveLetter) => r.status === 'issued' && Boolean(r.acceptedAt) && !r.completedAt && Boolean(r.cosigners?.some((x) => x.status === 'open'));
+
+/** Answer 3325 (1): why a letter is recalled; the person then sees it as recalled and can no longer accept it. */
+function RecallDialog({ letter, onRecall, onClose }: { letter: LiveLetter; onRecall: (l: LiveLetter, reason: string) => Promise<void>; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  const short = reason.trim().length < 3;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Recall ${letter.referenceNo ?? 'this letter'}?`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" loading={busy} onClick={() => (setTried(true), short ? undefined : void run(async () => (await onRecall(letter, reason.trim()), onClose())))}>
+            Recall letter
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">
+          {letter.acceptedAt
+            ? `${letter.person ?? 'The person'} and any extra signer who signed are told it is recalled, and the waiting signer's link stops working. It stays in the register with your reason, for the audit. To send a changed letter, issue a new one.`
+            : `${letter.person ?? 'The person'} is told it is recalled and can no longer accept it. It stays in the register with your reason, for the audit. To send a changed letter, issue a new one.`}
+        </Text>
+        <FormField id="letter-recall" label="Reason" required error={tried && short ? 'Say why it is recalled (3 characters or more).' : undefined}>
+          <TextArea rows={3} value={reason} onChange={setReason} maxLength={500} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not recalled">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Answer 3325 (2): a later accept-by date; reminders go on to it, and HR is told again if it passes. */
+function ExtendDialog({ letter, today, onExtend, onClose }: { letter: LiveLetter; today: Date; onExtend: (l: LiveLetter, acceptBy: string) => Promise<void>; onClose: () => void }) {
+  const was = letter.acceptBy ? new Date(`${letter.acceptBy}T00:00:00`) : null;
+  const from = was && was > today ? was : today;
+  const earliest = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+  const [on, setOn] = useState<Date | null>(null);
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`New accept-by date for ${letter.referenceNo ?? 'this letter'}`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => (setTried(true), on ? void run(async () => (await onExtend(letter, dayKey(on)), onClose())) : undefined)}>
+            Save date
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">{`${letter.person ?? 'The person'} is reminded until the new date. If it passes, you are told again.${was ? ` Now: ${formatDate(was)}.` : ''}`}</Text>
+        <FormField id="letter-extend" label="Accept by" required error={tried && !on ? `Choose a day from ${formatDate(earliest)}.` : undefined}>
+          <DatePicker value={on} onChange={setOn} min={earliest} aria-label="Accept by" />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Date not changed">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Answer 3325 (3): a scanned paper-signed copy, kept once; a waiting acceptance closes as signed on paper. */
+function PaperCopyDialog({ letter, onPaperCopy, onClose }: { letter: LiveLetter; onPaperCopy: (l: LiveLetter, file: File) => Promise<void>; onClose: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  const waiting = waitingForAcceptance(letter);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Paper-signed copy of ${letter.referenceNo ?? 'this letter'}`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => (setTried(true), file ? void run(async () => (await onPaperCopy(letter, file), onClose())) : undefined)}>
+            Keep copy
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">{waiting ? `${letter.person ?? 'The person'} signed it on paper: the letter shows as signed on paper, and the request to accept it in YukthiX closes. A copy is kept once and cannot be replaced.` : 'The scan is kept with the letter, once. It is checked for viruses before anyone opens it.'}</Text>
+        <FormField id="letter-paper" label="Scanned copy" required error={tried && !file ? 'Add the scanned copy.' : undefined}>
+          <FileUpload id="letter-paper" upload={async (f) => setFile(f)} accept={['.pdf', '.jpg', '.jpeg', '.png']} maxSize={20 * 1024 * 1024} multiple={false} onItemsChange={(items) => items.length === 0 && setFile(null)} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Copy not kept">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** One call at a time, with its error in plain words. */
+function useRunOnce() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
 const LANGUAGE = new Intl.DisplayNames(['en'], { type: 'language' });
 
 type LetterPreview = { url: string } | { missing: Record<string, string> } | { failed: string } | null;
@@ -429,7 +573,18 @@ function IssueLetterSheet({ issue, open, onOpenChange, correcting, reviewing }: 
   // The sheet owns the preview's object URL: let go when another replaces it or the sheet closes.
   const shownUrl = preview && 'url' in preview ? preview.url : null;
   useEffect(() => () => void (shownUrl && URL.revokeObjectURL(shownUrl)), [shownUrl]);
-  const issueEarly = useTooEarly([...(!who ? [{ fieldId: 'dl-who', message: 'Choose the employee.' }] : []), ...(!chosen && !draft ? [{ fieldId: 'dl-tpl', message: 'Choose the template.' }] : [])]);
+  // Answer 3327: the template's extra signers, named here (name, email, mobile), in its order.
+  const roles = draft ? [] : (chosen?.cosignerRoles ?? []);
+  const [cosigners, setCosigners] = useState<CosignerInput[]>([]);
+  const signerAt = (i: number) => cosigners[i] ?? { name: '', email: '', mobile: '' };
+  const setSigner = (i: number, x: Partial<CosignerInput>) => setCosigners((all) => roles.map((_, j) => (j === i ? { ...signerAt(j), ...x } : signerAt(j))));
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const signerErrors = roles.flatMap((role, i) => [
+    ...(signerAt(i).name.trim().length < 2 ? [{ fieldId: `dl-cs-${i}-name`, message: `Enter the ${role}'s name.` }] : []),
+    ...(!EMAIL.test(signerAt(i).email.trim()) ? [{ fieldId: `dl-cs-${i}-email`, message: `Enter the ${role}'s email.` }] : []),
+    ...(signerAt(i).mobile?.trim() && !/^\+?[0-9 ]{8,16}$/.test(signerAt(i).mobile!.trim()) ? [{ fieldId: `dl-cs-${i}-mobile`, message: 'Enter the mobile number with its country code, digits only.' }] : []),
+  ]);
+  const issueEarly = useTooEarly([...(!who ? [{ fieldId: 'dl-who', message: 'Choose the employee.' }] : []), ...(!chosen && !draft ? [{ fieldId: 'dl-tpl', message: 'Choose the template.' }] : []), ...signerErrors]);
   const { say } = useSay();
   const issueIt = async () => {
     if (issueEarly.stop() || !who || (!chosen && !draft)) return;
@@ -437,7 +592,9 @@ function IssueLetterSheet({ issue, open, onOpenChange, correcting, reviewing }: 
     setBusy(true);
     setFailed(null);
     try {
-      await (draft ? reviewing!.onIssue(draft) : issue!.onIssue(who, chosen!, correcting ?? undefined));
+      await (draft ? reviewing!.onIssue(draft) : (roles.length
+        ? issue!.onIssue(who, chosen!, correcting ?? undefined, roles.map((_, i) => ({ name: signerAt(i).name.trim(), email: signerAt(i).email.trim(), mobile: signerAt(i).mobile?.trim() || null })))
+        : issue!.onIssue(who, chosen!, correcting ?? undefined)));
       onOpenChange(false);
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'That did not work. Try again.');
@@ -503,6 +660,26 @@ function IssueLetterSheet({ issue, open, onOpenChange, correcting, reviewing }: 
             </div>
           )
         )}
+        {roles.length > 0 && (
+          <Card title="Extra signers">
+            <div className="yx-ppl__stack">
+              <Text size="sm" tone="secondary" as="p">{`After ${person?.label.split(' ')[0] ?? 'the person'} accepts, each signs in this order with a link and a code sent to their email. They see only this letter.`}</Text>
+              {roles.map((role, i) => (
+                <div key={role} className="yx-ppl__form">
+                  <FormField id={`dl-cs-${i}-name`} label={`${role}: name`} required error={issueEarly.errorOf(`dl-cs-${i}-name`)}>
+                    <TextField value={signerAt(i).name} onChange={(v) => setSigner(i, { name: v })} maxLength={150} />
+                  </FormField>
+                  <FormField id={`dl-cs-${i}-email`} label={`${role}: email`} required error={issueEarly.errorOf(`dl-cs-${i}-email`)}>
+                    <TextField type="email" value={signerAt(i).email} onChange={(v) => setSigner(i, { email: v })} maxLength={254} />
+                  </FormField>
+                  <FormField id={`dl-cs-${i}-mobile`} label={`${role}: mobile`} optional error={issueEarly.errorOf(`dl-cs-${i}-mobile`)}>
+                    <TextField type="tel" value={signerAt(i).mobile ?? ''} onChange={(v) => setSigner(i, { mobile: v })} maxLength={20} />
+                  </FormField>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
         {chosen?.requiresApproval && !(preview && 'missing' in preview) && (
           <Card title="Approval before issue">
             <ApprovalTimeline steps={[{ id: 'prepared', label: 'Prepared', status: 'done', approver: 'You', at: new Date() }, { id: 'signatory', label: 'Signatory', status: 'current', approver: issue?.approverFor(person?.legalEntityId ?? null) ?? 'A company admin' }]} />
@@ -528,6 +705,10 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
   const [discardFailed, setDiscardFailed] = useState<string | null>(null);
   // PPL-28: the held letter whose release is being confirmed.
   const [releasing, setReleasing] = useState<LiveLetter | null>(() => live.rows.find((r) => r.id === live.releaseOpen) ?? null);
+  // Answer 3325: the waiting letter being recalled, or given a later accept-by date.
+  const [recalling, setRecalling] = useState<LiveLetter | null>(null);
+  const [extending, setExtending] = useState<LiveLetter | null>(null);
+  const [papering, setPapering] = useState<LiveLetter | null>(null);
   const failedRows = live.rows.filter((r) => r.status === 'rendering' && r.renderError);
   const discard = async () => {
     setDiscardTried(true);
@@ -558,8 +739,10 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
     { key: 'type', header: 'Letter', value: (r) => r.title.split(': ')[0], groupable: true, width: 190 },
     { key: 'to', header: 'To', type: 'person', value: (r) => r.person ?? '', person: (r) => ({ name: r.person ?? '' }), width: 200 },
     { key: 'issued', header: 'Issued', type: 'date', value: (r) => (r.issuedAt ? new Date(r.issuedAt) : null), width: 130 },
-    { key: 'esign', header: 'Signature', value: (r) => (!r.personSigns ? 'Not needed' : r.acceptedAt ? `Accepted ${formatDate(new Date(r.acceptedAt))}` : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
-    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" ? 'danger' : 'warning'), width: 170 },
+    { key: 'esign', header: 'Signature', value: (r) => (r.paperAt && r.personSigns ? `Signed on paper ${formatDate(new Date(r.paperAt))}` : r.status === 'recalled' ? `Recalled${r.recall?.reason ? `: ${r.recall.reason}` : ''}` : !r.personSigns ? 'Not needed' : r.acceptedAt ? (cosignText(r) ?? `Accepted ${formatDate(new Date(r.acceptedAt))}`) : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
+    // Answer 3318 (1): the accept-by date of a letter waiting for acceptance; past it, the status says Overdue.
+    { key: 'acceptBy', header: 'Accept by', type: 'date', value: (r) => (r.acceptBy && !r.acceptedAt ? new Date(`${r.acceptBy}T00:00:00`) : null), width: 130 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : r.overdue ? 'Overdue' : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' || v === 'Recalled' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" || v === 'Overdue' ? 'danger' : 'warning'), width: 170 },
   ];
   return (
     <PeopleFrame active="Documents & letters">
@@ -624,6 +807,18 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
                   </MenuItem>
                 )}
                 {r.status === 'issued' && live.issue && <MenuItem onSelect={() => startIssue(r)}>Issue a correction</MenuItem>}
+                {live.onExtend && (waitingForAcceptance(r) || waitingForCosigner(r)) && <MenuItem onSelect={() => setExtending(r)}>Extend accept-by date</MenuItem>}
+                {live.onPaperCopy && r.status === 'issued' && !r.paperAt && !r.acceptedAt && <MenuItem icon={Upload} onSelect={() => setPapering(r)}>Add paper-signed copy</MenuItem>}
+                {live.onDownloadPaper && r.paperAt && (
+                  <MenuItem icon={Download} onSelect={() => void live.onDownloadPaper!(r).catch((e: unknown) => toast({ tone: 'error', title: e instanceof Error ? e.message : 'That did not open. Try again.' }))}>
+                    Download paper-signed copy
+                  </MenuItem>
+                )}
+                {live.onRecall && (waitingForAcceptance(r) || waitingForCosigner(r)) && (
+                  <MenuItem destructive onSelect={() => setRecalling(r)}>
+                    Recall letter
+                  </MenuItem>
+                )}
               </>
             ) : r.status === 'draft' && live.draft ? (
               <>
@@ -658,6 +853,9 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
         </div>
       )}
       {live.issue && <IssueLetterSheet key={sheet} issue={live.issue} open={issuing} onOpenChange={setIssuing} correcting={correcting} />}
+      {live.onRecall && recalling && <RecallDialog key={recalling.id} letter={recalling} onRecall={live.onRecall} onClose={() => setRecalling(null)} />}
+      {live.onPaperCopy && papering && <PaperCopyDialog key={papering.id} letter={papering} onPaperCopy={live.onPaperCopy} onClose={() => setPapering(null)} />}
+      {live.onExtend && extending && <ExtendDialog key={extending.id} letter={extending} today={live.today ?? new Date()} onExtend={live.onExtend} onClose={() => setExtending(null)} />}
       {live.draft && reviewing && <IssueLetterSheet key={reviewing.id} issue={live.issue} open onOpenChange={(o) => !o && setReviewing(null)} reviewing={{ letter: reviewing, onPreview: live.draft.onPreview, onIssue: live.draft.onIssue }} />}
       {live.onRelease && (
         <ConfirmDialog
@@ -1088,6 +1286,8 @@ export interface LiveLetterTemplates {
   /** The test render as a PDF URL, sample data or a real person; seeing it allows switching the template on. */
   onTestRender: (t: LetterTemplate, personId: string | null) => Promise<string>;
   onStatus: (t: LetterTemplate, status: 'active' | 'retired') => Promise<void>;
+  /** Answer 3327: the template's extra signers' roles, in signing order (offered when the company switched them on). */
+  onCosigners?: (t: LetterTemplate, roles: string[]) => Promise<void>;
   /** letter.signatory.manage: who signs, in a drawer the page renders (children). */
   onSignatories?: () => void;
   /** The list's address: the workspace's breadcrumb leads back to it. */
@@ -1199,9 +1399,46 @@ const BLANK_LETTER = toHtml(
 
 type Workspace = { t: LetterTemplate | null; spec: TemplateSpec; tab: TemplateTab };
 
+/** Answer 3327: up to 2 extra signers after the person accepts, by role, in the order they sign. */
+function CosignerRolesDialog({ t, onSave, onClose }: { t: LetterTemplate; onSave: (t: LetterTemplate, roles: string[]) => Promise<void>; onClose: () => void }) {
+  const [roles, setRoles] = useState<[string, string]>([t.cosignerRoles?.[0] ?? '', t.cosignerRoles?.[1] ?? '']);
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  const short = (r: string) => r.trim().length > 0 && r.trim().length < 2;
+  const bad = short(roles[0]) || short(roles[1]) || (!roles[0].trim() && Boolean(roles[1].trim()));
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Extra signers of ${t.name}`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => (setTried(true), bad ? undefined : void run(async () => (await onSave(t, roles.map((r) => r.trim()).filter(Boolean)), onClose())))}>
+            Save signers
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">After the person accepts, each extra signer gets an email link in this order and signs with a one-time code. HR names them when issuing. Leave both empty for none.</Text>
+        <FormField id="tpl-cs-1" label="First signer's role" optional helper="For example: Reporting manager" error={tried && short(roles[0]) ? 'A role needs 2 characters or more.' : undefined}>
+          <TextField value={roles[0]} onChange={(v) => setRoles([v, roles[1]])} maxLength={60} />
+        </FormField>
+        <FormField id="tpl-cs-2" label="Second signer's role" optional error={tried && (short(roles[1]) || (!roles[0].trim() && roles[1].trim())) ? (short(roles[1]) ? 'A role needs 2 characters or more.' : 'Fill the first signer first.') : undefined}>
+          <TextField value={roles[1]} onChange={(v) => setRoles([roles[0], v])} maxLength={60} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not saved">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
 // PPL-29 · list, live: the designed list with the API's templates; a row opens the designed workspace.
 function LiveTemplatesList({ live }: { live: LiveLetterTemplates }) {
   const [ws, setWs] = useState<Workspace | null>(null);
+  const [cosigning, setCosigning] = useState<LetterTemplate | null>(null);
   const [starting, setStarting] = useState<'new' | 'upload' | null>(null);
   const { toast } = useToast();
   const d = live.data;
@@ -1233,6 +1470,7 @@ function LiveTemplatesList({ live }: { live: LiveLetterTemplates }) {
     { key: 'languages', header: 'Languages', value: (r) => LANGUAGE.of(r.language) ?? r.language, width: 150 },
     { key: 'version', header: 'Version', type: 'number', value: (r) => r.version, width: 90 },
     { key: 'approval', header: 'Before issue', value: (r) => (r.requiresApproval ? 'Approval' : 'Instant'), width: 120 },
+    ...(live.onCosigners && d?.switches?.cosigners ? [{ key: 'cosigners', header: 'Extra signers', value: (r: LetterTemplate) => r.cosignerRoles?.join(', ') || '-', width: 200 }] : []),
     { key: 'status', header: 'Status', type: 'status', value: (r) => TEMPLATE_STATE[r.status], statusTone: (v) => (v === 'Active' ? 'success' : 'neutral'), width: 110 },
   ];
   return (
@@ -1278,6 +1516,7 @@ function LiveTemplatesList({ live }: { live: LiveLetterTemplates }) {
               >
                 Duplicate
               </MenuItem>
+              {live.onCosigners && d?.switches?.cosigners && r.personSigns && <MenuItem onSelect={() => setCosigning(r)}>Extra signers</MenuItem>}
               {r.status === 'active' && <MenuItem onSelect={() => void act(`${r.name} is no longer used`, () => live.onStatus(r, 'retired'))}>Stop using</MenuItem>}
               {r.status === 'retired' && <MenuItem onSelect={() => void act(`${r.name} is in use again`, () => live.onStatus(r, 'active'))}>Use again</MenuItem>}
               {r.source === 'starter' && d?.starters.some((s) => s.letterType === r.letterType && s.update) && (
@@ -1286,6 +1525,17 @@ function LiveTemplatesList({ live }: { live: LiveLetterTemplates }) {
             </>
           )}
           empty={<EmptyState title="No templates" description="Start from the starter library or upload a Word letter." action={<Button variant="primary" onClick={() => setStarting('new')}>Open starter library</Button>} />}
+        />
+      )}
+      {live.onCosigners && cosigning && (
+        <CosignerRolesDialog
+          key={cosigning.id}
+          t={cosigning}
+          onSave={async (t, roles) => {
+            await live.onCosigners!(t, roles);
+            toast({ tone: 'success', title: roles.length ? `${t.name}: ${roles.join(' then ')} sign after the person` : `${t.name} has no extra signers` });
+          }}
+          onClose={() => setCosigning(null)}
         />
       )}
       {starting && d && (
@@ -1869,7 +2119,7 @@ function liveRows(live: LiveMyDocuments, soon: string): LiveDoc[] {
     kind: l.letterType.includes('certificate') ? 'Certificate' : 'Letter',
     date: at(l.issuedAt),
     size: l.size ?? null,
-    status: l.status === 'superseded' ? 'Superseded' : l.signature?.status === 'open' ? 'Waiting for your acceptance' : l.acceptedAt ? 'Accepted' : 'Issued',
+    status: l.status === 'superseded' ? 'Superseded' : l.status === 'recalled' ? 'Recalled' : l.signature?.status === 'open' ? `Waiting for your acceptance${l.acceptBy ? ` by ${formatDate(new Date(`${l.acceptBy}T00:00:00`))}` : ''}` : l.acceptedAt ? 'Accepted' : 'Issued',
     src: { kind: 'letter', letter: l },
   }));
   const pay = live.pay.map<LiveDoc>((d) => ({ id: `p-${d.id}`, name: d.title, kind: PAY_KIND[d.kind] ?? d.kindLabel, date: at(d.issuedAt), size: d.size ?? null, status: d.status === 'superseded' ? 'Superseded' : d.status === 'issued' ? 'Published' : 'Being signed', src: { kind: 'pay', doc: d } }));
@@ -1879,7 +2129,8 @@ function liveRows(live: LiveMyDocuments, soon: string): LiveDoc[] {
 
 const shareable = (s: MyDocSource) => (s.kind === 'letter' ? s.letter.status === 'issued' : s.kind === 'pay' && s.doc.status === 'issued');
 const idOf = (s: MyDocSource) => (s.kind === 'letter' ? s.letter.id : s.doc.id);
-const hasFile = (s: MyDocSource) => (s.kind === 'upload' ? s.doc.file?.scanStatus === 'clean' : true);
+// A recalled letter (answer 3325 (1)) is no longer opened by the person.
+const hasFile = (s: MyDocSource) => (s.kind === 'upload' ? s.doc.file?.scanStatus === 'clean' : s.kind === 'letter' ? s.letter.status !== 'recalled' : true);
 const codeOf = (s: MyDocSource) => (s.kind === 'letter' ? s.letter.verifyCode : s.kind === 'pay' ? s.doc.verifyCode : null);
 
 function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {
@@ -1964,7 +2215,8 @@ function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {
                   Read and accept
                 </MenuItem>
               ),
-              s.kind === 'letter' && s.letter.signature?.status === 'signed' && (
+              // Signed on paper (answer 3325 (3)): no accepted copy was made in YukthiX.
+              s.kind === 'letter' && s.letter.signature?.status === 'signed' && !s.letter.paperAt && (
                 <MenuItem key="accepted" icon={Download} onSelect={() => void live.onDownload(s, 'acceptance').catch(fail)}>
                   Download accepted copy
                 </MenuItem>

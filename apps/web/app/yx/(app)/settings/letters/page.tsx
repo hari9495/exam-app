@@ -65,6 +65,10 @@ export default function YxLetterTemplatesPage() {
         onStatus: async (x, status) => {
           await write('POST', `${t(x)}/${status === 'active' ? 'activate' : 'retire'}`);
         },
+        // Answer 3327: the template's extra signers (the list offers it only when the company switched them on).
+        onCosigners: async (x, roles) => {
+          await write('POST', `${t(x)}/cosigners`, { roles });
+        },
         ...(canSign ? { onSignatories: () => setSigning(true) } : {}),
         listHref: '/yx/settings/letters',
         children: signing && (

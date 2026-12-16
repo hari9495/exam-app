@@ -70,6 +70,8 @@ export class LifecycleJobs implements OnModuleInit, OnModuleDestroy {
         // PPL-42: asked fresh copies that are due and not uploaded remind the person (then weekly).
         await this.reverification.remindSweep();
         await this.portal.remind();
+        // Answer 3318 (1): letters waiting for acceptance remind the person; overdue ones tell HR once.
+        await this.letters.acceptSweep();
         // Lifecycle 6e: absconding timelines (and their start from unauthorised absence), retirements and contract ends.
         await this.extras.abscondingSweep();
         await this.extras.policySweep();

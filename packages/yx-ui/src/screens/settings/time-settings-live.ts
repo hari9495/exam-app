@@ -332,6 +332,22 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Workflow Studio', key: 'custom.webforms.enabled', synonyms: ['web form', 'public form', 'embed'] },
     ],
   },
+  // Answers 3318, 3325, 3327: how letters are accepted (accept-by date and reminders), each off until HR switches it on.
+  '5.3': {
+    summary: 'Who signs letters is set on Letter templates. Here: how long people have to accept a letter, and the reminders before that.',
+    links: [],
+    related: [{ label: 'Letter templates and who signs', screenId: 'PPL-29' }, { label: 'Issued letters register', screenId: 'PPL-28' }],
+    settings: [
+      { section: 'Employee acceptance', key: 'letters.accept.reminders', synonyms: ['accept by', 'reminder', 'overdue letter'] },
+      { section: 'Employee acceptance', key: 'letters.accept.within_days', synonyms: ['accept by', 'deadline'] },
+      { section: 'Employee acceptance', key: 'letters.accept.remind_every_days', synonyms: ['reminder'] },
+      { section: 'Employee acceptance', key: 'letters.accept.code_channel', synonyms: ['OTP', 'SMS', 'text message', 'one-time code'] },
+      { section: 'Changing a sent letter', key: 'letters.recall.enabled', synonyms: ['recall', 'withdraw a letter', 'cancel a letter'] },
+      { section: 'Changing a sent letter', key: 'letters.extend.enabled', synonyms: ['extend', 'accept by', 'more time'] },
+      { section: 'Changing a sent letter', key: 'letters.paper_copy.enabled', synonyms: ['paper', 'wet signature', 'scanned copy', 'signed copy'] },
+      { section: 'Extra signers', key: 'letters.cosigners.enabled', synonyms: ['co-signer', 'witness', 'second signature', 'manager signs'] },
+    ],
+  },
   '5.7': {
     links: [],
     settings: [

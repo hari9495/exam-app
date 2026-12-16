@@ -142,6 +142,8 @@ export const MORE_SETTINGS_PAGES: [string, string, string, string][] = [
   ['1.8', 'Rules & automations', 'org', 'policies-rules-and-automations'],
   // S-8 (answer 1331): 5.1 has its own route (the type list and drawer), under the same folder.
   ['5.1', 'Document types', 'documents', 'document-types'],
+  // Answers 3318, 3325, 3327: 5.3's letter acceptance settings (who signs stays on Letter templates).
+  ['5.3', 'Signatories & e-sign', 'documents', 'signatories-and-e-sign'],
   ['5.4', 'Notifications', 'documents', 'notifications'],
   ['5.7', 'Policies', 'documents', 'policies'],
   ['8.6', 'Help and tips', 'account', 'analytics-status-and-tips'],
@@ -206,7 +208,7 @@ export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '4.12': [...payPage('4.12'), '/yx/payroll/accounting'],
   '5.1': morePage('5.1'),
   '5.2': ['/yx/settings/letters'],
-  '5.3': ['/yx/settings/letters'],
+  '5.3': [...morePage('5.3'), '/yx/settings/letters'],
   '5.4': [...morePage('5.4'), '/yx/settings/emails'],
   '5.5': ['/yx/settings/sms'],
   '5.7': [...morePage('5.7'), '/yx/desk/policy-admin'],

@@ -43,8 +43,9 @@ import { TimeOpsController } from '../time/time-ops.controller';
 import { CalendarFeedController, PublicCalendarFeedController } from '../time/calendar-feed.controller';
 import { CustomButtonsController } from '../custom-buttons/custom-buttons.controller';
 import { PublicWebFormsController, WebFormsController, webFormTracker } from '../web-forms/web-forms.controller';
+import { PublicLetterSignController } from '../documents/letters/letters.controller';
 import { WEB_FORM_POST_THROTTLE } from '../rate-limit-tiers';
-import { PUBLIC_API_THROTTLE } from '../rate-limit-tiers';
+import { PUBLIC_API_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
 
 // P02 YX-SEC-01: every HR endpoint declares its permission. The only exceptions are the routes open to the
 // implicit grants (YX-SEC-04: the person themselves, their managers, colleagues' Public fields) and public
@@ -228,6 +229,24 @@ describe('calendar feed (tier 3 item 90)', () => {
   });
   it("one's own link needs a signed-in session (JWT and permissions guards)", () => {
     expect((Reflect.getMetadata('__guards__', CalendarFeedController) as unknown[]).length).toBe(2);
+  });
+});
+
+describe('extra signers of a letter (answer 3327)', () => {
+  const proto = PublicLetterSignController.prototype as unknown as Record<string, object>;
+  it('the signing link has no sign-in and no key (the secret in the link is the key), only its rate limits', () => {
+    expect(Reflect.getMetadata('__guards__', PublicLetterSignController)).toBeUndefined();
+    expect(Reflect.getMetadata(PATH_METADATA, PublicLetterSignController)).toBe('public/letters/sign');
+    for (const m of ['view', 'file', 'code', 'sign', 'decline']) {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto[m])).toBeDefined();
+    }
+    for (const m of ['code', 'sign', 'decline']) expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto[m])).toBe(STRICT_AUTH_THROTTLE.default.limit);
+  });
+  it("HR's letter changes need letter.issue; template signers need letter.template.manage", () => {
+    const keys = (m: string) => Reflect.getMetadata(PERMISSIONS_KEY, (LettersController.prototype as unknown as Record<string, object>)[m]);
+    for (const m of ['recall', 'extend', 'paperCopy']) expect(keys(m)).toEqual(['letter.issue']);
+    expect(keys('cosignerRoles')).toEqual(['letter.template.manage']);
   });
 });
 

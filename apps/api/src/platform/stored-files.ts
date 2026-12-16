@@ -121,6 +121,7 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'sd_sla_timers.resumed_at': 'time',
   'signatories.signature_file_id': 'a files row (dropped with files)',
   'signature_requests.evidence': 'signing evidence',
+  'letter_cosigners.evidence': 'extra signer\'s signing evidence (time, IP, device, method)',
   'special_postings.source_ref': 'record id',
   'staff_notices.link_path': 'link in the app',
   'statutory_penalty_lines.paid_ref': 'payment id',
