@@ -300,6 +300,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Answer 3308 (4): the company clearance list: item, owner team, due day from the last working day.
   'exit.clearance.items': { label: 'Clearance items (item, owner team, due days from the last working day)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 3000 }, default: 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0' },
   // Answer 3308 (7): "clearance complete" to the leaver, manager and HR, and the last-day alumni sign-in notice.
+  // Answer 3246: the experience letter (the legal service certificate) is never held; it is issued this many days after
+  // the last day, whatever the clearance or HR's hold on the other letters.
+  'exit.experience_letter_days': { label: 'Exit: issue the experience letter this many days after the last day (never held)', scopes: ['tenant'], dated: false, values: Array.from({ length: 30 }, (_, i) => String(i + 1)), default: '10' },
   'exit.notices': { label: 'Exit notices (clearance complete; staff login closes, use the alumni sign-in)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // Answer 3308 (2): the company's exit reasons, each voluntary or involuntary (attrition splits by it); order as listed.
   'exit.reasons': { label: 'Exit reasons (reason and voluntary or involuntary)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 1500 }, default: 'A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary' },

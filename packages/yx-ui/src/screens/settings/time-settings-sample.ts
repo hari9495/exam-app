@@ -938,6 +938,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "exit.reasons": { "label": "Exit reasons (reason and voluntary or involuntary)", "values": [], "text": { "maxLength": 1500 }, "default": "A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary", "scopes": ["tenant"] },
   // Answer 3323 (2): a last working day on a weekend or holiday.
   "exit.lwd.non_working": { "label": "If the last working day by notice falls on a weekend or holiday (HR can still edit the date)", "values": ["keep", "previous", "next"], "labels": { "keep": "Keep as is", "previous": "Previous working day", "next": "Next working day" }, "default": "previous", "scopes": ["tenant", "legal_entity"] },
+  // Answer 3246: the experience letter is never held; issued N days after the last day.
+  "exit.experience_letter_days": { "label": "Exit: issue the experience letter this many days after the last day (never held)", "values": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30"], "default": "10", "scopes": ["tenant"] },
   "retirement.age": {
     "label": "Retirement age",
     "values": [

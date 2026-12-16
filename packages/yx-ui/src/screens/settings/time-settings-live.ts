@@ -529,6 +529,7 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Notice and resignation', key: 'exit.resignation.hr_recorded', synonyms: ['resignation by email', 'resignation letter', 'paper resignation'] },
       { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
+      { section: 'Notice and resignation', key: 'exit.experience_letter_days', synonyms: ['experience letter', 'service certificate', 'letters held'] },
       // Answer 3300 (1) / 3247: pause an employee with a company reason; what pay, leave credits and sign-in do.
       { section: 'Pause', key: 'people.pause.enabled', synonyms: ['pause', 'suspension', 'sabbatical', 'employee status'] },
       { section: 'Pause', key: 'people.pause.reasons', synonyms: ['pause reason', 'suspension', 'career break'] },
