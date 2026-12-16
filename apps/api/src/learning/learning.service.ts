@@ -31,6 +31,17 @@ const TYPE_LABEL: Record<string, string> = { self_paced: 'Self-paced', classroom
 const KIND_LABEL: Record<string, 'PDF' | 'Video' | 'Link' | 'SCORM' | 'Article' | 'Policy'> = { pdf: 'PDF', video: 'Video', link: 'Link', scorm: 'SCORM', article: 'Article', policy: 'Policy' };
 /** Kinds whose item opens a page (an https link, or a help article or policy in the app). */
 const OPENS = new Set(['link', 'article', 'policy']);
+
+/** Answer 3310 (14): article and policy items whose source is no longer published (retired, deleted or unpublished). */
+async function removedRefs(tx: Tx, org: string, items: { id: string; kind: string; refId: string | null }[]): Promise<Set<string>> {
+  const ids = (kind: string) => items.filter((i) => i.kind === kind && i.refId).map((i) => i.refId!);
+  const [articles, policies] = await Promise.all([
+    ids('article').length ? tx.sdKbArticle.findMany({ where: { organizationId: org, id: { in: ids('article') }, state: 'published', audience: { in: ['requesters', 'public'] }, deletedAt: null }, select: { id: true } }) : [],
+    ids('policy').length ? tx.policyVersion.findMany({ where: { organizationId: org, policyId: { in: ids('policy') }, status: 'published' }, select: { policyId: true } }) : [],
+  ]);
+  const live = new Set([...articles.map((a) => a.id), ...policies.map((p) => p.policyId)]);
+  return new Set(items.filter((i) => (i.kind === 'article' || i.kind === 'policy') && !live.has(i.refId!)).map((i) => i.id));
+}
 /** Answer 2781: the SCORM upload limits, company settings (defaults in scorm.ts). */
 const SCORM_SETTINGS = { maxZipMb: 'learning.scorm.max_zip_mb', maxUnzippedMb: 'learning.scorm.max_unzipped_mb', maxFiles: 'learning.scorm.max_files', maxRatio: 'learning.scorm.max_ratio' } as const;
 /** Courses that cost more than this carry a 12-month training bond the person accepts when asking (LRN-06). */
@@ -373,6 +384,7 @@ export class LearningService implements OnModuleInit {
       const content = contentOrigin();
       const playable = ['enrolled', 'in_progress', 'completed'].includes(e.status);
       // Answer 3310 (11): in a course done in order, an item opens once every item before it is done.
+      const removed = await removedRefs(tx, c.organizationId, items);
       const locked = (i: (typeof items)[number]) => course.itemsInOrder && e.status !== 'completed' && items.some((x) => x.position < i.position && !done.has(x.id));
       const scorm = (i: (typeof items)[number]) => {
         if (i.kind !== 'scorm') return null;
@@ -383,7 +395,7 @@ export class LearningService implements OnModuleInit {
       return {
         enrolment: { id: e.id, status: shownStatus({ status: e.status, dueOn: iso(e.dueOn) }, todayIst()), due: iso(e.dueOn), version: e.version },
         course: this.courseView(course, await this.company(tx, c)),
-        items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, done: done.has(i.id), locked: locked(i), url: OPENS.has(i.kind) && !locked(i) ? i.url : null, scorm: scorm(i) })),
+        items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, done: done.has(i.id), locked: locked(i), removed: removed.has(i.id), url: OPENS.has(i.kind) && !locked(i) && !removed.has(i.id) ? i.url : null, scorm: scorm(i) })),
         certificate: cert ? { id: cert.id, issued: iso(cert.issuedOn), expires: iso(cert.expiresOn) } : null,
         // Answer 3310 (15): a finished course may be rated once, while the company has course ratings on.
         canRate: e.status === 'completed' && (await settingFor(tx, c, 'learning.course_rating', ANY_ENTITY)) === 'on' && !(await tx.learningFeedback.count({ where: { organizationId: c.organizationId, enrolmentId: e.id, kind: 'course' } })),
@@ -597,9 +609,10 @@ export class LearningService implements OnModuleInit {
         if (!course) throw new NotFoundException('No such course.');
         const items = await tx.learningCourseItem.findMany({ where: { organizationId: c.organizationId, courseId }, orderBy: { position: 'asc' } });
         const files = await tx.file.findMany({ where: { organizationId: c.organizationId, id: { in: items.flatMap((i) => (i.fileId ? [i.fileId] : [])) } }, select: { id: true, fileName: true, scanStatus: true } });
+        const removed = await removedRefs(tx, c.organizationId, items);
         return {
           course: this.courseView(course, await this.company(tx, c)),
-          items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, url: i.url, file: files.find((f) => f.id === i.fileId)?.fileName ?? null, scormVersion: i.scormVersion })),
+          items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, url: i.url, file: files.find((f) => f.id === i.fileId)?.fileName ?? null, scormVersion: i.scormVersion, removed: removed.has(i.id) })),
         };
       });
     });

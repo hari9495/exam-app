@@ -71,4 +71,21 @@ describe('help article or policy as a course item', () => {
     await ue.click(screen.getByRole('button', { name: 'Open' }));
     expect(onOpenItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'i1', kind: 'Article' }));
   });
+
+  it('negative: a removed article says so in the player (Open is off) and the builder warns L&D', async () => {
+    const live: LivePlayer = {
+      state: 'ready',
+      onRetry: vi.fn(),
+      onOpenItem: vi.fn(),
+      onDone: vi.fn(async () => undefined),
+      onDownload: vi.fn(),
+      data: { enrolment: { id: 'e1', status: 'In progress', due: null }, course, items: [{ id: 'i1', title: 'Fire exits', kind: 'Article', minutes: 5, required: true, done: false, removed: true, url: null }], certificate: null },
+    };
+    const { unmount } = wrap(<LiveCoursePlayerScreen live={live} />);
+    expect(screen.getByText('This item was removed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
+    unmount();
+    wrap(<LiveCourseBuilderScreen live={builder({ data: { course: { ...course, status: 'published', version: 2, description: null, durationMinutes: 15, certificateMonths: 12 }, items: [{ id: 'i1', title: 'Fire exits', kind: 'Article', minutes: 5, required: true, url: '/yx/desk/help?article=12', file: null, removed: true }] } })} />);
+    expect(screen.getByText('Article no longer published: replace or remove')).toBeInTheDocument();
+  });
 });

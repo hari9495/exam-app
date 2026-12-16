@@ -845,6 +845,19 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     await add('arjunU', { title: 'Fire safety', kind: 'policy', refId: live }).expect(403);
     await add('adminB', { title: 'Fire safety', kind: 'policy', refId: live }).expect(404);
     await add('ldA', { title: 'Fire safety', kind: 'policy', refId: live }).expect(201);
-    expect((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.items).toEqual([expect.objectContaining({ title: 'Fire safety', kind: 'Policy', url: `/yx/desk/policies?policy=${live}` })]);
+    expect((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.items).toEqual([expect.objectContaining({ title: 'Fire safety', kind: 'Policy', url: `/yx/desk/policies?policy=${live}`, removed: false })]);
+    // A help article item; once the article is retired the builder warns and the learner sees it was removed.
+    const article = await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const space = await tx.sdKbSpace.create({ data: { organizationId: org.A.id, slug: `lib-${runId}`, name: 'Library', audience: 'requesters' } });
+      return tx.sdKbArticle.create({ data: { organizationId: org.A.id, spaceId: space.id, number: 9001, slug: `exits-${runId}`, audience: 'requesters', state: 'published', publishedVersion: 1, title: 'Fire exits' } });
+    });
+    await add('ldA', { title: 'Fire exits', kind: 'article', refId: article.id }).expect(201);
+    await api('ldA', 'post', `/learning/admin/courses/${id}/status`).send({ status: 'published', version: (await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.course.version }).expect(200);
+    const enrol = (await tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: ids.arjun, courseId: id, source: 'self', assignedOn: new Date(`${today}T00:00:00Z`), status: 'enrolled' } }))).id;
+    const items = async () => (await api('arjunU', 'get', `/learning/enrolments/${enrol}`).expect(200)).body.items as { title: string; url: string | null; removed: boolean }[];
+    expect((await items()).find((i) => i.title === 'Fire exits')).toMatchObject({ url: '/yx/desk/help?article=9001', removed: false });
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.sdKbArticle.update({ where: { id: article.id }, data: { state: 'retired' } }));
+    expect((await items()).find((i) => i.title === 'Fire exits')).toMatchObject({ url: null, removed: true });
+    expect(((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.items as { title: string; removed: boolean }[]).find((i) => i.title === 'Fire exits')!.removed).toBe(true);
   });
 });
