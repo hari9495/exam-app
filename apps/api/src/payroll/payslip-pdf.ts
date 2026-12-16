@@ -32,6 +32,8 @@ export interface SlipData {
   /** PPL-46: a split pay, each account with what it gets; replaces the single account. */
   bankSplit?: { label: string; last4: string; amount: string }[] | null;
   resultHash: string;
+  /** Answer 3300 (7): paid in another currency: the net in it, rupees for one unit and the rate's date. */
+  paidIn?: { currency: string; net: string; rupeesPerUnit: string; rateDate: string } | null;
 }
 
 const inr = (x: string) => Number(x).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -56,7 +58,10 @@ export function payslipValues(d: SlipData): Record<string, string> {
     deductions: list('deduction'),
     reimbursements: list('reimbursement'),
     grossPay: inr(d.gross),
-    netPay: inr(d.net),
+    // Answer 3300 (7): the rupee net stays the figure of record; the other currency is what reaches the bank.
+    netPay: d.paidIn
+      ? `${inr(d.net)} (paid as ${d.paidIn.currency} ${inr(d.paidIn.net)} at ${inr(d.paidIn.rupeesPerUnit)} rupees for 1 ${d.paidIn.currency}, rate of ${d.paidIn.rateDate}; PF, ESI, professional tax and income tax are worked out in rupees)`
+      : inr(d.net),
     bankAccount: d.bankSplit?.length ? d.bankSplit.map((b) => `${b.label} •••• ${b.last4} ${inr(b.amount)}`).join(' · ') : d.bankLast4 ? `•••• ${d.bankLast4}` : '—',
   };
 }

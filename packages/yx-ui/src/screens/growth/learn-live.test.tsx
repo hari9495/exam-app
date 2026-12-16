@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import type { Course } from './learn-me';
-import { LiveAssignmentRulesScreen, LiveComplianceScreen, LiveCourseBuilderScreen, LiveCoursePlayerScreen, LiveMyLearningScreen, TeamLearningScreen, fromConditions, cleanSkills, NEW_COURSE, type LiveBuilder, type LiveRules } from './learn-live';
+import { LiveAssignmentRulesScreen, LiveComplianceScreen, LiveCourseBuilderScreen, LiveCoursePlayerScreen, LiveMyLearningScreen, TeamLearningScreen, fromConditions, cleanSkills, planProblem, CourseDetailsFields, NEW_COURSE, type LiveBuilder, type LiveRules } from './learn-live';
 
 // Learning core, wired: My learning (LRN-01), the player (LRN-02), the builder (LRN-03), rules (LRN-07), compliance
 // (LRN-08) and the manager's team.
@@ -254,7 +254,80 @@ describe('Assignment rules (LRN-07)', () => {
     await ue.click(screen.getByRole('option', { name: 'Fire safety and evacuation' }));
     await waitFor(() => expect(within(drawer).getByText(/4 people match today; 3 don’t have a valid completion and will be enrolled when you save/)).toBeInTheDocument());
     await ue.click(within(drawer).getByRole('button', { name: 'Save rule' }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: 'Fire safety for everyone', courseId: 'c1', dueDays: 30, repeatMonths: 12, active: true, legalEntityIds: [], locationIds: [], departmentIds: [], designation: null }, null));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: 'Fire safety for everyone', courseId: 'c1', planId: null, dueDays: 30, repeatMonths: 12, active: true, legalEntityIds: [], locationIds: [], departmentIds: [], designation: null }, null));
+  });
+});
+
+describe('Answer 3300 (11): learning plans and course categories', () => {
+  const C = [{ value: 'c1', label: 'Plant walk' }, { value: 'c2', label: 'Machine guarding' }];
+  const PLAN = { id: 'p1', name: 'Plant starter', active: true, version: 1, steps: [{ courseId: 'c1', dueDays: 7, course: 'Plant walk' }, { courseId: 'c2', dueDays: 21, course: 'Machine guarding' }], rules: 0 };
+  const live = (o: Partial<LiveRules> = {}): LiveRules => ({ state: 'ready', onRetry: vi.fn(), rules: [], courses: C, entities: [], locations: [], departments: [], onPreview: vi.fn(async () => ({ matches: 2, toEnrol: 2 })), onSave: vi.fn(async () => undefined), plans: [PLAN], onSavePlan: vi.fn(async () => undefined), ...o });
+
+  it('a plan is in order: no empty steps, no repeats, no step due before the one above', () => {
+    expect(planProblem([])).toMatch(/at least one/);
+    expect(planProblem([{ courseId: 'c1', dueDays: null }])).toMatch(/every step/);
+    expect(planProblem([{ courseId: 'c1', dueDays: 7 }, { courseId: 'c1', dueDays: 9 }])).toMatch(/once/);
+    expect(planProblem([{ courseId: 'c1', dueDays: 21 }, { courseId: 'c2', dueDays: 7 }])).toMatch(/on or after/);
+    expect(planProblem([{ courseId: 'c1', dueDays: 7 }, { courseId: 'c2', dueDays: 7 }])).toBeNull();
+  });
+
+  it('a new plan: a wrong order is not saved; in order, it is', async () => {
+    const l = live();
+    wrap(<LiveAssignmentRulesScreen live={l} />);
+    await ue.click(screen.getByRole('button', { name: 'Learning plans' }));
+    let d = await screen.findByRole('dialog', { name: 'Learning plans' });
+    expect(within(d).getByText(/Plant walk \(day 7\) → Machine guarding \(day 21\)/)).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'New plan' }));
+    d = await screen.findByRole('dialog', { name: 'New learning plan' });
+    await ue.type(within(d).getByRole('textbox', { name: /Plan name/ }), 'Week one');
+    const step = (i: number) => within(within(d).getAllByRole('listitem')[i]!);
+    await ue.click(step(0).getByRole('combobox'));
+    await ue.click(screen.getByRole('option', { name: 'Machine guarding' }));
+    await ue.click(within(d).getByRole('button', { name: 'Add a course' }));
+    await ue.click(step(1).getByRole('combobox'));
+    await ue.click(screen.getByRole('option', { name: 'Plant walk' }));
+    await ue.clear(step(1).getByRole('textbox'));
+    await ue.type(step(1).getByRole('textbox'), '3');
+    await ue.click(within(d).getByRole('button', { name: 'Save plan' }));
+    expect(within(d).getByText('Each step is due on or after the step before it.')).toBeInTheDocument();
+    expect(l.onSavePlan).not.toHaveBeenCalled();
+    await ue.click(within(d).getByRole('button', { name: 'Move step 2 up' }));
+    await ue.clear(step(1).getByRole('textbox'));
+    await ue.type(step(1).getByRole('textbox'), '10');
+    await ue.click(within(d).getByRole('button', { name: 'Save plan' }));
+    await waitFor(() => expect(l.onSavePlan).toHaveBeenCalledWith({ name: 'Week one', steps: [{ courseId: 'c1', dueDays: 3 }, { courseId: 'c2', dueDays: 10 }], active: true }, null));
+  });
+
+  it('a rule assigns a plan instead of a course (no due days or repeat of its own); without plans the choice is not shown', async () => {
+    const l = live();
+    const { unmount } = wrap(<LiveAssignmentRulesScreen live={l} />);
+    await ue.click(screen.getAllByRole('button', { name: 'Add rule' })[0]);
+    const d = await screen.findByRole('dialog', { name: 'New assignment rule' });
+    await ue.type(within(d).getByRole('textbox', { name: /Rule name/ }), 'Starters');
+    await ue.click(within(d).getByRole('radio', { name: 'A learning plan' }));
+    expect(within(d).queryByRole('radiogroup', { name: 'Repeat' })).toBeNull();
+    await ue.click(within(d).getByRole('button', { name: 'Save rule' }));
+    expect(within(d).getByText('Choose the plan.')).toBeInTheDocument();
+    await ue.click(within(d).getByRole('combobox', { name: 'Learning plan' }));
+    await ue.click(screen.getByRole('option', { name: 'Plant starter' }));
+    await ue.click(within(d).getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => expect(l.onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Starters', courseId: null, planId: 'p1', repeatMonths: 0 }), null));
+    unmount();
+    wrap(<LiveAssignmentRulesScreen live={live({ plans: [], onSavePlan: undefined })} />);
+    expect(screen.queryByRole('button', { name: 'Learning plans' })).toBeNull();
+    await ue.click(screen.getAllByRole('button', { name: 'Add rule' })[0]);
+    expect(within(await screen.findByRole('dialog', { name: 'New assignment rule' })).queryByRole('radio', { name: 'A learning plan' })).toBeNull();
+  });
+
+  it("the course form offers the company's categories; none listed, no field", async () => {
+    const onChange = vi.fn();
+    const { unmount } = render(<CourseDetailsFields value={NEW_COURSE} onChange={onChange} categories={['Safety', 'Plant skills']} />);
+    await ue.click(screen.getByRole('combobox', { name: 'Category' }));
+    await ue.click(screen.getByRole('option', { name: 'Plant skills' }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ category: 'Plant skills' }));
+    unmount();
+    render(<CourseDetailsFields value={NEW_COURSE} onChange={onChange} />);
+    expect(screen.queryByRole('combobox', { name: 'Category' })).toBeNull();
   });
 });
 

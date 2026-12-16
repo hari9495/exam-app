@@ -39,6 +39,15 @@ export function useDocumentDownload() {
   };
 }
 
+/** Answer 3300 (10): one of my private locker files. */
+export function useLockerDownload() {
+  const { accessToken } = useAuth();
+  return async (id: string, fallbackName: string) => {
+    const { blob, filename } = await apiFetchBlob(`/documents/me/locker/${encodeURIComponent(id)}/file`, {}, accessToken ?? undefined);
+    saveBlob(blob, filename ?? fallbackName);
+  };
+}
+
 /** Complete, skip and (HR, on one person's checklist) upload, preview and issue actions on checklist tasks. */
 /**
  * Task actions. A journey record passes its person (or null when the viewer does not manage it); My checklist tasks

@@ -25,7 +25,7 @@ import { useRun } from '../org/org-kit';
 import { LivePicker } from '../desk/service-form';
 import { LEAVE_STATUS, LeaveStatusBadge } from './live/kit';
 import { LeaveHistoryDrawer, type LeaveHistoryPage, type LeaveHistoryQuery } from './leave-history-live';
-import type { ApplyForForm, HrBalances, PeersAway, HrLeaveHome, LeaveRequestDetailView, TeamLeaveHome, LeaveBalanceRow, LeaveInput, LeavePlan, LeaveRequestRow as LiveRequest, LedgerRow, LoadState, LongAbsenceCheck, LongAbsenceInput, LongAbsenceRow, MaternityCase, MyCompOff, MyEncashment, MyLeave, MyLeaveCard, PersonOption as LivePersonOption, TeamCalendar as LiveCalendarData } from './live/types';
+import type { ApplyForForm, HrBalances, PeersAway, HrLeaveHome, LeaveRequestDetailView, TeamLeaveHome, LeaveBalanceRow, LeaveInput, LeavePlan, LeaveRequestRow as LiveRequest, LedgerRow, LoadState, LongAbsenceCheck, LongAbsenceInput, LongAbsenceRow, MaternityCase, PauseSetup, MyCompOff, MyEncashment, MyLeave, MyLeaveCard, PersonOption as LivePersonOption, TeamCalendar as LiveCalendarData } from './live/types';
 import {
   BALANCES,
   CLAIM,
@@ -3533,7 +3533,7 @@ export const LEAVE_COLS: TableColumn<LeaveRequestRow>[] = [
    Live, leave v2 (29 Oct 2026): HR leave home, my leave card, comp-off claim, encashment, long absence.
    ===================================================================== */
 
-const ABSENCE_TITLE: Record<LongAbsenceRow['kind'], string> = { maternity: 'Maternity leave', sabbatical: 'Sabbatical', lwp: 'Long leave without pay' };
+const ABSENCE_TITLE: Record<LongAbsenceRow['kind'], string> = { maternity: 'Maternity leave', sabbatical: 'Sabbatical', lwp: 'Long leave without pay', pause: 'Pause' };
 const hm = (mins: number) => `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`;
 const daysBetweenIso = (a: string, b: string) => Math.round((isoDate(b).getTime() - isoDate(a).getTime()) / 86_400_000);
 
@@ -3547,17 +3547,20 @@ export interface RecordAbsenceProps {
   onFindPeople: (q: string) => Promise<LivePersonOption[]>;
   onCheck: (q: { employeeId: string; from: string; to: string }) => Promise<LongAbsenceCheck>;
   onRecord: (input: LongAbsenceInput) => Promise<unknown>;
+  /** Answer 3300 (1): the company's pause reasons and effects; absent or not enabled: Sabbatical and LWP only. */
+  pause?: PauseSetup | null;
 }
 const ABSENCE_KINDS = [
   { value: 'sabbatical' as const, label: 'Sabbatical' },
   { value: 'lwp' as const, label: 'Long leave without pay' },
 ];
+const PAUSE_KIND = { value: 'pause' as const, label: 'Pause' };
 
-function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onRecord, initial, names }: RecordAbsenceProps & {
+function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onRecord, initial, names, pause }: RecordAbsenceProps & {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   /** Stories: the dialog filled in. */
-  initial?: { employeeId: string; kind: LongAbsenceInput['kind']; from: Date; to: Date; note: string };
+  initial?: { employeeId: string; kind: LongAbsenceInput['kind']; from: Date; to: Date; note: string; reason?: string };
   names?: Record<string, string>;
 }) {
   const [person, setPerson] = useState<string | null>(initial?.employeeId ?? null);
@@ -3565,6 +3568,8 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
   const [from, setFrom] = useState<Date | null>(initial?.from ?? null);
   const [to, setTo] = useState<Date | null>(initial?.to ?? null);
   const [note, setNote] = useState(initial?.note ?? '');
+  const [reason, setReason] = useState<string | null>(initial?.reason ?? null);
+  const paused = kind === 'pause' && pause?.enabled ? pause : null;
   const [check, setCheck] = useState<LongAbsenceCheck | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   const ready = Boolean(person && from && to && to >= from);
@@ -3585,6 +3590,7 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
     ...(person ? [] : [{ fieldId: 'la-person', message: 'Choose the person.' }]),
     ...(from ? [] : [{ fieldId: 'la-from', message: 'Choose the first day away.' }]),
     ...(!to ? [{ fieldId: 'la-to', message: 'Choose the last day away.' }] : from && to < from ? [{ fieldId: 'la-to', message: 'The last day is on or after the first day.' }] : []),
+    ...(paused && !reason ? [{ fieldId: 'la-reason', message: 'Choose the reason for the pause.' }] : []),
     ...(note.trim().length >= 10 ? [] : [{ fieldId: 'la-note', message: 'Write the reason in at least 10 characters.' }]),
   ]);
   const days = from && to && to >= from ? daysUntil(to, from) + 1 : null;
@@ -3593,6 +3599,7 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
     setFrom(null);
     setTo(null);
     setNote('');
+    setReason(null);
     setKind('sabbatical');
     early.reset();
   };
@@ -3605,7 +3612,7 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
       }}
       size="md"
       title="Record long absence"
-      consequence="For a sabbatical or long leave without pay. Maternity leave starts from the person's own leave request."
+      consequence={pause?.enabled ? "For a sabbatical, long leave without pay, or a pause with one of the company's reasons. Maternity leave starts from the person's own leave request." : "For a sabbatical or long leave without pay. Maternity leave starts from the person's own leave request."}
       confirmLabel="Record absence"
       onConfirm={async () => {
         if (early.stop()) return false;
@@ -3614,7 +3621,7 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
           document.getElementById('la-effect')?.focus();
           return false;
         }
-        await onRecord({ employeeId: person!, kind, from: isoOf(from!), to: isoOf(to!), note: note.trim() });
+        await onRecord({ employeeId: person!, kind, from: isoOf(from!), to: isoOf(to!), note: note.trim(), ...(paused ? { reason: reason! } : {}) });
         reset();
       }}
     >
@@ -3622,7 +3629,12 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
         <FormField id="la-person" label="Person" required error={early.errorOf('la-person')}>
           <LivePicker kind="people" label="Person" value={person} onChange={setPerson} onPick={(_k, q) => onFindPeople(q)} names={names} />
         </FormField>
-        <FormField label="Type"><Segment label="Type" value={kind} onChange={setKind} options={ABSENCE_KINDS} /></FormField>
+        <FormField label="Type"><Segment label="Type" value={kind} onChange={setKind} options={pause?.enabled ? [...ABSENCE_KINDS, PAUSE_KIND] : ABSENCE_KINDS} /></FormField>
+        {paused && (
+          <FormField id="la-reason" label="Reason for the pause" required helper="The company's list (Settings › Exit & lifecycle policies)." error={early.errorOf('la-reason')}>
+            <Select value={reason} onChange={setReason} options={paused.reasons.map((r) => ({ value: r, label: r }))} placeholder="Choose a reason" />
+          </FormField>
+        )}
         <FieldRow>
           <FormField id="la-from" label="First day away" required error={early.errorOf('la-from')}><DatePicker value={from} onChange={setFrom} /></FormField>
           <FormField id="la-to" label="Last day away" required error={early.errorOf('la-to')}><DatePicker value={to} onChange={setTo} min={from ?? undefined} /></FormField>
@@ -3640,8 +3652,9 @@ function RecordAbsenceDialog({ open, onOpenChange, onFindPeople, onCheck, onReco
             <>
               <dl className="yx-tim-stack">
                 <div className="yx-tim-effect__row"><dt>Days away</dt><dd>{daysWord(days!)}</dd></div>
-                <div className="yx-tim-effect__row"><dt>Pay</dt><dd>Not paid: the days go to payroll as unpaid days</dd></div>
-                <div className="yx-tim-effect__row"><dt>Leave credits</dt><dd>{check.accrues ? 'Keeps earning leave (company setting)' : 'No leave earned for these days (company setting)'}</dd></div>
+                <div className="yx-tim-effect__row"><dt>Pay</dt><dd>{paused?.paid ? 'Paid as usual (company setting)' : 'Not paid: the days go to payroll as unpaid days'}</dd></div>
+                <div className="yx-tim-effect__row"><dt>Leave credits</dt><dd>{(paused ? paused.accrues : check.accrues) ? 'Keeps earning leave (company setting)' : 'No leave earned for these days (company setting)'}</dd></div>
+                {paused && <div className="yx-tim-effect__row"><dt>Sign-in</dt><dd>{paused.accessPaused ? 'Stopped from the first day until the day back (company setting)' : 'Keeps working (company setting)'}</dd></div>}
                 <div className="yx-tim-effect__row"><dt>Back at work</dt><dd>{fd(check.comesBackOn)}</dd></div>
               </dl>
               {check.problems.length > 0 && (
@@ -4142,7 +4155,7 @@ function LiveLongAbsence({ absence: a, persona, today, onClose, onAskReturn, onC
   const dayN = Math.min(total, Math.max(0, daysBetweenIso(a.from, today) + 1));
   const back = isoAdd(a.to, 1);
   const who = a.name ?? 'This person';
-  const pay = a.kind === 'maternity' ? 'Maternity benefit: paid by ESI where the person is covered, otherwise by the company (Maternity Benefit Act).' : `Unpaid for all ${total} days`;
+  const pay = a.kind === 'maternity' ? 'Maternity benefit: paid by ESI where the person is covered, otherwise by the company (Maternity Benefit Act).' : a.kind === 'pause' && a.paid ? 'Paid as usual (company setting)' : `Unpaid for all ${total} days`;
   const close = () => {
     setDlg(null);
     setDate(null);
@@ -4165,6 +4178,8 @@ function LiveLongAbsence({ absence: a, persona, today, onClose, onAskReturn, onC
             <li><span>Expected return</span><span className="yx-tim-row"><strong>{fd(back)}</strong><DueBadge date={isoDate(back)} today={isoDate(today)} />{a.returnAskedOn && <Badge tone="neutral">{`Waiting for HR · ${fd(a.returnAskedOn)}`}</Badge>}</span></li>
             <li><span>Pay effect</span><span className="yx-tim-muted">{pay}</span></li>
             <li><span>Leave accrual</span><span className="yx-tim-muted">{a.accrues ? 'Keeps earning leave' : 'No leave earned while away'}</span></li>
+            {a.reason && <li><span>Reason</span><span className="yx-tim-muted">{a.reason}</span></li>}
+            {a.kind === 'pause' && <li><span>Sign-in</span><span className="yx-tim-muted">{a.accessPaused ? 'Stopped until the day back' : 'Keeps working'}</span></li>}
             {a.to !== a.plannedTo && <li><span>First planned to</span><span className="yx-tim-muted">{fd(a.plannedTo)}</span></li>}
           </ul>
           {persona === 'hr' && onChange && (

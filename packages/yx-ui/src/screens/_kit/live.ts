@@ -132,6 +132,8 @@ export {
   type LivePlayer,
   type LivePlayerItem,
   type LiveRule,
+  type LivePlan,
+  type PlanInput as LearningPlanInput,
   type LiveRules,
   type LiveTeamLearning,
   type RuleInput as LearningRuleInput,

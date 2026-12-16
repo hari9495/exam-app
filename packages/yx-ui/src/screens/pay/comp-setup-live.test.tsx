@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../components/notify';
 import { CompensationScreen, ComponentLibraryScreen, PayslipLayoutScreen, TemplateBuilderScreen } from './comp-setup';
 import type { LiveCompensation, LiveComponentLibrary, LivePayslipLayout, LiveTemplates } from './comp-setup-live';
 import { BREAKUP, BREAKUP_BELOW, COMPONENTS, IN_FORCE, PAYSLIP_LAYOUTS, PEOPLE_HITS, SETUP_ENTITIES, STAT_PROFILE, TEMPLATES, TODAY } from './live/fixtures-5ab';
@@ -67,6 +68,45 @@ describe('Compensation (PAY-12 live)', () => {
     await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     await waitFor(() => expect(live.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ annualCtc: '726000', templateVersionId: 'v2', reason: 'Annual review' })));
     await toastSays('Sent for approval. It takes effect once someone else approves it.');
+  });
+
+  it('3300 (7): the pay currency: shown and changed with a reason; off for the company: neither shown nor offered', async () => {
+    const onPayCurrency = vi.fn(async () => ({}));
+    const { unmount } = render(<ToastProvider><CompensationScreen live={compLive({ current: { ...IN_FORCE, payCurrency: { currency: 'INR', enabled: true, choices: ['INR', 'USD'] } }, onPayCurrency })} /></ToastProvider>);
+    expect(screen.getByText('Rupees (INR)')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Change pay currency' }));
+    const dialog = screen.getByRole('dialog');
+    await pickOption(/Paid in/, 'USD', dialog);
+    // Negative: no reason, not saved.
+    await ue.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByText('Say why (at least 3 letters).')).toBeInTheDocument();
+    expect(onPayCurrency).not.toHaveBeenCalled();
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Posted to the US office');
+    await ue.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onPayCurrency).toHaveBeenCalledWith('USD', 'Posted to the US office'));
+    await toastSays(/is paid in USD from the next calculation/);
+    unmount();
+    render(<CompensationScreen live={compLive({ current: { ...IN_FORCE, payCurrency: { currency: 'INR', enabled: false } }, onPayCurrency })} />);
+    expect(screen.queryByText('Rupees (INR)')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change pay currency' })).toBeNull();
+  });
+
+  it('3300 (8): the kind of change is picked from the company list and sent; without a list there is no picker', async () => {
+    const live = compLive({ revisionReasons: ['Annual hike', 'Promotion'] });
+    const { unmount } = render(<CompensationScreen live={live} />);
+    let dialog = await openRevise();
+    await pickOption(/Salary template/, /Staff standard · version 2/, dialog);
+    await ue.type(within(dialog).getByRole('textbox', { name: /New annual CTC/ }), '726000');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await within(dialog).findAllByText('Provident fund 2025-v1');
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Moved to lead');
+    await pickOption(/Kind of change/, 'Promotion', dialog);
+    await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(live.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Moved to lead', revisionReason: 'Promotion' })));
+    unmount();
+    render(<CompensationScreen live={compLive()} />);
+    dialog = await openRevise();
+    expect(within(dialog).queryByRole('combobox', { name: /Kind of change/ })).toBeNull();
   });
 
   it('PAY-12 Arrears: a back-dated revision shows the arrears month by month with the total, from the preview', async () => {

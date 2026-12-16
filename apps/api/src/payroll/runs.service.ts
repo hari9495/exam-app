@@ -7,6 +7,7 @@ import Redis from 'ioredis';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
+import { netInCurrency, rupeesPerUnit } from './pay-currency';
 import { settingFor } from '../people/probation';
 import { lapsedWorkPermits } from '../people/work-auth.service';
 import type { ScopeUser, Viewer } from '../access/scope';
@@ -857,8 +858,17 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
           if (r.calcVersion !== job.version || r.status !== 'calculating') return;
           const snap = await this.snapshot(tx, c, r, employmentId, rules, reads);
           const result = calculatePayslip(snap, rules);
+          // Answer 3300 (7): worked out above in rupees only; then, for someone paid in another currency (where the
+          // company allows it), the net in that currency at the latest rate on or before the period's end.
+          const paidIn = (await tx.employment.findFirstOrThrow({ where: { organizationId: job.org, id: employmentId }, select: { payCurrency: true } })).payCurrency;
+          let foreign: { payCurrency: string; netInPayCurrency: Prisma.Decimal; fxRate: Prisma.Decimal; fxRateDate: Date } | Record<string, never> = {};
+          if (paidIn !== 'INR' && (await settingFor(tx, c, 'payroll.pay_currency.enabled', { legalEntityId: r.legalEntityId })) === 'on') {
+            const fx = await rupeesPerUnit(tx, job.org, paidIn, dateOf(r.periodEnd));
+            if (!fx) throw new NotReady('payCurrency', `There is no ${paidIn} to INR rate on or before ${dateOf(r.periodEnd)}. Add one in Expenses › Exchange rates, then calculate again.`);
+            foreign = { payCurrency: paidIn, netInPayCurrency: netInCurrency(result.net, fx.rupees), fxRate: fx.rupees, fxRateDate: asDate(fx.rateDate) };
+          }
           const slip = await tx.payslip.create({
-            data: { organizationId: job.org, legalEntityId: r.legalEntityId, runId: r.id, runType: r.runType, employmentId, employeeId: re.employeeId, periodStart: r.periodStart, subPeriod: r.subPeriod, calcVersion: job.version, version: await this.nextVersion(tx, job.org, employmentId, r), gross: result.gross, deductions: result.deductions, net: result.net, employerCost: result.employerCost, ruleVersions: result.ruleVersions, snapshotHash: hashOf(snap), resultHash: result.resultHash, verify: result.verify, held: snap.held },
+            data: { organizationId: job.org, legalEntityId: r.legalEntityId, runId: r.id, runType: r.runType, employmentId, employeeId: re.employeeId, periodStart: r.periodStart, subPeriod: r.subPeriod, calcVersion: job.version, version: await this.nextVersion(tx, job.org, employmentId, r), gross: result.gross, deductions: result.deductions, net: result.net, employerCost: result.employerCost, ruleVersions: result.ruleVersions, snapshotHash: hashOf(snap), resultHash: result.resultHash, verify: result.verify, held: snap.held, ...foreign },
           });
           await tx.payslipLine.createMany({ data: result.lines.map((l, i) => ({ organizationId: job.org, legalEntityId: r.legalEntityId, employeeId: re.employeeId, payslipId: slip.id, position: i, componentCode: l.code, name: l.name.slice(0, 80), kind: l.kind, segmentNo: l.segmentNo, amount: l.amount, quantity: l.quantity ?? null, rate: l.rate ?? null, explanation: l.explanation.slice(0, 1000), rule: l.rule ? (l.rule as unknown as Prisma.InputJsonValue) : Prisma.DbNull, verify: !!l.verify, sourceRef: l.sourceRef ?? null, separate: !!l.separate })) });
           // YX-HIS-09: the inputs are frozen with the payslip, so reproduce() can make it again.
@@ -1251,7 +1261,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private slipView(s: Prisma.PayslipGetPayload<object>) {
-    return { id: s.id, runId: s.runId, employeeId: s.employeeId, month: dateOf(s.periodStart).slice(0, 7), version: s.version, calcVersion: s.calcVersion, status: s.status, gross: s.gross.toFixed(2), deductions: s.deductions.toFixed(2), net: s.net.toFixed(2), employerCost: s.employerCost.toFixed(2), verify: s.verify, held: s.held, paymentStatus: s.paymentStatus };
+    return { id: s.id, runId: s.runId, employeeId: s.employeeId, month: dateOf(s.periodStart).slice(0, 7), version: s.version, calcVersion: s.calcVersion, status: s.status, gross: s.gross.toFixed(2), deductions: s.deductions.toFixed(2), net: s.net.toFixed(2), employerCost: s.employerCost.toFixed(2), verify: s.verify, held: s.held, paymentStatus: s.paymentStatus, ...(s.payCurrency ? { paidIn: { currency: s.payCurrency, net: s.netInPayCurrency!.toFixed(2), rupeesPerUnit: s.fxRate!.toFixed(4), rateDate: dateOf(s.fxRateDate!) } } : {}) };
   }
 
   async payslips(ctx: TenantContext, user: ScopeUser, id: string) {

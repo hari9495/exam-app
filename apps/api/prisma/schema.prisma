@@ -3278,6 +3278,8 @@ model Employment {
   legalEntityId           String    @map("legal_entity_id") @db.Uuid
   employeeCode            String    @map("employee_code") @db.Citext
   codeScopeKey            String    @map("code_scope_key") @db.Uuid
+  /// Answer 3300 (7): the currency net pay is paid in (pay is always worked out in rupees).
+  payCurrency             String    @default("INR") @map("pay_currency") @db.Char(3)
   joinedOn                DateTime  @map("joined_on") @db.Date
   exitedOn                DateTime? @map("exited_on") @db.Date
   rehireOf                String?   @map("rehire_of") @db.Uuid
@@ -6685,6 +6687,10 @@ model LongAbsence {
   returnAskedOn   DateTime? @map("return_asked_on") @db.Date
   returnAskedNote String?   @map("return_asked_note") @db.VarChar(500)
   note            String    @db.VarChar(500)
+  /// Answer 3300 (1): a pause's company reason, whether its days are paid, and the sign-in pause (none/scheduled/active/ended).
+  reason          String?   @db.VarChar(60)
+  paid            Boolean?
+  accessPause     String    @default("none") @map("access_pause") @db.VarChar(10)
   version         Int       @default(1)
   createdBy       String?   @map("created_by") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -8767,6 +8773,18 @@ model ExitInterview {
   @@map("exit_interviews")
 }
 
+/// Answer 3300 (10): a person's private locker item (their own file; HR sees only the count).
+model LockerItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  personId       String   @map("person_id") @db.Uuid
+  fileId         String   @unique(map: "locker_items_file_key") @map("file_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, personId], map: "locker_items_person_idx")
+  @@map("locker_items")
+}
+
 /// Answer 3308 (3): a company's published exit interview form versions (version 1 is the starter in the code).
 model ExitInterviewForm {
   organizationId String   @map("organization_id") @db.Uuid
@@ -9332,6 +9350,8 @@ model CompensationPackage {
   templateVersionId String?  @map("template_version_id") @db.Uuid
   entryMode         String   @map("entry_mode") @db.VarChar(5)
   payBasis          String   @default("monthly") @map("pay_basis") @db.VarChar(7)
+  /// Answer 3300 (8): the kind of pay change, from the company's list (payroll.revision.reasons).
+  revisionReason    String?  @map("revision_reason") @db.VarChar(60)
   annualCtc         Decimal  @map("annual_ctc") @db.Decimal(14, 2)
   rate              Decimal? @db.Decimal(14, 2)
   otMultiplier      Decimal? @map("ot_multiplier") @db.Decimal(5, 2)
@@ -9614,6 +9634,11 @@ model Payslip {
   voidReason     String?   @map("void_reason") @db.VarChar(200)
   approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Answer 3300 (7): set only when the person is paid in another currency: the net in it, the rate (rupees for one unit) and its date.
+  payCurrency      String?   @map("pay_currency") @db.Char(3)
+  netInPayCurrency Decimal?  @map("net_in_pay_currency") @db.Decimal(14, 2)
+  fxRate           Decimal?  @map("fx_rate") @db.Decimal(18, 8)
+  fxRateDate       DateTime? @map("fx_rate_date") @db.Date
 
   @@map("payslips")
 }
@@ -16553,6 +16578,8 @@ model LearningCourse {
   skills            String[] @default([])
   /// Answer 2672: the level each skill gives on completion, in the order of skills (empty: level 2).
   skillLevels       Int[]    @default([]) @map("skill_levels") @db.SmallInt
+  /// Answer 3300 (11): one of the company's categories (learning.categories).
+  category          String?  @db.VarChar(60)
   /// draft · published · retired
   status            String   @default("draft") @db.VarChar(10)
   createdBy         String?  @map("created_by") @db.Uuid
@@ -16606,8 +16633,26 @@ model LearningRule {
 
   /// T2-G 42: groups in the audience (any of them).
   groupIds       String[] @default([]) @map("group_ids") @db.Uuid
+  /// Answer 3300 (11): the rule assigns this plan (course_id is then the plan's first course).
+  planId         String?  @map("plan_id") @db.Uuid
 
   @@map("learning_rules")
+}
+
+/// Answer 3300 (11): a learning plan: ordered courses ([{courseId, dueDays}]), each due some days after assignment.
+model LearningPlan {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(200)
+  steps          Json
+  active         Boolean  @default(true)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  version        Int      @default(1)
+
+  @@unique([organizationId, name], map: "learning_plans_name_key")
+  @@map("learning_plans")
 }
 
 model LearningEnrolment {
@@ -16633,6 +16678,9 @@ model LearningEnrolment {
   /// The approval request (LRN-06) when the course needs approval.
   wfRequestId    String?   @map("wf_request_id") @db.Uuid
   bondAcceptedAt DateTime? @map("bond_accepted_at") @db.Timestamptz(3)
+  /// Answer 3300 (11): made for this plan, at this step (1 = first).
+  planId         String?   @map("plan_id") @db.Uuid
+  planStep       Int?      @map("plan_step") @db.SmallInt
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.Uuid

@@ -416,6 +416,7 @@ export class PayslipsService {
       bankLast4: bank?.accountLast4 ?? null,
       bankSplit: await this.splitOf(tx, org, s),
       resultHash: s.resultHash,
+      paidIn: s.payCurrency ? { currency: s.payCurrency, net: s.netInPayCurrency!.toFixed(2), rupeesPerUnit: s.fxRate!.toFixed(4), rateDate: dateOf(s.fxRateDate!) } : null,
     };
     const labels: Record<string, string> = Object.fromEntries(mandatory.map((m) => [m.key, m.label]));
     // D3 (M05): reimbursements are their own section, paid in net pay and not part of gross.

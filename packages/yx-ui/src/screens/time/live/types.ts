@@ -828,6 +828,10 @@ export interface MyTimesheet {
   files?: SheetFile[];
   /** Answer 1787: the company's comment rule, per day with hours (absent from an older API: none asked). */
   noteRule?: { required: boolean; minWords: number };
+  /** Answer 3300 (6): hours on a holiday or a full day of leave: told to the approver, refused, or allowed (absent: allowed). */
+  offDayHours?: 'warn' | 'block' | 'allow';
+  /** Answer 3300 (5): the week's hour limits for me (the minimum already lowered for holidays and leave; absent: not checked). */
+  weekHours?: { check: 'off' | 'warn' | 'block'; min: number | null; max: number | null };
 }
 export interface TimesheetLineInput {
   projectId: string;
@@ -949,10 +953,14 @@ export interface LongAbsenceRow {
   id: string;
   employeeId: string;
   name: string | null;
-  kind: 'maternity' | 'sabbatical' | 'lwp';
+  kind: 'maternity' | 'sabbatical' | 'lwp' | 'pause';
   from: string;
   to: string;
   plannedTo: string;
+  /** Answer 3300 (1): a pause's company reason, whether its days are paid, and whether sign-in stops. */
+  reason?: string | null;
+  paid?: boolean | null;
+  accessPaused?: boolean;
   accrues: boolean;
   linkedRequest: string | null;
   returnAskedOn: string | null;
@@ -1067,7 +1075,16 @@ export interface LongAbsenceCheck {
   /** Why it can't be recorded, in plain English (empty: fine). */
   problems: string[];
 }
-export type LongAbsenceInput = { employeeId: string; kind: 'sabbatical' | 'lwp'; from: string; to: string; note: string };
+export type LongAbsenceInput = { employeeId: string; kind: 'sabbatical' | 'lwp' | 'pause'; from: string; to: string; note: string; reason?: string };
+/** Answer 3300 (1): GET /time/hr/long-absences/pause-setup. */
+export interface PauseSetup {
+  /** Off: the dialog offers Sabbatical and LWP only. */
+  enabled: boolean;
+  reasons: string[];
+  paid: boolean;
+  accrues: boolean;
+  accessPaused: boolean;
+}
 
 /** Founder decision 1: GET /time/setup/block-dates. */
 export interface BlockDates {

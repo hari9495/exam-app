@@ -37,6 +37,14 @@ describe('payslip PDF (PAY-4.04)', () => {
     });
   });
 
+  it('3300 (7): paid in another currency, the rupee lines stay as they are and the net adds the other currency with the rate', () => {
+    const v = payslipValues({ ...slip, paidIn: { currency: 'USD', net: '703.13', rupeesPerUnit: '83.2000', rateDate: '2026-10-31' } });
+    expect(v.netPay).toBe('58,500.00 (paid as USD 703.13 at 83.20 rupees for 1 USD, rate of 2026-10-31; PF, ESI, professional tax and income tax are worked out in rupees)');
+    // Negative: the statutory lines are the same rupee figures as without it.
+    expect(v.deductions).toBe(payslipValues(slip).deductions);
+    expect(v.grossPay).toBe('60,500.00');
+  });
+
   it('PPL-46: a split pay shows each account (masked) with what it gets, instead of the one account', () => {
     const v = payslipValues({ ...slip, bankSplit: [{ label: 'Salary account', last4: '6789', amount: '1000.00' }, { label: 'Account abroad', last4: '3456', amount: '24500.50' }] });
     expect(v.bankAccount).toBe('Salary account •••• 6789 1,000.00 · Account abroad •••• 3456 24,500.50');

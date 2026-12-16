@@ -13,12 +13,15 @@ export default function YxCoursesPage() {
   const { toast } = useToast();
   const courses = useLearning<CourseRow[]>('/admin/courses');
   const write = useLearningWrite();
+  // Answer 3300 (11): the company's course categories.
+  const categories = useLearning<{ categories: string[] }>('/categories');
   return (
     <CoursesListScreen
       live={{
         state: learnState(loadState(courses)),
         onRetry: () => void courses.refetch(),
         rows: courses.data ?? null,
+        categories: categories.data?.categories,
         onOpen: (id) => router.push(`/yx/learning/courses/${encodeURIComponent(id)}`),
         onCreate: async (input) => {
           try {

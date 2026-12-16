@@ -674,6 +674,8 @@ export class PeriodsService {
     const events = await tx.industrialActionEvent.findMany({ where: { organizationId: org, legalEntityId: entityId, status: 'active', fromOn: { lte: asDate(to) }, toOn: { gte: asDate(from) } } });
     // Batch C item 6: a waived late mark stays on the day but costs nothing.
     const waived = new Set((await tx.lateMarkWaiver.findMany({ where: { organizationId: org, employeeId: { in: ids }, undoneAt: null, workOn: { gte: asDate(from), lte: asDate(to) } }, select: { employeeId: true, workOn: true } })).map((w) => `${w.employeeId}:${dateOf(w.workOn)}`));
+    // Answer 3300 (1): pause days are paid or unpaid as the company's setting said when the pause was recorded.
+    const pauses = await tx.longAbsence.findMany({ where: { organizationId: org, employeeId: { in: ids }, kind: 'pause', fromOn: { lte: asDate(to) }, toOn: { gte: asDate(from) } }, select: { employeeId: true, fromOn: true, toOn: true, paid: true } });
     const out: FeedRow[] = [];
     for (const p of people) {
       let layoff = 0;
@@ -695,6 +697,12 @@ export class PeriodsService {
         calendarDays++;
         // The person's mode on the day (P01 scoped, dated), whether or not the day was worked out.
         mode = await settingOn(tx, c, 'attendance.mode', f, on);
+        const pause = pauses.find((x) => x.employeeId === p.id && dateOf(x.fromOn) <= on && dateOf(x.toOn) >= on);
+        if (pause) {
+          if (pause.paid) paid++;
+          else lop++;
+          continue;
+        }
         const d = mine.get(on);
         if (!d) {
           unevaluated++;
@@ -716,7 +724,11 @@ export class PeriodsService {
         paid += pay.paid;
         lop += pay.lop;
         if (d.status === 'absent') absent += pay.lop;
-        if (d.shiftId && night.has(d.shiftId) && (d.status === 'present' || d.status === 'half_day')) nights++;
+        if (d.shiftId && night.has(d.shiftId) && (d.status === 'present' || d.status === 'half_day')) {
+          // Answer 3300 (3): only after the company's minimum hours on the shift (off by default: any day worked).
+          const minHours = await settingOn(tx, c, 'attendance.shift_allowance.min_hours', f, on);
+          if (minHours === 'off' || (d.workedMinutes ?? 0) >= Number(minHours) * 60) nights++;
+        }
         if (d.status === 'present' || d.status === 'half_day') {
           const window = await settingOn(tx, c, 'attendance.night_hours', f, on);
           if (window !== 'off') nightMin += nightMinutes(workSpans(punches.filter((x) => x.employeeId === p.id && dateOf(x.workOn) === on).map((x) => ({ kind: x.kind, at: x.punchedAt }))), window, on);

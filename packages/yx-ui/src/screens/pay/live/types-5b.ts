@@ -211,6 +211,8 @@ export interface EmployeeHit {
 }
 
 export interface CompensationInForce {
+  /** Answer 3300 (7): the currency net pay is paid in; `choices`: INR and the currencies with a rate (HR only). */
+  payCurrency?: { currency: string; enabled: boolean; choices?: string[] };
   validFrom: string;
   validTo: string | null;
   currency: string;

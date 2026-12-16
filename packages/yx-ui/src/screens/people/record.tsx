@@ -225,7 +225,7 @@ export interface LiveRecord {
   payAccess?: { latest: PayAccessRow | null; onRequest?: () => void } | null;
   /** null: no Time tab (no leave access). */
   time: { balances: { type: string; used: number; total: number }[]; unpaid: number | null; attendance?: { title: string; rows: [string, string][] } | null } | null;
-  documents: { rows: RecordDoc[]; hidden: number; onUpload?: () => void; onRequest?: () => void; onVerify?: (d: RecordDoc) => void; onReject?: (d: RecordDoc) => void; onDownload?: (d: RecordDoc) => void } | null;
+  documents: { rows: RecordDoc[]; hidden: number; /** Answer 3300 (10): files in the person's private locker (HR sees the count only). */ lockerCount?: number | null; onUpload?: () => void; onRequest?: () => void; onVerify?: (d: RecordDoc) => void; onReject?: (d: RecordDoc) => void; onDownload?: (d: RecordDoc) => void } | null;
   assets: { rows: RecordAsset[]; seats?: RecordSeat[]; onIssue?: () => void } | null;
   /** `company` names the company in the Person roles panel (PPL-35). */
   history: { rows: JobChange[]; roles: RecordRole[]; company?: string } | null;
@@ -1054,6 +1054,11 @@ function DocumentsTab({ persona, rows: docs, hidden, actions }: { persona: Perso
       {hidden > 0 && (
         <Text size="sm" tone="secondary" as="p">
           {hidden} documents are Confidential or Special and not shown to you.
+        </Text>
+      )}
+      {actions?.lockerCount != null && actions.lockerCount > 0 && (
+        <Text size="sm" tone="secondary" as="p">
+          {actions.lockerCount === 1 ? '1 file' : `${actions.lockerCount} files`} in their private locker. Only they can open {actions.lockerCount === 1 ? 'it' : 'them'}.
         </Text>
       )}
     </div>

@@ -13,6 +13,7 @@ import {
   BudgetDto,
   BudgetQueryDto,
   CompensationChangeDto,
+  PayCurrencyDto,
   CompensationInputDto,
   ComponentDto,
   FormulaCheckDto,
@@ -277,6 +278,20 @@ export class Payroll5bController {
   @RequirePermissions('employee.salary.manage', 'employee.change.manage')
   change(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CompensationChangeDto) {
     return this.structures.change(ctx, this.user(req), { ...dto, employeeId: id });
+  }
+
+  /** Answer 3300 (7): the currency the person's net pay is paid in (pay is always worked out in rupees). */
+  @Put('employees/:id/pay-currency')
+  @RequirePermissions('employee.salary.manage')
+  payCurrency(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PayCurrencyDto) {
+    return this.structures.setPayCurrency(ctx, this.user(req), id, dto.currency, dto.reason);
+  }
+
+  /** Answer 3300 (8): the company's kinds of pay change, for the change drawer. */
+  @Get('compensation-changes/reasons')
+  @RequirePermissions('employee.salary.manage', 'employee.change.manage')
+  revisionReasons(@CurrentTenant() ctx: TenantContext) {
+    return this.structures.revisionReasons(ctx);
   }
 
   /** Answer 3305 (7): approved pay changes still without their revision letter. */

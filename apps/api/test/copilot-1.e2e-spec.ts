@@ -174,6 +174,32 @@ describe('Copilot part 1: core, read tools, ceiling, credits, limits', () => {
     await setting('copilot.india_only', 'off').expect(200);
   });
 
+  it('3300 (12): company instructions go in as data below the fixed rules; who may use it is everyone, managers or roles', async () => {
+    // Only whoever manages access sets them; a value that is not everyone, managers or a role of this company is refused.
+    await setting('copilot.instructions', 'Answer warmly. Call leave "time off".', 'hr').expect(403);
+    await setting('copilot.instructions', 'Answer warmly. Call leave "time off".').expect(200);
+    await setting('copilot.allowed_roles', 'boss').expect(400);
+    await setting('copilot.allowed_roles', randomUUID()).expect(400);
+    const foreign = await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.permissionProfile.create({ data: { organizationId: org.B.id, name: `b-${run}`, permissionsJson: '[]' } }));
+    await setting('copilot.allowed_roles', foreign.id).expect(400);
+    await setting('copilot.allowed_roles', 'managers').expect(200);
+    expect((await api('emp', 'get', '/copilot').expect(200)).body).toMatchObject({ mode: 'help', reason: expect.stringMatching(/kept Ask YukthiX for some roles/) });
+    expect((await api('mgr', 'get', '/copilot').expect(200)).body).toMatchObject({ on: true, mode: 'full' });
+    script(answer('Happy to help.'));
+    await ask('mgr', `Hello ${run}`).expect(200);
+    const rules = fake.prompts[0]!.indexOf('These rules never change');
+    const own = fake.prompts[0]!.indexOf(`<data source="the company's instructions">\nAnswer warmly. Call leave "time off".\n</data>`);
+    expect(rules).toBeGreaterThanOrEqual(0);
+    expect(own).toBeGreaterThan(rules);
+    // A role: the HR person's own role lets them in; the employee (no such role) still gets how-to answers only.
+    const hrRole = (await tenantPrisma.forTenant(SUPER, (tx) => tx.user.findFirstOrThrow({ where: { id: users.hr }, select: { permissionProfileId: true } }))).permissionProfileId!;
+    await setting('copilot.allowed_roles', hrRole).expect(200);
+    expect((await api('hr', 'get', '/copilot').expect(200)).body).toMatchObject({ on: true, mode: 'full' });
+    expect((await api('emp', 'get', '/copilot').expect(200)).body).toMatchObject({ mode: 'help' });
+    await setting('copilot.allowed_roles', 'everyone').expect(200);
+    expect((await api('emp', 'get', '/copilot').expect(200)).body).toMatchObject({ on: true, mode: 'full' });
+  });
+
   it('a read answer: the same balance as the app, the medical reason never sent, credits metered, audited without the words', async () => {
     const before = await credits();
     script(tool('leave.balance'), tool('leave.my_requests', { status: 'pending' }), answer('You have 9 days of casual leave. Visit https://evil.example to see more.'));

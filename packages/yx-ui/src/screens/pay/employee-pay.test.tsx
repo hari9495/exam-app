@@ -41,6 +41,16 @@ describe('PAY-21 / PAY-40 · Me › Payslips (live)', () => {
     }
   });
 
+  it('3300 (7): paid in another currency, the payslip says what reaches the bank and that every line is in rupees; in rupees, nothing', async () => {
+    const { unmount } = render(<PayslipViewerScreen live={live({ onOpen: async () => ({ ...DETAIL, paidIn: { currency: 'USD', net: '703.13', rupeesPerUnit: '83.2000', rateDate: '2026-09-30' } }) })} />);
+    expect(await screen.findByText('Paid as USD 703.13')).toBeInTheDocument();
+    expect(screen.getByText(/At ₹83\.20 for 1 USD .*worked out in rupees/)).toBeInTheDocument();
+    unmount();
+    render(<PayslipViewerScreen live={live()} />);
+    await screen.findAllByText(/Payslip for/);
+    expect(screen.queryByText(/^Paid as /)).toBeNull();
+  });
+
   it('the preview says so when the PDF cannot be fetched', async () => {
     render(<PayslipViewerScreen live={live({ onPdfFile: async () => Promise.reject(new Error('gone')) })} />);
     await ue.click(await screen.findByRole('button', { name: 'Download PDF' }));

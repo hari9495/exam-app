@@ -356,9 +356,13 @@ describe('Payroll batch 5b', () => {
     expect(own).toHaveLength(h.length);
     expect(own[0]).toMatchObject({ kind: 'salary', annualCtc: '726000.00', requestedBy: null, decidedBy: null });
     const later = new Date(Date.parse(`${today}T00:00:00Z`) + 40 * 86_400_000).toISOString().slice(0, 10);
-    const req = (await api('payAdmin', 'post', `/payroll/employees/${ids.empEmp}/compensation-changes`).send({ employeeId: ids.empEmp, effectiveDate: later, templateVersionId: ids.version, entryMode: 'ctc', annualCtc: '800000', reason: 'Counter-offer' }).expect(201)).body;
+    // Answer 3300 (8): the kind of change comes from the company's list (its own words kept); anything else is refused.
+    expect((await api('payAdmin', 'get', '/payroll/compensation-changes/reasons').expect(200)).body).toEqual({ reasons: ['Annual hike', 'Promotion', 'Mid-year revision', 'Adjustment', 'Correction'] });
+    await api('emp', 'get', '/payroll/compensation-changes/reasons').expect(403);
+    await api('payAdmin', 'post', `/payroll/employees/${ids.empEmp}/compensation-changes`).send({ employeeId: ids.empEmp, effectiveDate: later, templateVersionId: ids.version, entryMode: 'ctc', annualCtc: '800000', reason: 'Counter-offer', revisionReason: 'Bonus' }).expect(400);
+    const req = (await api('payAdmin', 'post', `/payroll/employees/${ids.empEmp}/compensation-changes`).send({ employeeId: ids.empEmp, effectiveDate: later, templateVersionId: ids.version, entryMode: 'ctc', annualCtc: '800000', reason: 'Counter-offer', revisionReason: 'promotion' }).expect(201)).body;
     const withReq = (await api('payAdmin', 'get', `/payroll/employees/${ids.empEmp}/compensation-history`).expect(200)).body as { kind: string; status: string; changeId: string }[];
-    expect(withReq).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'request', status: 'pending', changeId: req.changeId })]));
+    expect(withReq).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'request', status: 'pending', changeId: req.changeId, revisionReason: 'Promotion' })]));
     const ownNow = (await api('emp', 'get', `/payroll/employees/${ids.empEmp}/compensation-history`).expect(200)).body as { kind: string; changeId: string; requestedBy: unknown; decidedBy: unknown }[];
     expect(ownNow).toHaveLength(h.length);
     expect(ownNow.every((x) => x.kind === 'salary' && x.changeId !== req.changeId && x.requestedBy === null && x.decidedBy === null)).toBe(true);

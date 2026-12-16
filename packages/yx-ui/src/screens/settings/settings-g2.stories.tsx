@@ -6,6 +6,9 @@ import { PEOPLE_SETTINGS, timeSettingsPage, type TimeSettingsData } from './time
 import { TIME_REGISTRY_SAMPLE } from './time-settings-sample';
 import { AssetCategoryDrawer, assetSettingsPage, type AssetCategoryRow } from './asset-settings-live';
 import { ToastProvider } from '../../components/notify';
+import type { FormDef } from '../../lib/forms';
+import { ExitInterviewFormDrawer, type ExitInterviewForms } from './exit-interview-form-live';
+import { play, press } from '../people/popup-play';
 import './settings.css';
 
 const meta: Meta = {
@@ -86,3 +89,24 @@ export const PeopleLive: PageArgs = {
     return <SettingsPageScreen groups={SETTINGS_GROUPS} pageId={id} live={{ page, canEdit: true, lastChange: null, onSave: async () => {}, onOpenScreen: () => {} }} />;
   },
 };
+
+// Answer 3308 (3): 2.7 › Exit interview form, edited in a drawer; Publish keeps it as the next version.
+const EXIT_FORM: FormDef = {
+  sections: [{ id: 'why', columns: 1, fields: [
+    { key: 'main_reason', type: 'choice', label: 'What was the main reason you decided to leave?', required: true, options: [{ value: 'pay', label: 'Pay' }, { value: 'growth', label: 'Growth' }, { value: 'manager', label: 'My manager' }, { value: 'other', label: 'Something else' }] },
+    { key: 'would_return', type: 'choice', label: 'Would you work here again?', required: true, options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] },
+    { key: 'one_change', type: 'textarea', label: 'One thing we should change', required: false },
+  ] }],
+  rules: [],
+};
+const exitForms = (version: number): ExitInterviewForms => ({
+  current: { version, form: EXIT_FORM, intro: 'Thank you for your time with us. Your answers go only to HR and help us do better.', thanks: 'Thank you. HR has your answers.' },
+  versions: [{ version: 1, publishedAt: null, by: null, questions: 3 }],
+});
+const exitFormDrawer = (version: number, onPublish: () => Promise<unknown> = async () => undefined) => (
+  <ToastProvider>
+    <ExitInterviewFormDrawer data={exitForms(version)} onClose={() => {}} onPublish={onPublish} />
+  </ToastProvider>
+);
+export const P2_7_ExitFormEdit: S = { name: '2.7 Exit interview form · editing version 1', render: () => exitFormDrawer(1) };
+export const P2_7_ExitFormPublishing: S = { name: '2.7 Exit interview form · publishing version 2', render: () => exitFormDrawer(1, () => new Promise(() => undefined)), play: play(press('Publish version 2')) };
