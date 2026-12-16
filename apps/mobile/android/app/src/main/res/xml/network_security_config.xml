@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answer 3347 (MASVS-NETWORK): TLS only, system certificates only, never user-added ones. Pins are added here only
+     after the coordinator approves the pin set and its rotation plan (a wrong pin locks every user out). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -10,6 +10,7 @@ import android.security.keystore.StrongBoxUnavailableException;
 import android.util.Base64;
 import android.webkit.CookieManager;
 import com.getcapacitor.JSObject;
+import com.yukthix.app.BuildConfig;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
