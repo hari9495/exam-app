@@ -177,7 +177,7 @@ export class LettersService implements OnModuleInit {
         }),
         fields: Object.entries(FIELDS).map(([key, f]) => ({ key, label: f.label, cls: f.cls, flag: Boolean(f.flag), optional: Boolean(f.optional) })),
         // Answer 3325: the letter changes the company switched on (the register offers only these).
-        switches: { recall: (await settingFor(tx, c, 'letters.recall.enabled', { legalEntityId: '' })) === 'on', extend: (await settingFor(tx, c, 'letters.extend.enabled', { legalEntityId: '' })) === 'on' },
+        switches: { recall: (await settingFor(tx, c, 'letters.recall.enabled', { legalEntityId: '' })) === 'on', extend: (await settingFor(tx, c, 'letters.extend.enabled', { legalEntityId: '' })) === 'on', paperCopy: (await settingFor(tx, c, 'letters.paper_copy.enabled', { legalEntityId: '' })) === 'on' },
       };
     });
   }
@@ -815,7 +815,7 @@ export class LettersService implements OnModuleInit {
   }
 
   /** Answer 3325: the company switched this letter change on (Settings › Signatories & e-sign), else a plain refusal. */
-  private async letterSwitch(tx: Tx, c: CompanyContext, key: 'letters.recall.enabled' | 'letters.extend.enabled', legalEntityId: string, what: string) {
+  private async letterSwitch(tx: Tx, c: CompanyContext, key: 'letters.recall.enabled' | 'letters.extend.enabled' | 'letters.paper_copy.enabled', legalEntityId: string, what: string) {
     if ((await settingFor(tx, c, key, { legalEntityId })) !== 'on') throw new ForbiddenException(`${what} is switched off for your company. An admin can turn it on in Settings › Signatories & e-sign.`);
   }
 
@@ -866,6 +866,37 @@ export class LettersService implements OnModuleInit {
       await audit(tx, c, 'letter.accept_by_extended', 'letter_issue', id, { referenceNo: l.referenceNo, from: was, to: acceptBy });
       return this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } }));
     });
+  }
+
+  /**
+   * Answer 3325 (3): HR keeps a scanned paper-signed copy of an issued letter (company setting, audited). It is
+   * virus-scanned and opened only once clean. Uploaded while the letter waits for acceptance, it closes the acceptance
+   * as "signed on paper" (the person can no longer accept it in the app). Kept once; a letter accepted in the app: 409.
+   */
+  async paperCopy(ctx: TenantContext, user: ScopeUser, id: string, upload: { originalname: string; buffer: Buffer } | undefined) {
+    const v = await this.viewer(user);
+    this.requireKey(v, 'letter.issue');
+    if (!upload?.buffer?.length) throw new BadRequestException('Add the scanned copy (PDF, JPG or PNG).');
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, candidateId: null } });
+      if (!l) throw new NotFoundException('No such letter.');
+      await this.mayIssue(tx, c, v, pid(l), await this.templateRow(tx, c.organizationId, l.templateId));
+      await this.letterSwitch(tx, c, 'letters.paper_copy.enabled', l.legalEntityId, 'Keeping paper-signed copies');
+      if (l.status !== 'issued') throw new ConflictException('Only an issued letter gets a paper-signed copy.');
+      if (l.paperFileId) throw new ConflictException('This letter already has its paper-signed copy.');
+      if (l.acceptedAt) throw new ConflictException('This letter was already accepted in YukthiX, so it needs no paper copy.');
+      const file = await this.files.storeIn(tx, c, { area: 'letters-paper', name: upload.originalname, data: upload.buffer, allowedMime: ['application/pdf', 'image/jpeg', 'image/png'], maxMb: 20, via: 'staff' });
+      const at = new Date();
+      const n = await tx.letterIssue.updateMany({ where: { organizationId: c.organizationId, id, status: 'issued', acceptedAt: null, paperFileId: null }, data: { paperFileId: file.id, paperBy: v.userId ?? null, paperAt: at, ...(l.personSigns ? { acceptedAt: at } : {}) } });
+      if (!n.count) throw new ConflictException('This letter was accepted or changed meanwhile. Reload the letters.');
+      // The waiting acceptance closes as signed on paper; the code the person may hold no longer works.
+      const closed = await tx.signatureRequest.updateMany({ where: { organizationId: c.organizationId, letterIssueId: id, status: 'open' }, data: { status: 'signed', signedAt: at, evidence: { at: at.toISOString(), channel: 'paper', fileId: file.id, by: v.userId ?? null } } });
+      await audit(tx, c, 'letter.paper_copy', 'letter_issue', id, { referenceNo: l.referenceNo, fileId: file.id, closedAcceptance: closed.count > 0 });
+      return { org: c.organizationId, fileId: file.id, personId: l.personId, view: this.letterView(await tx.letterIssue.findFirstOrThrow({ where: { organizationId: c.organizationId, id } })) };
+    });
+    if (out.personId) await this.otp.discard(this.otpKey(out.org, id, out.personId));
+    await this.files.scan(out.org, out.fileId);
+    return out.view;
   }
 
   /** A letter that could not be made is made again: the same reference (numbers stay gap-free). */
@@ -1156,6 +1187,8 @@ export class LettersService implements OnModuleInit {
       hold: l.status === 'held' && extra.heldBy !== undefined ? { reason: l.holdReason ?? '', by: extra.heldBy, at: l.heldAt?.toISOString() ?? null } : null,
       // Answer 3325 (1): HR's register says who recalled it, when and why (the person sees only that it was recalled).
       recall: l.status === 'recalled' && extra.recalledBy !== undefined ? { reason: l.recallReason ?? '', by: extra.recalledBy, at: l.recalledAt?.toISOString() ?? null } : null,
+      // Answer 3325 (3): when a scanned paper-signed copy was kept.
+      paperAt: l.paperAt?.toISOString() ?? null,
     };
   }
 
@@ -1265,7 +1298,7 @@ export class LettersService implements OnModuleInit {
   }
 
   /** The issued PDF (or the acceptance copy) for the person or HR in scope. */
-  async file(ctx: TenantContext, user: ScopeUser, id: string, which: 'letter' | 'acceptance') {
+  async file(ctx: TenantContext, user: ScopeUser, id: string, which: 'letter' | 'acceptance' | 'paper') {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id } });
@@ -1288,11 +1321,20 @@ export class LettersService implements OnModuleInit {
     });
   }
 
-  async letterFile(tx: Tx, c: CompanyContext, l: Letter, which: 'letter' | 'acceptance', by: string) {
+  async letterFile(tx: Tx, c: CompanyContext, l: Letter, which: 'letter' | 'acceptance' | 'paper', by: string) {
+    const base = (l.referenceNo ?? 'letter').replace(/[^A-Za-z0-9]+/g, '-');
+    if (which === 'paper') {
+      // Answer 3325 (3): the scanned copy opens only once the virus check passed.
+      const f = l.paperFileId ? await tx.file.findFirst({ where: { organizationId: c.organizationId, id: l.paperFileId } }) : null;
+      if (!f) throw new NotFoundException('No paper-signed copy.');
+      if (f.scanStatus !== 'clean') throw new ConflictException(f.scanStatus === 'pending' ? 'The paper-signed copy is still being checked for viruses. Try again in a minute.' : 'The paper-signed copy failed the virus check and cannot be opened.');
+      if (by !== 'self') await audit(tx, c, 'letter.viewed', 'letter_issue', l.id, { which, by });
+      return { file: await this.files.bytes(f), name: `${base}-signed-on-paper.${f.mime === 'application/pdf' ? 'pdf' : f.mime === 'image/png' ? 'png' : 'jpg'}`, contentType: f.mime };
+    }
     const fileId = which === 'acceptance' ? l.acceptanceFileId : l.fileId;
     if (!fileId) throw new NotFoundException(which === 'acceptance' ? 'Not accepted yet.' : 'Not issued yet.');
     if (by !== 'self') await audit(tx, c, 'letter.viewed', 'letter_issue', l.id, { which, by });
-    return { file: await this.fileBytes(tx, c.organizationId, fileId), name: `${(l.referenceNo ?? 'letter').replace(/[^A-Za-z0-9]+/g, '-')}${which === 'acceptance' ? '-accepted' : ''}.pdf`, contentType: 'application/pdf' };
+    return { file: await this.fileBytes(tx, c.organizationId, fileId), name: `${base}${which === 'acceptance' ? '-accepted' : ''}.pdf`, contentType: 'application/pdf' };
   }
 
   // ------------------------------------------------------------------------------------------ e-sign (LIFE-2.07)

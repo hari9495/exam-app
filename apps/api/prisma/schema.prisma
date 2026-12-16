@@ -8399,6 +8399,10 @@ model LetterIssue {
   recallReason     String?   @map("recall_reason") @db.VarChar(500)
   recalledBy       String?   @map("recalled_by") @db.Uuid
   recalledAt       DateTime? @map("recalled_at") @db.Timestamptz(3)
+  /// Answer 3325 (3): a scanned paper-signed copy (kept once; virus-scanned before anyone opens it).
+  paperFileId      String?   @map("paper_file_id") @db.Uuid
+  paperBy          String?   @map("paper_by") @db.Uuid
+  paperAt          DateTime? @map("paper_at") @db.Timestamptz(3)
   requestedBy      String?   @map("requested_by") @db.Uuid
   issuedBy         String?   @map("issued_by") @db.Uuid
   issuedAt         DateTime? @map("issued_at") @db.Timestamptz(3)

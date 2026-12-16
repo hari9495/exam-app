@@ -41,3 +41,15 @@ export const Recall: S = {
     await userEvent.click(await body.findByRole('menuitem', { name: 'Recall letter' }));
   },
 };
+
+/** Answer 3325 (3): HR keeps a scanned paper-signed copy; the register says "Signed on paper". */
+const PAPER_ROWS: Letter[] = [WAITING_ROWS[0], L({ id: 'l5', title: 'Appointment letter: Sneha Iyer', person: 'Sneha Iyer', personId: 'p5', referenceNo: 'KFPL/APT/2026/000027', paperAt: '2026-12-07T10:00:00Z', acceptedAt: '2026-12-07T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-07T10:00:00Z' } })];
+export const PaperCopy: S = {
+  name: 'Live · keep a paper-signed copy',
+  render: () => <ToastProvider><IssuedLettersRegister rows={[]} live={live({ rows: PAPER_ROWS, onPaperCopy: async () => {}, onDownloadPaper: async () => {} })} /></ToastProvider>,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(within(await body.findByRole('row', { name: /Arjun Kulkarni/ })).getByRole('button', { name: /More actions/ }));
+    await userEvent.click(await body.findByRole('menuitem', { name: 'Add paper-signed copy' }));
+  },
+};

@@ -377,6 +377,10 @@ export interface LiveLetters {
   onExtend?: (l: LiveLetter, acceptBy: string) => Promise<void>;
   /** Stories and tests: today, for the earliest date offered. */
   today?: Date;
+  /** Answer 3325 (3): keep a scanned paper-signed copy (PDF, JPG or PNG); resolves once stored. */
+  onPaperCopy?: (l: LiveLetter, file: File) => Promise<void>;
+  /** Answer 3325 (3): open the paper-signed copy (refused while its virus check runs). */
+  onDownloadPaper?: (l: LiveLetter) => Promise<void>;
 }
 
 const LETTER_STATE: Record<LiveLetter['status'], string> = { draft: 'Draft', discarded: 'Discarded', pending_approval: 'Pending approval', rejected: 'Not approved', held: 'Held', rendering: 'Being made', awaiting_signature: 'Waiting for signature', issued: 'Issued', superseded: 'Superseded', withdrawn: 'Withdrawn', recalled: 'Recalled' };
@@ -444,6 +448,38 @@ function ExtendDialog({ letter, today, onExtend, onClose }: { letter: LiveLetter
           <DatePicker value={on} onChange={setOn} min={earliest} aria-label="Accept by" />
         </FormField>
         {error && <InlineAlert tone="danger" title="Date not changed">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Answer 3325 (3): a scanned paper-signed copy, kept once; a waiting acceptance closes as signed on paper. */
+function PaperCopyDialog({ letter, onPaperCopy, onClose }: { letter: LiveLetter; onPaperCopy: (l: LiveLetter, file: File) => Promise<void>; onClose: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  const { busy, error, run } = useRunOnce();
+  const waiting = waitingForAcceptance(letter);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Paper-signed copy of ${letter.referenceNo ?? 'this letter'}`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => (setTried(true), file ? void run(async () => (await onPaperCopy(letter, file), onClose())) : undefined)}>
+            Keep copy
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">{waiting ? `${letter.person ?? 'The person'} signed it on paper: the letter shows as signed on paper, and the request to accept it in YukthiX closes. A copy is kept once and cannot be replaced.` : 'The scan is kept with the letter, once. It is checked for viruses before anyone opens it.'}</Text>
+        <FormField id="letter-paper" label="Scanned copy" required error={tried && !file ? 'Add the scanned copy.' : undefined}>
+          <FileUpload id="letter-paper" upload={async (f) => setFile(f)} accept={['.pdf', '.jpg', '.jpeg', '.png']} maxSize={20 * 1024 * 1024} multiple={false} onItemsChange={(items) => items.length === 0 && setFile(null)} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Copy not kept">{error}</InlineAlert>}
       </div>
     </Dialog>
   );
@@ -623,6 +659,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
   // Answer 3325: the waiting letter being recalled, or given a later accept-by date.
   const [recalling, setRecalling] = useState<LiveLetter | null>(null);
   const [extending, setExtending] = useState<LiveLetter | null>(null);
+  const [papering, setPapering] = useState<LiveLetter | null>(null);
   const failedRows = live.rows.filter((r) => r.status === 'rendering' && r.renderError);
   const discard = async () => {
     setDiscardTried(true);
@@ -653,7 +690,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
     { key: 'type', header: 'Letter', value: (r) => r.title.split(': ')[0], groupable: true, width: 190 },
     { key: 'to', header: 'To', type: 'person', value: (r) => r.person ?? '', person: (r) => ({ name: r.person ?? '' }), width: 200 },
     { key: 'issued', header: 'Issued', type: 'date', value: (r) => (r.issuedAt ? new Date(r.issuedAt) : null), width: 130 },
-    { key: 'esign', header: 'Signature', value: (r) => (r.status === 'recalled' ? `Recalled${r.recall?.reason ? `: ${r.recall.reason}` : ''}` : !r.personSigns ? 'Not needed' : r.acceptedAt ? `Accepted ${formatDate(new Date(r.acceptedAt))}` : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
+    { key: 'esign', header: 'Signature', value: (r) => (r.paperAt && r.personSigns ? `Signed on paper ${formatDate(new Date(r.paperAt))}` : r.status === 'recalled' ? `Recalled${r.recall?.reason ? `: ${r.recall.reason}` : ''}` : !r.personSigns ? 'Not needed' : r.acceptedAt ? `Accepted ${formatDate(new Date(r.acceptedAt))}` : r.signature?.status === 'declined' ? 'Declined' : 'Not yet'), width: 180 },
     // Answer 3318 (1): the accept-by date of a letter waiting for acceptance; past it, the status says Overdue.
     { key: 'acceptBy', header: 'Accept by', type: 'date', value: (r) => (r.acceptBy && !r.acceptedAt ? new Date(`${r.acceptBy}T00:00:00`) : null), width: 130 },
     { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'rendering' && r.renderError ? "Couldn't be made" : r.overdue ? 'Overdue' : LETTER_STATE[r.status]), statusTone: (v) => (v === 'Issued' ? 'success' : v === 'Superseded' || v === 'Withdrawn' || v === 'Discarded' || v === 'Recalled' ? 'neutral' : v === 'Not approved' || v === "Couldn't be made" || v === 'Overdue' ? 'danger' : 'warning'), width: 170 },
@@ -722,6 +759,12 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
                 )}
                 {r.status === 'issued' && live.issue && <MenuItem onSelect={() => startIssue(r)}>Issue a correction</MenuItem>}
                 {live.onExtend && waitingForAcceptance(r) && <MenuItem onSelect={() => setExtending(r)}>Extend accept-by date</MenuItem>}
+                {live.onPaperCopy && r.status === 'issued' && !r.paperAt && !r.acceptedAt && <MenuItem icon={Upload} onSelect={() => setPapering(r)}>Add paper-signed copy</MenuItem>}
+                {live.onDownloadPaper && r.paperAt && (
+                  <MenuItem icon={Download} onSelect={() => void live.onDownloadPaper!(r).catch((e: unknown) => toast({ tone: 'danger', title: e instanceof Error ? e.message : 'That did not open. Try again.' }))}>
+                    Download paper-signed copy
+                  </MenuItem>
+                )}
                 {live.onRecall && waitingForAcceptance(r) && (
                   <MenuItem destructive onSelect={() => setRecalling(r)}>
                     Recall letter
@@ -762,6 +805,7 @@ function LiveLettersRegister({ live }: { live: LiveLetters }) {
       )}
       {live.issue && <IssueLetterSheet key={sheet} issue={live.issue} open={issuing} onOpenChange={setIssuing} correcting={correcting} />}
       {live.onRecall && recalling && <RecallDialog key={recalling.id} letter={recalling} onRecall={live.onRecall} onClose={() => setRecalling(null)} />}
+      {live.onPaperCopy && papering && <PaperCopyDialog key={papering.id} letter={papering} onPaperCopy={live.onPaperCopy} onClose={() => setPapering(null)} />}
       {live.onExtend && extending && <ExtendDialog key={extending.id} letter={extending} today={live.today ?? new Date()} onExtend={live.onExtend} onClose={() => setExtending(null)} />}
       {live.draft && reviewing && <IssueLetterSheet key={reviewing.id} issue={live.issue} open onOpenChange={(o) => !o && setReviewing(null)} reviewing={{ letter: reviewing, onPreview: live.draft.onPreview, onIssue: live.draft.onIssue }} />}
       {live.onRelease && (
@@ -2070,7 +2114,8 @@ function LiveMyDocumentsPage({ live }: { live: LiveMyDocuments }) {
                   Read and accept
                 </MenuItem>
               ),
-              s.kind === 'letter' && s.letter.signature?.status === 'signed' && (
+              // Signed on paper (answer 3325 (3)): no accepted copy was made in YukthiX.
+              s.kind === 'letter' && s.letter.signature?.status === 'signed' && !s.letter.paperAt && (
                 <MenuItem key="accepted" icon={Download} onSelect={() => void live.onDownload(s, 'acceptance').catch(fail)}>
                   Download accepted copy
                 </MenuItem>

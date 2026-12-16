@@ -189,6 +189,16 @@ export class LettersController {
     return this.letters.extend(ctx, this.user(req), id, dto.acceptBy);
   }
 
+  /** Answer 3325 (3): a scanned paper-signed copy (PDF, JPG or PNG; virus-scanned; company setting, audited). */
+  @Post(':id/paper-copy')
+  @HttpCode(200)
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  @RequirePermissions('letter.issue')
+  @UseInterceptors(PDF_UPLOAD)
+  paperCopy(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    return this.letters.paperCopy(ctx, this.user(req), id, file);
+  }
+
   /** PPL-28: a held letter (an exit's relieving letter waiting for clearance) released: made and issued as usual. */
   @Post(':id/release')
   @HttpCode(200)

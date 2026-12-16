@@ -111,3 +111,37 @@ describe('3325 (2) extend the accept-by date', () => {
     expect(screen.queryByRole('menuitem', { name: 'Extend accept-by date' })).toBeNull();
   });
 });
+
+describe('3325 (3) a paper-signed copy', () => {
+  it('keeps the scanned copy of a waiting letter; no file is refused in words first', async () => {
+    const onPaperCopy = vi.fn(async () => {});
+    register([L({})], { onPaperCopy });
+    await menu(/Arjun Kulkarni/);
+    await ue.click(await screen.findByRole('menuitem', { name: 'Add paper-signed copy' }));
+    const dialog = await screen.findByRole('dialog', { name: /Paper-signed copy of KFPL/ });
+    expect(within(dialog).getByText(/request to accept it in YukthiX closes/)).toBeTruthy();
+    await ue.click(within(dialog).getByRole('button', { name: 'Keep copy' }));
+    expect(within(dialog).getByText('Add the scanned copy.')).toBeTruthy();
+    expect(onPaperCopy).not.toHaveBeenCalled();
+    const scan = new File(['%PDF-1.4'], 'signed.pdf', { type: 'application/pdf' });
+    await ue.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, scan);
+    await ue.click(within(dialog).getByRole('button', { name: 'Keep copy' }));
+    expect(onPaperCopy).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1' }), scan);
+  });
+
+  it('shows "Signed on paper", offers the download, and never a second copy', async () => {
+    const onDownloadPaper = vi.fn(async () => {});
+    register([L({ paperAt: '2026-12-07T10:00:00Z', acceptedAt: '2026-12-07T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-07T10:00:00Z' } })], { onPaperCopy: async () => {}, onDownloadPaper });
+    expect(within(row(/Arjun Kulkarni/)).getByText('Signed on paper 7 Dec 2026')).toBeTruthy();
+    await menu(/Arjun Kulkarni/);
+    expect(screen.queryByRole('menuitem', { name: 'Add paper-signed copy' })).toBeNull();
+    await ue.click(screen.getByRole('menuitem', { name: 'Download paper-signed copy' }));
+    expect(onDownloadPaper).toHaveBeenCalled();
+  });
+
+  it('negative: a letter accepted in YukthiX offers no paper copy', async () => {
+    register([L({ acceptedAt: '2026-12-05T10:00:00Z', signature: { status: 'signed', signedAt: '2026-12-05T10:00:00Z' } })], { onPaperCopy: async () => {} });
+    await menu(/Arjun Kulkarni/);
+    expect(screen.queryByRole('menuitem', { name: 'Add paper-signed copy' })).toBeNull();
+  });
+});

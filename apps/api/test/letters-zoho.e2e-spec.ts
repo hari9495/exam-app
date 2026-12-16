@@ -301,4 +301,50 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     await extend('hr', ids.ravi, day(30)).expect(409);
     ids.extended = l.id;
   });
+
+  // ------------------------------------------------------------------------------------------ 3325 (3) paper copy
+
+  it('3325 (3) paper copy: off by default; on, a scanned copy closes the waiting acceptance as signed on paper, kept once', async () => {
+    const pdf = (await api('hr', 'get', `/letters/${ids.extended}/file`).buffer(true).expect(200)).body as Buffer;
+    const paper = (who: Who, id: string, data: Buffer = pdf, name = 'signed.pdf') => api(who, 'post', `/letters/${id}/paper-copy`).attach('file', data, name);
+    expect((await paper('hr', ids.extended).expect(403)).body.message).toMatch(/switched off/);
+    await setting('letters.paper_copy.enabled', 'on');
+    // Negative: no file, a file of the wrong kind, no key, another company.
+    await api('hr', 'post', `/letters/${ids.extended}/paper-copy`).expect(400);
+    await paper('hr', ids.extended, Buffer.from('MZ not a scan'), 'signed.exe').expect(400);
+    await paper('emp', ids.extended).expect(403);
+    await paper('adminB', ids.extended).expect(403);
+    // The person still holds a code from before; it stops working once the paper copy is kept.
+    await noCooldown();
+    await api('emp', 'post', `/letters/${ids.extended}/sign/code`).expect(200);
+    const code = await codeFor(`emp@lz-${run}.test`);
+    const r = (await paper('hr', ids.extended).expect(200)).body;
+    expect(r.paperAt).toBeTruthy();
+    const l = await letter(ids.extended);
+    expect(l.acceptedAt).not.toBeNull();
+    expect(l.acceptanceFileId).toBeNull();
+    const sr = await inOrg('A', (tx) => tx.signatureRequest.findFirstOrThrow({ where: { letterIssueId: ids.extended } }));
+    expect(sr).toMatchObject({ status: 'signed', evidence: expect.objectContaining({ channel: 'paper', fileId: l.paperFileId }) });
+    expect(await audits('letter.paper_copy', ids.extended)).toBe(1);
+    expect((await api('emp', 'post', `/letters/${ids.extended}/sign`).send({ code, accept: true }).expect(409)).body.message).toMatch(/not waiting/);
+    // Opened once scanned clean; audited when HR opens it.
+    const file = await api('hr', 'get', `/letters/${ids.extended}/file?which=paper`).buffer(true).expect(200);
+    expect(file.headers['content-type']).toMatch(/application\/pdf/);
+    expect(file.headers['content-disposition']).toMatch(/signed-on-paper\.pdf/);
+    // Negative: a second copy, and a change straight in the database, are refused.
+    expect((await paper('hr', ids.extended).expect(409)).body.message).toMatch(/already has/);
+    await expect(inOrg('A', (tx) => tx.letterIssue.update({ where: { id: ids.extended }, data: { paperAt: new Date() } }))).rejects.toThrow(/kept once/);
+  });
+
+  it('3325 (3) negative: a letter accepted in YukthiX needs no paper copy (409); a recalled one gets none; an infected scan never opens', async () => {
+    const pdf = (await api('hr', 'get', `/letters/${ids.plain}/file`).buffer(true).expect(200)).body as Buffer;
+    expect((await api('hr', 'post', `/letters/${ids.plain}/paper-copy`).attach('file', pdf, 's.pdf').expect(409)).body.message).toMatch(/already accepted/);
+    await api('hr', 'post', `/letters/${ids.ravi}/paper-copy`).attach('file', pdf, 's.pdf').expect(409);
+    // A scan the virus check refuses stays closed (the dev scanner knows the EICAR test file).
+    const l = await issue(ids.person, ids.tpl);
+    const eicar = Buffer.concat([pdf, Buffer.from('\nX5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\n')]);
+    await api('hr', 'post', `/letters/${l.id}/paper-copy`).attach('file', eicar, 's.pdf').expect(200);
+    expect((await api('hr', 'get', `/letters/${l.id}/file?which=paper`).expect(409)).body.message).toMatch(/failed the virus check/);
+    await api('hr', 'get', `/letters/${ids.plain}/file?which=paper`).expect(404);
+  });
 });

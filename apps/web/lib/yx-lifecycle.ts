@@ -100,7 +100,7 @@ export function useJoinerPlaces(enabled: boolean): JoinerPlaces {
 /** Downloads one of a letter's PDFs (the issued letter, or the sealed acceptance copy). */
 export function useLetterDownload() {
   const { accessToken } = useAuth();
-  return async (letterId: string, which: 'letter' | 'acceptance', fallbackName: string) => {
+  return async (letterId: string, which: 'letter' | 'acceptance' | 'paper', fallbackName: string) => {
     const { blob, filename } = await apiFetchBlob(`/letters/${encodeURIComponent(letterId)}/file?which=${which}`, {}, accessToken ?? undefined);
     saveBlob(blob, filename ?? fallbackName);
   };

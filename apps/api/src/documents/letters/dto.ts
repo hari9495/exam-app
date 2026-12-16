@@ -123,8 +123,8 @@ export class IssueLetterDto extends LetterPreviewDto {
 
 export class LetterFileQueryDto {
   @IsOptional()
-  @IsIn(['letter', 'acceptance'])
-  which?: 'letter' | 'acceptance';
+  @IsIn(['letter', 'acceptance', 'paper'])
+  which?: 'letter' | 'acceptance' | 'paper';
 }
 
 export class SignLetterDto {

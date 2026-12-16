@@ -91,6 +91,18 @@ function Letters() {
                     },
                   }
                 : {}),
+              ...(templates.data?.switches?.paperCopy
+                ? {
+                    // Answer 3325 (3): a scanned paper-signed copy, virus-scanned before anyone opens it.
+                    onPaperCopy: async (l: Letter, file: File) => {
+                      const form = new FormData();
+                      form.append('file', file);
+                      await write('POST', `/letters/${encodeURIComponent(l.id)}/paper-copy`, form);
+                      toast({ tone: 'success', title: `Paper-signed copy of ${l.referenceNo ?? 'the letter'} kept` });
+                    },
+                  }
+                : {}),
+              onDownloadPaper: (l: Letter) => download(l.id, 'paper', `${l.referenceNo ?? 'letter'}-signed-on-paper`),
               onRetryRender: async (l: Letter) => {
                 try {
                   const after = await write<Letter>('POST', `/letters/${encodeURIComponent(l.id)}/render`);
