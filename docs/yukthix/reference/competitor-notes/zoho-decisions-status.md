@@ -121,3 +121,5 @@ WhatsApp provider (52, 93), receipt-reading provider (98), points decision (91),
 - 3347 Phone app: store app now. New Builder 2 job right after the experience-letter fix: Android and iOS app reusing the web screens and API; attendance first (background location, offline punches, device binding 3188, biometric unlock), then self-service. Attendance items 3240, 3267, 3269 go with it.
 - 3348 Points: none. 91 and K3 dropped.
 - 3349 E-sign and background checks: click + SMS code at launch; founder collects quotes; connect before the first customer who needs them.
+
+- 16 Dec 2026: Learning parts that need a test item inside a course (3310 (17)-(20), 3324 (2) before/after test) are parked to the Assess work, so the course test item is built once on the shared question bank (2677, 3020).
