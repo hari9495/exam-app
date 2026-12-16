@@ -2,6 +2,9 @@
 // figure). A hidden group is never named, counted or compared: only shown groups and the shown total are read.
 
 type Unit = 'people' | 'count' | 'percent' | 'days' | 'number';
+/** Shown when last year's figures were left out so the view itself could be shown. */
+export const LAST_YEAR_DROPPED = 'Last year not shown: groups too small to compare safely.';
+
 export interface FindingInput {
   unit: Unit;
   /** Lower case words for the split, e.g. "department". */

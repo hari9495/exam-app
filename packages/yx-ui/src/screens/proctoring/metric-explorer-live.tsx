@@ -48,6 +48,8 @@ export interface MetricSeriesView {
   groups: ({ id: string | null; name: string; hidden: true } | { id: string | null; name: string; hidden: false; size: number; value: number | null; lastYear?: number | null })[];
   /** Answer 3316 (2): plain sentences worked out from the figures shown (never a hidden group). */
   findings?: string[];
+  /** Set when last year was left out so this view could still be shown (it would have shown a small group). */
+  compareNote?: string | null;
 }
 export interface LiveMetrics {
   state: 'loading' | 'error' | 'no-access' | 'ready';
@@ -83,9 +85,9 @@ export function lastYearLine(m: MetricInfo, d: Pick<MetricSeriesView, 'lastYear'
   return `Same period last year: ${fmt(m, d.lastYear.value)}${change ? ` · ${change}` : ''}.`;
 }
 /** Answer 3316 (2): the written findings under a chart; last year's line when there are none or it was hidden. */
-export function findingsLine(m: MetricInfo, d: Pick<MetricSeriesView, 'lastYear' | 'minGroup' | 'total' | 'findings'>): string | null {
+export function findingsLine(m: MetricInfo, d: Pick<MetricSeriesView, 'lastYear' | 'minGroup' | 'total' | 'findings' | 'compareNote'>): string | null {
   const found = d.findings ?? [];
-  const parts = d.lastYear?.hidden || !found.length ? [lastYearLine(m, d), ...found] : found;
+  const parts = [d.compareNote, ...(d.lastYear?.hidden || !found.length ? [lastYearLine(m, d), ...found] : found)];
   return parts.filter(Boolean).join(' ') || null;
 }
 

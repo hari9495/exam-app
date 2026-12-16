@@ -10,7 +10,7 @@ import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
 import { AGE_BANDS_DEFAULT, DIM_WORDS, EVENT_DIMS, METRIC_KEYS, SERVICE_BANDS_DEFAULT, SERVICE_DIM, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBand, bandLimits, cell, earlyExit, governedFieldOf, isDim, isEventDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, serviceBand, splitCells, wordDim, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
-import { findingsOf } from './findings';
+import { findingsOf, LAST_YEAR_DROPPED } from './findings';
 import { REASON_OF_CODE } from '../lifecycle/exit-rules';
 import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
@@ -512,6 +512,7 @@ export class MetricsService {
     // Answer 3315 (2): the same period last year beside the figure and each group, hidden by the same rules.
     let lastYear: { hidden: true } | { hidden: false; size: number; value: number | null } | null = null;
     let lastYearOf: Map<string | null, number | null> | null = null;
+    let compareNote: string | null = null;
     if (q.compare === 'last_year' && shown) {
       const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
       const ly = monthEnds(back(p.from), back(p.to));
@@ -543,8 +544,15 @@ export class MetricsService {
       const sets: PeopleSet[] = [{ people: rows.map((r) => r.emp), span }];
       for (const g of groups) if (!g.hidden) sets.push({ people: rows.filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp), span });
       // Security review MUST 2: every month shown on the chart (and last year's) is a figure too.
-      sets.push(...monthSets(months, rows), ...compareSets);
-      await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
+      sets.push(...monthSets(months, rows));
+      // Last year is an extra: if it would trip the guard (or is itself hidden) the view goes without it, with a note.
+      const kept = await this.shownSets.guardWithExtra(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, lastYear?.hidden ? [] : compareSets, min);
+      if (q.compare === 'last_year' && (!kept || lastYear?.hidden)) {
+        compare = null;
+        lastYear = null;
+        lastYearOf = null;
+        compareNote = LAST_YEAR_DROPPED;
+      }
     }
     await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
     const { value: _v, thinInputs: _t, ...def } = m;
@@ -561,6 +569,7 @@ export class MetricsService {
       months,
       compare,
       lastYear,
+      compareNote,
       groups: lastYearOf ? groups.map((g) => (g.hidden ? g : { ...g, lastYear: lastYearOf!.get(g.id) ?? null })) : groups,
       // Answer 3316 (2): plain sentences from the figures above (never a hidden group).
       findings: shown ? findingsOf({ unit: m.unit, dimWord: (DIM_WORDS[by as keyof typeof DIM_WORDS] ?? 'group').toLowerCase(), total: { hidden: false, value: total.value }, lastYear, groups }) : [],

@@ -100,6 +100,8 @@ export type ReportResult =
       lastYear?: { hidden: true } | { hidden: false; size: number; values: Record<string, number | null> } | null;
       /** Answer 3316 (2): written findings for the first figure (never a hidden group). */
       findings?: string[];
+      /** Set when last year was left out so the report could still be shown (it would have shown a small group). */
+      compareNote?: string | null;
       months: { month: string; value: number | null; hidden: boolean }[] | null;
     }
   | {
@@ -271,7 +273,7 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
       : `Groups under ${d.minGroup} people show no figure; with one group hidden, the next smallest is hidden too.`
     : "";
   // Answer 3316 (2): the written findings go first in the note under the chart or table.
-  const noted = d?.kind === "grouped" && d.findings?.length ? `${d.findings.join(" ")} ${small}` : small;
+  const noted = d?.kind === "grouped" ? [d.compareNote, ...(d.findings ?? []), small].filter(Boolean).join(" ") : small;
   const scopeWord = d
     ? d.kind === "grouped" && d.total.hidden
       ? "Fewer than the minimum of people in your scope"

@@ -58,7 +58,7 @@ import {
 import { MetricsService } from "./metrics.service";
 import { ShownSetsService } from "./shown-sets.service";
 import { monthSets, spanOf } from "./shown-sets";
-import { findingsOf } from "./findings";
+import { findingsOf, LAST_YEAR_DROPPED } from "./findings";
 import { calcLookup, keysOf } from "./calc-metrics.store";
 import { objectMetrics } from "./object-sources";
 import { CustomObjectsService } from "../custom-objects/custom-objects.service";
@@ -722,6 +722,7 @@ export class ReportsService {
       let lastYear: { hidden: true } | { hidden: false; size: number; values: Record<string, number | null> } | null = null;
       const lastYearOf = new Map<string, Record<string, number | null> | null>();
       const lySets: { people: string[]; span: string }[] = [];
+      let compareNote: string | null = null;
       if (plan.compare === "last_year" && !tooFew && !objectKey && !governedUsed.length) {
         const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
         const lyDays = monthEnds(back(plan.period.from), back(plan.period.to));
@@ -754,19 +755,26 @@ export class ReportsService {
           if (shownKeys.has(k)) (byGroup.get(k) ?? byGroup.set(k, []).get(k)!).push(r.emp);
         }
         const span = spanOf(plan.period.from, plan.period.to);
-        await this.shown.guard(
+        const kept = await this.shown.guardWithExtra(
           tx,
           c,
-          plan,
+          // The comparison adds last year only; this period's figures are the same plan's (as in the explorer).
+          { ...plan, compare: undefined },
           [
             { people: [...H, ...E].map((r) => r.emp), span },
             ...(plan.groupBy.length ? [...byGroup.values()].map((people) => ({ people, span })) : []),
             // Security review MUST 2: each month of a line chart is a figure too.
             ...(months ? monthSets(months, [...H, ...E]) : []),
-            ...lySets,
           ],
+          // Last year is an extra: if it would trip the guard (or is itself hidden) the report goes without it, with a note.
+          lySets,
           min,
         );
+        if (lastYear && (!kept || lastYear.hidden)) {
+          lastYear = null;
+          lastYearOf.clear();
+          compareNote = LAST_YEAR_DROPPED;
+        }
       }
       const near = await this.differencing(tx, c, shape);
       await done(H.length + E.length, tooFew, hidden, near);
@@ -813,6 +821,7 @@ export class ReportsService {
             ...(lastYear ? { lastYear: lastYearOf.get(JSON.stringify(g.keys)) ?? null } : {}),
           })),
         lastYear,
+        compareNote,
         // Answer 3316 (2): written findings for the first figure, from shown groups only.
         findings: tooFew
           ? []

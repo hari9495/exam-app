@@ -8,6 +8,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { MetricAlertsService } from '../src/metrics/metric-alerts.service';
+import { ShownSetsService } from '../src/metrics/shown-sets.service';
 import { markSteppedUp } from './fixtures/step-up';
 import { giveStaffRoles } from './fixtures/staff-roles';
 
@@ -543,6 +544,50 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     for (const x of r.groups) expect(x.lastYear?.['workforce.headcount'] ?? null).toBe(thenOf(x.names[0]!));
     expect(r.findings.length).toBeGreaterThan(0);
     expect((await api('hr3', 'post', '/analytics/reports/run').send({ plan: { ...plan, kind: 'detail', measures: [], groupBy: [], columns: ['employee'] } }).expect(400)).body.message).toMatch(/Rows are not compared/);
+  });
+
+  it('answer 3315 (2): last year never costs a view the person could see before; it is left out with a note', async () => {
+    const NOTE = 'Last year not shown: groups too small to compare safely.';
+    const june = { from: '2026-06', to: '2026-06' };
+    const get = (q: Record<string, string>) => api('hr3', 'get', `/metrics/series?${new URLSearchParams({ ...P, ...q })}`).expect(200);
+    await forget('hr3');
+    // An earlier result this person saw: last June's Operations but one (11 of the 12 who joined in June 2025). Last
+    // June's Operations group is then 1 person from it, under the minimum of 5, so last year may not be shown beside it.
+    const shownSets = app.get(ShownSetsService);
+    const plant = () => tenantPrisma.forTenant(asA(), (tx) => shownSets.guard(tx as never, { organizationId: org.A.id, isSuperAdmin: false, userId: users.hr3! }, { planted: run }, [{ people: people.ops!.slice(1), span: '2025-06..2025-06' }], 5));
+    await plant();
+    const lastJuneSets = () => tenantPrisma.forTenant(asA(), (tx) => tx.analyticsShownSet.count({ where: { organizationId: org.A.id, userId: users.hr3!, span: '2025-06..2025-06' } }));
+    const recorded = await lastJuneSets();
+    // The view without last year (as before the comparison was added) still passes.
+    const plain = (await get({ metric: 'workforce.headcount', by: 'department', ...june })).body;
+    expect(plain.compareNote).toBeNull();
+    // With the comparison: the same figures, no last year, and the note; never a refusal.
+    const s = (await get({ metric: 'workforce.headcount', by: 'department', compare: 'last_year', ...june })).body;
+    expect(s.total).toEqual(plain.total);
+    expect(s.groups).toEqual(plain.groups);
+    expect(s.lastYear).toBeNull();
+    expect(s.compare).toBeNull();
+    expect(s.compareNote).toBe(NOTE);
+    // The refused try with last year recorded nothing (no June 2025 set was added): only the figures actually shown are
+    // remembered, so later views needing only this period's figures still pass.
+    expect(await lastJuneSets()).toBe(recorded);
+    expect((await get({ metric: 'workforce.headcount', by: 'department', ...june })).body.groups).toEqual(plain.groups);
+    expect((await get({ metric: 'workforce.headcount', by: 'department', compare: 'last_year', ...june })).body.compareNote).toBe(NOTE);
+    expect(await lastJuneSets()).toBe(recorded);
+    // The report builder the same way: the figures stay, last year goes, the note says why. (A fresh history with only
+    // the planted result, so the report is not compared with the explorer views above.)
+    await forget('hr3');
+    await plant();
+    const plan = { v: 1, source: 'people.employees', kind: 'grouped', measures: ['workforce.headcount'], groupBy: ['department'], period: june, chart: 'table' };
+    const before = (await api('hr3', 'post', '/analytics/reports/run').send({ plan }).expect(200)).body;
+    const rr = await api('hr3', 'post', '/analytics/reports/run').send({ plan: { ...plan, compare: 'last_year' } });
+    expect([rr.status, rr.body.message]).toEqual([200, undefined]);
+    const r = rr.body;
+    expect(r.total).toEqual(before.total);
+    expect(r.groups).toEqual(before.groups);
+    expect(r.lastYear).toBeNull();
+    expect(r.compareNote).toBe(NOTE);
+    expect(await lastJuneSets()).toBe(recorded);
   });
 
   it('answers 3316 (1) and 3317 (4): metric alerts: off by default, HR sets them, people follow what they see, a hidden figure never alerts', async () => {

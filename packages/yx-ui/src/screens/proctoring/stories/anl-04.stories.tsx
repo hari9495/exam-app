@@ -44,3 +44,4 @@ export const LiveLastYearTable: S = { name: 'Live · last year in the table, one
   b?.click();
 } };
 export const LiveLastYearHidden: S = { name: 'Live · last year under the minimum', args: { metrics: metricsLive({ compare: true, series: { state: 'ready', data: { ...METRIC_SERIES, lastYear: { hidden: true } } } }) } };
+export const LiveLastYearDropped: S = { name: 'Live · last year left out to keep the view', args: { metrics: metricsLive({ compare: true, series: { state: 'ready', data: { ...METRIC_SERIES, compareNote: 'Last year not shown: groups too small to compare safely.' } } }) } };
