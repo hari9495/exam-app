@@ -74,10 +74,23 @@ After Builder 1's list: Assess certification features without payment (exam owne
 From Monday 21 Dec 2026 (answer 3338), YukthiX Assess list from assess-deep-REPORT-2026-12-15.md section 8, on the first builder that is free, one item at a time: A1-A14 (A4 face match on the device, A14 three exam modes: answer 3339), then B1, B2, B3, B5, B7, C2, C3, C1a overlay detector (3341), C6, C7, then the D certification items (no payment first).
 Checking after all building: full walks of every area as every role, Assess first (3336).
 
-## Missed from the queue (found 16 Dec 2026): answers 3250-3298 (Keka deep research, 14 Dec)
-Answer 3334 covers these too, but they were never put in the build queue above. A quick code search on 16 Dec suggests these are NOT built yet:
-3262 attendance month start day, 3266 roster upload from Excel, 3267 liveness check, 3269 attendance phone app, 3273 payslips on WhatsApp,
-3277 screening and knockout questions, 3278 job templates, 3281 consent notice translations, 3290 performance outcomes by group,
-3292 Slack and Teams for performance, 3298 AI help for help desk agents.
-Others in 3250-3298 look part-built or built (3251, 3253, 3254, 3258, 3283, 3295, 3296) and each needs a proper check against its answer.
-Plan: check every answer 3233-3298 item by item against the code, write the result here, and add the missing items to the builders' lists after Builder 1's item 7 and before the Assess certification work. Partner items (3242, 3248, 3270, 3271) wait for the partner contracts.
+## Answers 3233-3298: checked item by item against the code (16 Dec 2026)
+Built already: 3233, 3234 (a-c, e), 3235, 3236 (e, g, h), 3242a, 3244a, 3245c, 3247, 3251-3259, 3260a, 3275, 3276 (a-e).
+Everything below is added to the build queue (answer 3334). Each item: a default and an HR setting, P+N tests, the usual rules.
+
+### Builder 2 queue, part 2 (after Reports), in this order
+1. FIRST, legal: the experience letter is never held; it is issued about 10 days after exit (3246; today it is holdable until clearance, last-day.service.ts).
+2. Payroll: per-state minimum wage rows loaded with source and date, HR override with an audited reason (3241, 3245); year-end PF/tax true-up (3244); joining-date correction with a second approver (3249); car and house perquisite tables with HR override (3274, 3276f); payslips on WhatsApp as a secure link, opt-in (3273); employee bank check typed reference and the auto/manual/both setting per entity (3271, partner call waits); USB-DSC signing helper before April 2027 (3272).
+3. Attendance law: OT rounding per r.69, OT on the higher of daily or weekly excess, OT consent record, FORM XIV register kept 5 years (3236); face data erased on exit (3236f); late cut warning and 3% cap, early-out and short-hours penalties that take leave first (3239, 3261).
+4. Attendance: missing punch next-morning reminder, N days then HR, half-day auto-close (3238); month start day per legal entity (3262); request own shift or weekly-off change, 2 a month, 24 h notice (3263); reminder on by default at 15 min and a manager late-arrival digest (3264); shift allowance amount per shift paid by payroll (3265); roster upload from Excel with preview and law checks (3266); regularisation hard limit and look-back (3268); selfie on phone punch (3240); liveness check wherever face is used (3267).
+5. Attendance devices: eSSL, ZKTeco and Matrix push link plus punch CSV import (3237); attendance-only phone app (3269).
+6. Leave: election-day quick add, optional Karnataka menstrual leave (off), balance explanation line (3234 d, f, g).
+7. Help desk: grievance committee rule at 20+ workers and make-up checks (3294); s.177 vigil setting and outside portal for the chair and POSH external member (3295); closed-ticket keep default 36 months, range 12-96, speak-up and POSH kept 8 years (3296); AI help for agents, Ask YukthiX reads desk articles, article visibility by group or entity, ticket API (3298).
+
+### Builder 1 queue, part 2 (after item 7, before Assess certification)
+1. Hiring: screening and knockout questions (3277); job templates and copy a job (3278); job-ad wording check (3279); consent link for referral, manual and CSV candidates (3280); consent notice translations, Hindi first (3281); candidate email reply-to address (3283); Ask YukthiX recruiter tools (3284); careers widget (3285a); Naukri with the customer's key, bulk resume upload, Zoom interviews (3286); hiring watch card and vacancy-return export after the gazette check (3282).
+2. Performance: blocked-manager handover on a POSH complaint (3287); data-access pack gets goals, feedback, 1:1 notes, PIPs, disputes, and leaver data kept 3 years then anonymised (3288); exit after a failed PIP: evidence checklist and frozen PIP copy (3289); outcomes by group in calibration and pay review (3290); AI help for self reviews, feedback and goals (3291); Slack and Teams notifications (3292a); goal progress CSV (3293a).
+3. Platform: People API, employee read scope on company keys, joiner, mover and leaver webhooks (3250).
+
+### Waiting (not queued)
+3242b payout partner; 3248 e-sign provider and SpringVerify; 3270 filing partner; 3271 partner bank check; 3245d law update service (founder); 3260b report builder (after the build); 3276g gratuity (CA); 3285b custom domain; 3292b full bot; 3293b Jira and Sheets; 3297 lawyer answer 3171; 3243 founder sends the CA list.
