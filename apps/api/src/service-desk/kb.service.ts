@@ -39,6 +39,9 @@ export const REVIEW_KEY = 'desk.kb.review_months';
 export const PAGE_HELP_KEY = 'help.page_help';
 export const PUBLIC_APPROVAL_KEY = 'desk.kb.public_second_approver';
 export const AI_SUMMARY_KEY = 'desk.kb.ai_summary';
+// Answer 3310 (1): outside links (KbShareService) and their longest life.
+export const SHARE_ON_KEY = 'desk.kb.outside_share';
+export const SHARE_MAX_DAYS_KEY = 'desk.kb.outside_share_max_days';
 /** Answer 3310 (7): what the AI reads of an article (its text, never a ticket or a person's data). */
 const AI_SUMMARY_INPUT_MAX = 12_000;
 const AI_SUMMARY_SCHEMA = { type: 'object', properties: { summary: { type: 'string', description: 'One or two plain sentences, at most 300 characters.' } }, required: ['summary'] } as const;
@@ -414,6 +417,8 @@ export class KbService {
         space: this.spaceView(space),
         publicUrl: art.audience === 'public' && art.state === 'published' ? `${webOrigin()}/yx/help/${o?.slug}/${space.slug}/${art.slug}` : null,
         renderedHtml: renderBlocks(art.bodyHtml, blocks),
+        // Answer 3310 (7): whether the editor offers an AI-drafted summary (so authors need not load the KB settings, answer 1841).
+        aiSummaryOffered: await this.aiSummaryOn(tx, org),
         owner: art.ownerUserId ? { id: art.ownerUserId, name: users.get(art.ownerUserId) ?? '' } : null,
         // US-B-106: the source ticket shows to agents only (the article's own readers never see it).
         sourceTicket: source,
@@ -674,6 +679,12 @@ export class KbService {
     return { summary };
   }
 
+  private async outsideShareView(tx: Tx, org: string): Promise<{ outsideShare: boolean; outsideShareMaxDays: number }> {
+    const rows = await tx.setting.findMany({ where: { organizationId: org, key: { in: [SHARE_ON_KEY, SHARE_MAX_DAYS_KEY] }, scopeType: 'tenant', scopeId: org }, select: { key: true, value: true } });
+    const v = (k: string) => rows.find((r) => r.key === k)?.value;
+    return { outsideShare: v(SHARE_ON_KEY) === 'on', outsideShareMaxDays: Number(v(SHARE_MAX_DAYS_KEY) ?? 30) };
+  }
+
   private async publicApprovalOn(tx: Tx, org: string): Promise<boolean> {
     const row = await tx.setting.findFirst({ where: { organizationId: org, key: PUBLIC_APPROVAL_KEY, scopeType: 'tenant', scopeId: org }, select: { value: true } });
     return row?.value === 'on';
@@ -686,11 +697,11 @@ export class KbService {
 
   /** The KB settings as the Settings tab shows them; answer 1642: the search word list (the company's, or the starter list). */
   private async settingsView(tx: Tx, org: string) {
-    return { reviewMonths: await this.reviewMonths(tx, org), choices: REVIEW_CHOICES, defaultMonths: REVIEW_DEFAULT, pageHelp: await this.pageHelpOn(tx, org), publicApproval: await this.publicApprovalOn(tx, org), aiSummary: await this.aiSummaryOn(tx, org), synonyms: (await synonymsOf(tx, org)).map((g) => g.join(', ')).join('\n'), synonymsDefault: STARTER_SYNONYMS };
+    return { reviewMonths: await this.reviewMonths(tx, org), choices: REVIEW_CHOICES, defaultMonths: REVIEW_DEFAULT, pageHelp: await this.pageHelpOn(tx, org), publicApproval: await this.publicApprovalOn(tx, org), aiSummary: await this.aiSummaryOn(tx, org), ...(await this.outsideShareView(tx, org)), synonyms: (await synonymsOf(tx, org)).map((g) => g.join(', ')).join('\n'), synonymsDefault: STARTER_SYNONYMS };
   }
 
-  async setKbSettings(a: DeskActor, dto: { reviewMonths?: number; pageHelp?: boolean; publicApproval?: boolean; aiSummary?: boolean; synonyms?: string }) {
-    if (dto.reviewMonths === undefined && dto.pageHelp === undefined && dto.publicApproval === undefined && dto.aiSummary === undefined && dto.synonyms === undefined) throw new BadRequestException('Nothing to change.');
+  async setKbSettings(a: DeskActor, dto: { reviewMonths?: number; pageHelp?: boolean; publicApproval?: boolean; aiSummary?: boolean; outsideShare?: boolean; outsideShareMaxDays?: 1 | 7 | 30; synonyms?: string }) {
+    if (dto.reviewMonths === undefined && dto.pageHelp === undefined && dto.publicApproval === undefined && dto.aiSummary === undefined && dto.outsideShare === undefined && dto.outsideShareMaxDays === undefined && dto.synonyms === undefined) throw new BadRequestException('Nothing to change.');
     let groups: string[][] | null = null;
     if (dto.synonyms !== undefined) {
       try {
@@ -727,6 +738,13 @@ export class KbService {
         const from = await this.aiSummaryOn(tx, org);
         await put(AI_SUMMARY_KEY, dto.aiSummary ? 'on' : 'off');
         await audit(tx, a, 'desk.kb.settings_changed', 'setting', AI_SUMMARY_KEY, { aiSummary: { from, to: dto.aiSummary } });
+      }
+      // Answer 3310 (1): turning sharing off stops every outside link at once (each open re-reads the setting).
+      if (dto.outsideShare !== undefined || dto.outsideShareMaxDays !== undefined) {
+        const from = await this.outsideShareView(tx, org);
+        if (dto.outsideShare !== undefined) await put(SHARE_ON_KEY, dto.outsideShare ? 'on' : 'off');
+        if (dto.outsideShareMaxDays !== undefined) await put(SHARE_MAX_DAYS_KEY, String(dto.outsideShareMaxDays));
+        await audit(tx, a, 'desk.kb.settings_changed', 'setting', SHARE_ON_KEY, { outsideShare: { from, to: await this.outsideShareView(tx, org) } });
       }
       if (groups) {
         const from = (await synonymsOf(tx, org)).length;
@@ -1039,6 +1057,12 @@ export class KbService {
     const found = await searchIn(tx, scope.org, scope.spaceIds, q, 6);
     if (log && q.trim().length >= 3) await countKb(tx, scope.org, { kind: 'search', source: scope.source, spaceId: scope.spaceIds.length === 1 ? scope.spaceIds[0] : null, query: q, results: found.length });
     return found.map(({ id, number, slug, title, summary }) => ({ id, number, slug, title, summary }));
+  }
+
+  /** Answer 3310 (1): the published text of an article for employees or the public, as an outsider may read it (no agent-only articles). */
+  async sharedArticle(tx: Tx, org: string, id: string): Promise<{ title: string; bodyHtml: string } | null> {
+    const a = await tx.sdKbArticle.findFirst({ where: { organizationId: org, id, state: 'published', deletedAt: null, audience: { in: ['requesters', 'public'] } }, select: { title: true, bodyHtml: true } });
+    return a ? { title: a.title, bodyHtml: renderBlocks(a.bodyHtml, await this.blocks(tx, org)) } : null;
   }
 
   /** The article in the reader's language when there is a published translation, else English with a notice. */

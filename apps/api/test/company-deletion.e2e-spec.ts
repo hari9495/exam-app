@@ -90,6 +90,8 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
         await tx.savedItem.create({ data: { organizationId: org[k], userId: users[`admin${k}`]!, kind: 'course', refId: randomUUID() } });
         const tag = await tx.contentTag.create({ data: { organizationId: org[k], name: `Tag ${k}` } });
         await tx.contentTagLink.create({ data: { organizationId: org[k], tagId: tag.id, kind: 'course', refId: randomUUID() } });
+        // Answer 3310 (1): an outside link goes with the company.
+        await tx.kbOutsideShare.create({ data: { organizationId: org[k], kind: 'article', refId: randomUUID(), title: 'Shared', createdBy: users[`admin${k}`]!, tokenHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), gate: 'email', email: 'x@deletion.test', expiresAt: new Date(Date.now() + 86_400_000) } });
       });
       await sup((tx) => tx.organizationProduct.create({ data: { organizationId: org[k], productCode: 'hrms' } }));
     }
@@ -201,7 +203,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ saved_items: 1, content_tags: 1, content_tag_links: 1, settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, metric_alerts: 1, metric_alert_subscriptions: 1, custom_buttons: 1, web_forms: 1, web_form_entries: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
+    expect(out.certificate.tables).toMatchObject({ kb_outside_shares: 1, saved_items: 1, content_tags: 1, content_tag_links: 1, settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, metric_alerts: 1, metric_alert_subscriptions: 1, custom_buttons: 1, web_forms: 1, web_form_entries: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));

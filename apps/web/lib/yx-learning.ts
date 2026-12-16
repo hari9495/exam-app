@@ -31,6 +31,32 @@ export function useSaved(kind: 'article' | 'policy' | 'course') {
   return { isSaved: (id: string) => ids.has(id), onSave: (id: string, on: boolean) => write('PUT', '/saved', { kind, refId: id, saved: on }) };
 }
 
+/** Answer 3310 (1): outside links to one published article or policy, for the people who write them (null: off or no item). */
+export function useOutsideShare(kind: 'article' | 'policy', refId: string | null, canShare: boolean) {
+  const { accessToken } = useAuth();
+  const queryClient = useQueryClient();
+  const tok = accessToken ?? undefined;
+  const settings = useQuery<{ on: boolean; maxDays: number }>({ queryKey: ['outside-shares', 'settings'], queryFn: () => apiFetch('/desk/outside-shares/settings', {}, tok), enabled: Boolean(accessToken && canShare), retry: false });
+  const on = Boolean(refId && settings.data?.on);
+  type Link = { id: string; gate: 'password' | 'email'; email: string | null; expiresAt: string; opens: number; lastOpenedAt: string | null; createdAt: string; mine: boolean };
+  const links = useQuery<Link[]>({ queryKey: ['outside-shares', kind, refId], queryFn: () => apiFetch(`/desk/outside-shares?kind=${kind}&refId=${encodeURIComponent(refId!)}`, {}, tok), enabled: Boolean(accessToken && on), retry: false });
+  if (!on || !settings.data) return null;
+  const again = () => queryClient.invalidateQueries({ queryKey: ['outside-shares', kind, refId] });
+  return {
+    maxDays: settings.data.maxDays,
+    links: links.data ?? null,
+    onCreate: async (input: { days: 1 | 7 | 30; password?: string; email?: string }) => {
+      const made = (await apiFetch('/desk/outside-shares', { method: 'POST', body: JSON.stringify({ kind, refId, ...input }) }, tok)) as { path: string; expiresAt: string };
+      await again();
+      return { url: `${window.location.origin}${made.path}`, expiresAt: made.expiresAt };
+    },
+    onStop: async (id: string) => {
+      await apiFetch(`/desk/outside-shares/${encodeURIComponent(id)}/stop`, { method: 'POST' }, tok);
+      await again();
+    },
+  };
+}
+
 /** Answer 3310 (8): the company's shared tags (names, with how many items each tags). */
 export function useCompanyTags(enabled = true) {
   const { accessToken } = useAuth();

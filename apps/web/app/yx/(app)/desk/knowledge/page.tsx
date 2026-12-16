@@ -8,7 +8,7 @@ import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { useYxPermissions } from '../../../../../lib/yx-org';
 import { deskState, useDesk, useDeskDownload, useDeskWrite } from '../../../../../lib/yx-desk';
-import { useItemTags } from '../../../../../lib/yx-learning';
+import { useItemTags, useOutsideShare } from '../../../../../lib/yx-learning';
 
 const id = encodeURIComponent;
 
@@ -34,6 +34,9 @@ function Knowledge() {
   const article = useDesk<KbArticle>(articleId ? `/kb/articles/${id(articleId)}` : null);
   // Answer 3310 (8): the open article's shared tags (authors edit them).
   const articleTags = useItemTags('article', articleId, perms.has('desk.kb.author'));
+  // Answer 3310 (1): outside links, only for an article published for employees or the public.
+  const shareable = article.data?.state === 'published' && article.data.audience !== 'agents';
+  const outsideShare = useOutsideShare('article', shareable ? articleId : null, perms.has('desk.kb.author'));
   useEffect(() => {
     if (article.data && article.data.spaceId !== spaceId) setSpaceId(article.data.spaceId);
     else if (!spaceId && !articleId && spaces.data?.length) setSpaceId(spaces.data[0].id);
@@ -50,8 +53,7 @@ function Knowledge() {
   const activity = useDesk<{ days: number; views: number; searches: number; solved: number; helpful: number; notHelpful: number }>(spaceId ? `/kb/spaces/${id(spaceId)}/activity` : null);
   // Answers 1642, 1681: the company's search words, for its Service Desk owner.
   // Answer 3310 (7): authors need to know whether AI summaries are on (the same call, shared by the query cache).
-  const aiOn = useDesk<{ aiSummary?: boolean }>(perms.has('desk.kb.author') ? '/kb/settings' : null);
-  const words = useDesk<{ synonyms: string; synonymsDefault: string; reviewMonths: number; pageHelp?: boolean; publicApproval?: boolean; aiSummary?: boolean }>(perms.has('desk.desk.create') ? '/kb/settings' : null);
+  const words = useDesk<{ synonyms: string; synonymsDefault: string; reviewMonths: number; pageHelp?: boolean; publicApproval?: boolean; aiSummary?: boolean; outsideShare?: boolean; outsideShareMaxDays?: number }>(perms.has('desk.desk.create') ? '/kb/settings' : null);
   const open = (a: string | null) => router.replace(a ? `/yx/desk/knowledge?article=${id(a)}` : '/yx/desk/knowledge');
   // A search answers from every state, so the state and out-of-date filters are applied here too.
   const rows = (articles.data ?? []).filter((r) => (filters.state === 'all' || r.state === filters.state) && (!filters.outdated || r.outdated));
@@ -74,6 +76,7 @@ function Knowledge() {
         onFilters: setFilters,
         articleId,
         articleTags,
+        outsideShare,
         article: article.data ?? null,
         articleState: deskState(article),
         onOpenArticle: open,
@@ -87,8 +90,9 @@ function Knowledge() {
         // Answer 3310 (2): a second space manager approves a space going public.
         publicApproval: words.data && words.data.publicApproval != null ? { value: words.data.publicApproval, onChange: (publicApproval) => write('/kb/settings', 'PUT', { publicApproval }) } : null,
         aiSummary: words.data && words.data.aiSummary != null ? { value: words.data.aiSummary, onChange: (aiSummary) => write('/kb/settings', 'PUT', { aiSummary }) } : null,
+        outsideShareRule: words.data && words.data.outsideShare != null ? { on: words.data.outsideShare, maxDays: words.data.outsideShareMaxDays ?? 30, onChange: (v) => write('/kb/settings', 'PUT', v) } : null,
         // Answer 3310 (7): offered to authors only when the company has it on.
-        ...(aiOn.data?.aiSummary ? { onAiSummary: async (articleId: string, input: { title: string; bodyHtml: string }) => (await write<{ summary: string }>(`/kb/articles/${id(articleId)}/ai-summary`, 'POST', input)).summary } : {}),
+        ...(perms.has('desk.kb.author') && article.data?.aiSummaryOffered ? { onAiSummary: async (articleId: string, input: { title: string; bodyHtml: string }) => (await write<{ summary: string }>(`/kb/articles/${id(articleId)}/ai-summary`, 'POST', input)).summary } : {}),
         onPublicDecision: (s, approve) => write(`/kb/spaces/${id(s)}/public`, 'POST', { approve }),
         canMakeTask: perms.has('desk.task.work'),
         // Answer 3310 (6): the article list as CSV (audited on the server).

@@ -960,12 +960,13 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     await tenantPrisma.forTenant(SUPER, async (tx) => {
       await tx.sdKbArticle.delete({ where: { id: refs.article } });
       await tx.learningCourse.delete({ where: { id: courseId } });
-      await tx.policyDocument.delete({ where: { id: refs.policy } });
       await tx.companyDocument.update({ where: { id: refs.doc }, data: { removedAt: new Date(), removedBy: users.hrA } });
       // In the recycle bin an article can still come back, so it keeps its Saved entry and tags.
       await tx.sdKbArticle.update({ where: { id: refs.binned }, data: { deletedAt: new Date() } });
     });
-    for (const refId of [refs.article, courseId, refs.policy, refs.doc]) expect(await left(refId)).toBe(0);
+    for (const refId of [refs.article, courseId, refs.doc]) expect(await left(refId)).toBe(0);
+    // Policies are never deleted (the app has no DELETE on them), so their Saved entries and tags stay; the trigger covers any other path.
+    expect(await left(refs.policy)).toBe(2);
     expect(await left(refs.binned)).toBe(2);
   });
 });

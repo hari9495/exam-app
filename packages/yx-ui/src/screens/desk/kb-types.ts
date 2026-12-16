@@ -78,6 +78,8 @@ export interface KbVersion {
 }
 
 export interface KbArticle {
+  /** Answer 3310 (7): the editor offers an AI-drafted summary (company setting). */
+  aiSummaryOffered?: boolean;
   id: string;
   number: number;
   spaceId: string;

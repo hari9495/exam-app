@@ -35,6 +35,7 @@ import { Actions, OpsDesk, useSay } from './ops-kit';
 import { ackPercent } from './ops-rules';
 import { SaveToggle } from '../growth/learn-saved-live';
 import { TagsEditor, type LiveTags } from '../growth/content-tags-live';
+import { OutsideShareCard, type LiveOutsideShare } from './kb-outside-share';
 
 const day = (iso: string | null | undefined) => (iso ? formatDate(new Date(`${iso.slice(0, 10)}T00:00:00`)) : '—');
 const STATUS_TONE: Record<MyPolicyStatus, BadgeTone> = { pending: 'warning', overdue: 'danger', acknowledged: 'success' };
@@ -291,7 +292,7 @@ export function LivePolicyLibrary({ live }: { live: LivePolicyLibrary }) {
  * HLP-11 · Policy admin (live)
  * ======================================================================================= */
 
-export type PolicyAdminTab = 'overview' | 'pending' | 'versions' | 'audience' | 'write' | 'tags';
+export type PolicyAdminTab = 'overview' | 'pending' | 'versions' | 'audience' | 'write' | 'tags' | 'share';
 export interface LivePolicyAdmin {
   state: LoadState;
   onRetry?: () => void;
@@ -322,6 +323,8 @@ export interface LivePolicyAdmin {
   onRemind: (id: string, employeeIds?: string[]) => Promise<{ sent: number; skipped: number }>;
   /** Answer 3310 (8): the open policy's shared tags (absent: no Tags tab). */
   tags?: LiveTags | null;
+  /** Answer 3310 (1): outside links to the published policy (absent: sharing is off or nothing is published yet). */
+  outsideShare?: LiveOutsideShare | null;
   onExport: (id: string) => Promise<void>;
   onOpenFile: (id: string, fileId: string) => void;
   /** Stories and tests only. */
@@ -897,7 +900,13 @@ export function LivePolicyAdmin({ live }: { live: LivePolicyAdmin }) {
           <TabsTrigger value="audience">Audience & method</TabsTrigger>
           {(live.canManage || waiting) && <TabsTrigger value="write">{p.open ? `v${p.open.number}` : 'New version'}</TabsTrigger>}
           {live.tags && <TabsTrigger value="tags">Tags</TabsTrigger>}
+          {live.outsideShare && <TabsTrigger value="share">Share outside</TabsTrigger>}
         </TabsList>
+        {live.outsideShare && (
+          <TabsContent value="share">
+            <OutsideShareCard share={live.outsideShare} what="policy" />
+          </TabsContent>
+        )}
         {live.tags && (
           <TabsContent value="tags">
             <TagsEditor key={live.tags.value.join('|')} tags={live.tags} />

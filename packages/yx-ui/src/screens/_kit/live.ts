@@ -220,3 +220,6 @@ export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPo
 export { JobsErrorsScreen } from '../platform-b/growth-screens';
 export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';
 export type { LiveAiBuild } from '../platform-b/ai-build-live';
+// Answer 3310 (1): outside links to an article or policy, and the outsider's page.
+export { OutsideShareCard, SharedItemScreen } from '../ops/kb-outside-share';
+export type { LiveOutsideShare, OutsideLink, ShareGateView, SharedItem, SharedItemProps } from '../ops/kb-outside-share';

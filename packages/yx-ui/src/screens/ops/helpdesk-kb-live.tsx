@@ -9,6 +9,7 @@ import { ArrowDown, ArrowUp, BookOpen, Download, Plus } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
 import { AiBadge, Badge, type BadgeTone } from '../../components/display';
 import { TagsEditor, type LiveTags } from '../growth/content-tags-live';
+import { OutsideShareCard, type LiveOutsideShare } from './kb-outside-share';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
@@ -122,8 +123,12 @@ export interface LiveKb {
   publicApproval?: { value: boolean; onChange: (on: boolean) => Promise<unknown> } | null;
   /** Answer 3310 (8): the open article's shared tags (absent: not shown). */
   articleTags?: LiveTags | null;
+  /** Answer 3310 (1): outside links to the open published article (absent: sharing is off, or not published for employees). */
+  outsideShare?: LiveOutsideShare | null;
   /** Answer 3310 (7): the company switch for AI summaries; null: not shown. */
   aiSummary?: { value: boolean; onChange: (on: boolean) => Promise<unknown> } | null;
+  /** Answer 3310 (1): sharing an article or policy outside by link (off by default) and the longest link, for desk admins. */
+  outsideShareRule?: { on: boolean; maxDays: number; onChange: (v: { outsideShare?: boolean; outsideShareMaxDays?: 1 | 7 | 30 }) => Promise<unknown> } | null;
   /** Answer 3310 (7): an AI-drafted summary of the text being edited, for the author to check (absent: the company has it off). */
   onAiSummary?: (articleId: string, input: { title: string; bodyHtml: string }) => Promise<string>;
   /** Answer 3310 (2): approve or decline (the one who asked: withdraw) making the space public. */
@@ -265,7 +270,12 @@ function KbHome({ live }: { live: LiveKb }) {
             {/* Answer 1991: the three settings side by side, so the tab fits a laptop screen without a page scroll. */}
             <div className="yx-ops-split" data-cols="3">
               {live.searchWords && <SearchWordsCard key={live.searchWords.value} {...live.searchWords} />}
-              {live.reviewMonths && <KbReviewRule key={live.reviewMonths.value} value={live.reviewMonths.value} onSave={live.reviewMonths.onSave} />}
+              {(live.reviewMonths || live.outsideShareRule) && (
+                <div className="yx-ops-stack">
+                  {live.reviewMonths && <KbReviewRule key={live.reviewMonths.value} value={live.reviewMonths.value} onSave={live.reviewMonths.onSave} />}
+                  {live.outsideShareRule && <OutsideShareRule {...live.outsideShareRule} />}
+                </div>
+              )}
               {(live.pageHelp || live.publicApproval || live.aiSummary) && (
                 <div className="yx-ops-stack">
                   {live.pageHelp && <PageHelpRule value={live.pageHelp.value} onChange={live.pageHelp.onChange} />}
@@ -647,6 +657,7 @@ function ArticleEditor({ live, article: a, crumbs }: { live: LiveKb; article: Kb
                     </FormField>
                     <Switch checked={assistantUse} onChange={setAssistantUse} label="Use in assistant answers" description="The help assistant is not switched on yet. When it is, it uses this article only if this is on." />
                     {live.articleTags && <TagsEditor key={live.articleTags.value.join('|')} tags={live.articleTags} />}
+                    {live.outsideShare && <OutsideShareCard share={live.outsideShare} what="article" />}
                   </>
                 ) : (
                   <DescriptionList
@@ -1499,6 +1510,46 @@ function SettingSwitchCard({ title, label, description, onText, offText, value, 
           label={label}
           description={description}
         />
+      </div>
+    </Card>
+  );
+}
+
+function OutsideShareRule({ on: on0, maxDays: max0, onChange }: { on: boolean; maxDays: number; onChange: (v: { outsideShare?: boolean; outsideShareMaxDays?: 1 | 7 | 30 }) => Promise<unknown> }) {
+  const [on, setOn] = useState(on0);
+  const [max, setMax] = useState(max0);
+  const { error, run } = useRun();
+  const { toast } = useToast();
+  return (
+    <Card title="Sharing outside">
+      <div className="yx-ops-stack">
+        {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
+        <Switch
+          checked={on}
+          onChange={(next) =>
+            void run('switch', async () => {
+              await onChange({ outsideShare: next });
+              setOn(next);
+              toast({ tone: 'success', title: next ? 'Writers can now share an article or policy outside by link.' : 'Sharing outside is off. Every outside link stopped.' });
+            })
+          }
+          label="Share an article or policy outside by link"
+          description="For the whole company. The link needs a password or an emailed code; every open is recorded. Off stops every link at once."
+        />
+        {on && (
+          <Segment
+            label="Longest link"
+            value={max}
+            onChange={(next) =>
+              void run('days', async () => {
+                await onChange({ outsideShareMaxDays: next as 1 | 7 | 30 });
+                setMax(next);
+                toast({ tone: 'success', title: `Links now work for at most ${next} day${next === 1 ? '' : 's'}.` });
+              })
+            }
+            options={[1, 7, 30].map((d) => ({ value: d, label: d === 1 ? '1 day' : `${d} days` }))}
+          />
+        )}
       </div>
     </Card>
   );

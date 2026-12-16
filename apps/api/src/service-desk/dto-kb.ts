@@ -254,6 +254,15 @@ export class KbSettingsDto {
   @IsBoolean()
   aiSummary?: boolean;
 
+  /** Answer 3310 (1): share an article or policy outside by link (desk.kb.outside_share, off by default), and the longest link. */
+  @IsOptional()
+  @IsBoolean()
+  outsideShare?: boolean;
+
+  @IsOptional()
+  @IsIn([1, 7, 30])
+  outsideShareMaxDays?: 1 | 7 | 30;
+
   /** Answer 1642: words that mean the same in a search, one group a line (checked in the service). */
   @IsOptional()
   @IsString()

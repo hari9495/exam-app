@@ -12,6 +12,7 @@ import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { addMonthsIso } from '../src/service-desk/kb.service';
+import { OtpService } from '../src/auth/otp.service';
 
 // HLP-04 Knowledge base editor (Helpdesk design wiring, round 4), end to end against the real database (forced RLS, app
 // role): the design's "Also suggest for these words" (keywords, found by search) and "Use in assistant answers", and
@@ -391,6 +392,135 @@ describe('Service Desk HLP-04 Knowledge base editor: keywords, assistant use, ma
       expect(await audits('desk.kb.space_public_withdrawn')).toBe(1);
       const open = ((await api('deskAdmin', 'get', '/desk/kb/spaces').expect(200)).body as (SpaceRow & { slug: string })[]).find((x) => x.slug === `open-now-${run}`.slice(0, 40))!;
       expect((await api('deskAdmin', 'patch', `/desk/kb/spaces/${open.id}`).send({ name: 'Open now', slug: `open-now-${run}`.slice(0, 40), audience: 'public', version: open.version }).expect(200)).body.waitingForApproval).toBeUndefined();
+    });
+  });
+
+  describe('answer 3310 (1): share an article or policy outside with an expiring link (company setting, off by default)', () => {
+    const codes: string[] = [];
+    const share = { art: '', agentsOnly: '', policy: '' };
+    const pub = (method: 'get' | 'post', path: string) => request(server())[method](`/api/v1/public/kb-shares${path}`);
+    const parts = (path: string) => path.split('/').slice(3) as [string, string];
+    const audits = (action: string) => tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action } }));
+    const settings = (body: object) => api('adminA', 'put', '/desk/kb/settings').send(body).expect(200);
+    beforeAll(async () => {
+      const otp = app.get(OtpService);
+      const real = otp.issue.bind(otp);
+      jest.spyOn(otp, 'issue').mockImplementation(async (k, d) => {
+        const c = await real(k, d);
+        codes.push(c);
+        return c;
+      });
+      await tenantPrisma.forTenant(SUPER, async (tx) => {
+        // An article takes its space's audience (trigger), so the agent-only one sits in an agents space.
+        const agentsSpace = (await tx.sdKbSpace.create({ data: { organizationId: org.A.id, deskId: ids.desk, slug: `agents-${run}`, name: 'Agents only', audience: 'agents' } })).id;
+        const mk = (n: number, audience: string) => tx.sdKbArticle.create({ data: { organizationId: org.A.id, spaceId: audience === 'agents' ? agentsSpace : ids.space, number: n, slug: `share-${n}-${run}`, audience, state: 'published', publishedVersion: 1, title: `Shared article ${n}`, bodyHtml: '<p>Visitors sign in at the front desk.</p>' } });
+        share.art = (await mk(9301, 'requesters')).id;
+        share.agentsOnly = (await mk(9302, 'agents')).id;
+        const pol = await tx.policyDocument.create({ data: { organizationId: org.A.id, number: 9301, title: `Visitor policy ${run}`, category: 'Safety' } });
+        await tx.policyVersion.create({ data: { organizationId: org.A.id, policyId: pol.id, number: 1, status: 'published', bodyHtml: '<p>Every visitor wears a badge.</p>', writtenBy: users.lead, submittedAt: new Date(), publishedBy: users.adminA, publishedAt: new Date(), effectiveOn: new Date('2026-12-01'), bodySha256: '0'.repeat(64) } });
+        share.policy = pol.id;
+      });
+    });
+    afterAll(async () => {
+      await settings({ outsideShare: false, outsideShareMaxDays: 30 });
+    });
+
+    it('off by default: Help settings say so and no link can be made', async () => {
+      expect((await api('agent', 'get', '/desk/kb/settings').expect(200)).body).toMatchObject({ outsideShare: false, outsideShareMaxDays: 30 });
+      await api('agent', 'post', '/desk/outside-shares').send({ kind: 'article', refId: share.art, days: 7, password: 'long-enough-pass' }).expect(409);
+      await api('agent', 'put', '/desk/kb/settings').send({ outsideShare: true }).expect(403);
+      await api('adminA', 'put', '/desk/kb/settings').send({ outsideShareMaxDays: 14 }).expect(400);
+    });
+
+    it('on with a 7-day maximum: a password link opens only with the password; it is stored only as hashes; every open audited', async () => {
+      await settings({ outsideShare: true, outsideShareMaxDays: 7 });
+      const ok = { kind: 'article', refId: share.art, days: 7, password: 'long-enough-pass' };
+      await api('divya', 'post', '/desk/outside-shares').send(ok).expect(403);
+      await api('agent', 'post', '/desk/outside-shares').send({ ...ok, kind: 'policy', refId: share.policy }).expect(403);
+      for (const bad of [{ ...ok, days: 30 }, { ...ok, days: 2 }, { ...ok, email: 'a@b.test' }, { kind: 'article', refId: share.art, days: 7 }, { ...ok, password: 'short' }, { kind: 'article', refId: share.art, days: 7, email: 'not-an-email' }])
+        await api('agent', 'post', '/desk/outside-shares').send(bad).expect(400);
+      await api('agent', 'post', '/desk/outside-shares').send({ ...ok, refId: share.agentsOnly }).expect(404);
+      await api('agent', 'post', '/desk/outside-shares').send({ ...ok, refId: randomUUID() }).expect(404);
+      const made = (await api('agent', 'post', '/desk/outside-shares').send(ok).expect(201)).body as { id: string; path: string; gate: string };
+      expect(made.gate).toBe('password');
+      const [o, t] = parts(made.path);
+      const row = await tenantPrisma.forTenant(SUPER, (tx) => tx.kbOutsideShare.findUniqueOrThrow({ where: { id: made.id } }));
+      expect(row.tokenHash).not.toContain(t);
+      expect(row.passwordHash).toMatch(/^\$argon2id\$/);
+      expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBeLessThanOrEqual(7 * 86_400_000 + 60_000);
+      const gate = await pub('get', `/${o}/${t}`).expect(200);
+      expect(gate.headers['x-robots-tag']).toContain('noindex');
+      expect(gate.headers['referrer-policy']).toBe('no-referrer');
+      expect(gate.headers['cache-control']).toBe('no-store');
+      expect(gate.body).toEqual({ title: 'Shared article 9301', gate: 'password', email: null, expiresAt: row.expiresAt.toISOString() });
+      await pub('post', `/${o}/${t}/code`).expect(400);
+      await pub('post', `/${o}/${t}/open`).send({ password: 'wrong-password!' }).expect(401);
+      await pub('post', `/${o}/${t}/open`).send({}).expect(401);
+      const open = await pub('post', `/${o}/${t}/open`).send({ password: 'long-enough-pass' }).expect(200);
+      expect(open.headers['x-robots-tag']).toContain('noindex');
+      expect(open.body).toMatchObject({ title: 'Shared article 9301', kind: 'article' });
+      expect(open.body.bodyHtml).toContain('front desk');
+      expect(await audits('kb.share.opened')).toBe(1);
+      expect(await audits('kb.share.open_refused')).toBe(2);
+      // Five wrong passwords lock the link; then even the right one waits.
+      for (let i = 0; i < 5; i++) await pub('post', `/${o}/${t}/open`).send({ password: `wrong-${i}-password` }).expect(401);
+      await pub('post', `/${o}/${t}/open`).send({ password: 'long-enough-pass' }).expect(401);
+      expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.kbOutsideShare.findUniqueOrThrow({ where: { id: made.id } }))).lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+      // A wrong-format token, another company's id, or an unknown token: all simply "gone".
+      await pub('get', `/${o}/abc`).expect(404);
+      await pub('get', `/${org.B.id}/${t}`).expect(404);
+      await pub('get', `/${o}/${'A'.repeat(43)}`).expect(404);
+      // The creation audit holds no password or token.
+      const log = await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.findFirstOrThrow({ where: { organizationId: org.A.id, action: 'kb.share.created', entityId: made.id } }));
+      expect(String(log.metadataJson)).not.toContain('long-enough-pass');
+      expect(String(log.metadataJson)).not.toContain(t);
+      expect(String(log.metadataJson)).toContain('"gate":"password"');
+    });
+
+    it('an email-code link: the code goes to the named person only, is checked, and works once', async () => {
+      const made = (await api('adminA', 'post', '/desk/outside-shares').send({ kind: 'policy', refId: share.policy, days: 1, email: 'Auditor@Outside.test' }).expect(201)).body as { path: string };
+      const [o, t] = parts(made.path);
+      expect((await pub('get', `/${o}/${t}`).expect(200)).body).toMatchObject({ gate: 'email', email: 'a••••••@outside.test' });
+      await pub('post', `/${o}/${t}/open`).send({ code: '000000' }).expect(401);
+      expect((await pub('post', `/${o}/${t}/code`).expect(200)).body).toEqual({ sent: true, email: 'a••••••@outside.test' });
+      await pub('post', `/${o}/${t}/code`).expect(429);
+      const code = codes[codes.length - 1]!;
+      await pub('post', `/${o}/${t}/open`).send({ code: code === '123456' ? '654321' : '123456' }).expect(401);
+      await pub('post', `/${o}/${t}/open`).send({ code: 'abc' }).expect(400);
+      const open = (await pub('post', `/${o}/${t}/open`).send({ code }).expect(200)).body;
+      expect(open).toMatchObject({ title: `Visitor policy ${run}`, kind: 'policy' });
+      expect(open.bodyHtml).toContain('badge');
+      await pub('post', `/${o}/${t}/open`).send({ code }).expect(401);
+    });
+
+    it('stop works at once; an expired link and a company that turned sharing off both end it; deleting the article removes its links', async () => {
+      const mk = async () => parts(((await api('agent', 'post', '/desk/outside-shares').send({ kind: 'article', refId: share.art, days: 1, password: 'long-enough-pass' }).expect(201)).body as { path: string }).path);
+      const [o, t] = await mk();
+      const list = (await api('agent', 'get', `/desk/outside-shares?kind=article&refId=${share.art}`).expect(200)).body as { id: string; mine: boolean }[];
+      expect(list.length).toBeGreaterThanOrEqual(2);
+      await api('divya', 'get', `/desk/outside-shares?kind=article&refId=${share.art}`).expect(403);
+      const id = list[0]!.id;
+      await api('divya', 'post', `/desk/outside-shares/${id}/stop`).expect(403);
+      await api('adminB', 'post', `/desk/outside-shares/${id}/stop`).expect(404);
+      await pub('get', `/${o}/${t}`).expect(200);
+      await api('agent', 'post', `/desk/outside-shares/${id}/stop`).expect(200);
+      await api('agent', 'post', `/desk/outside-shares/${id}/stop`).expect(404);
+      await pub('get', `/${o}/${t}`).expect(404);
+      await pub('post', `/${o}/${t}/open`).send({ password: 'long-enough-pass' }).expect(404);
+      expect(await audits('kb.share.stopped')).toBe(1);
+      // Expired.
+      const [o2, t2] = await mk();
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.$executeRaw`UPDATE kb_outside_shares SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE organization_id = ${org.A.id}::uuid AND revoked_at IS NULL AND kind = 'article' AND created_at > now() - interval '1 minute'`);
+      await pub('get', `/${o2}/${t2}`).expect(404);
+      // The company turns sharing off: every link stops at once.
+      const [o3, t3] = await mk();
+      await pub('get', `/${o3}/${t3}`).expect(200);
+      await settings({ outsideShare: false });
+      await pub('get', `/${o3}/${t3}`).expect(404);
+      await pub('post', `/${o3}/${t3}/open`).send({ password: 'long-enough-pass' }).expect(404);
+      // No orphans: deleting the article deletes its links.
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.sdKbArticle.delete({ where: { id: share.art } }));
+      expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.kbOutsideShare.count({ where: { refId: share.art } }))).toBe(0);
     });
   });
 });
