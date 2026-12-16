@@ -36,9 +36,9 @@ export function PrcFrame({ page, children }: { page: PrcPage; children: ReactNod
   );
 }
 
-export type AnlPage = 'Dashboards' | 'Explorer' | 'Reports' | 'Schedules' | 'Ask (AI)' | 'Metric catalogue';
+export type AnlPage = 'Dashboards' | 'Explorer' | 'Reports' | 'Schedules' | 'Alerts' | 'Ask (AI)' | 'Metric catalogue';
 export function anlPanel(active: AnlPage): PanelSection[] {
-  const items: AnlPage[] = ['Dashboards', 'Explorer', 'Reports', 'Schedules', 'Ask (AI)', 'Metric catalogue'];
+  const items: AnlPage[] = ['Dashboards', 'Explorer', 'Reports', 'Schedules', 'Alerts', 'Ask (AI)', 'Metric catalogue'];
   return [{ items: items.map((l) => ({ label: l, active: l === active })) }];
 }
 export function AnlFrame({ page, children }: { page: AnlPage; children: ReactNode }) {

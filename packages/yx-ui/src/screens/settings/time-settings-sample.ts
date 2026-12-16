@@ -5,6 +5,13 @@ import type { RegistryDef } from './time-settings-live';
 export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   // Report builder part 1 (answer 3074): Settings 2.2, metrics hide groups smaller than this (never below 5).
   "analytics.min_group": { "label": "Reports: hide groups smaller than (people)", "values": ["5", "6", "7", "8", "9", "10"], "default": "5", "scopes": ["tenant"] },
+  // Answers 3315 (1), (3) and 3317 (1): Settings 2.2.
+  "analytics.early_turnover_months": { "label": "Reports: early turnover means leaving within the first (months)", "values": ["3", "6", "9", "12"], "default": "6", "scopes": ["tenant"] },
+  "analytics.age_bands": { "label": "Reports: age bands start at (years)", "values": ["25,35,45,55", "20,30,40,50,60", "30,40,50", "25,30,35,40,45,50,55,60"], "default": "25,35,45,55", "scopes": ["tenant"], "labels": { "25,35,45,55": "Under 25, 25–34, 35–44, 45–54, 55 and over", "20,30,40,50,60": "Under 20, 20–29, 30–39, 40–49, 50–59, 60 and over", "30,40,50": "Under 30, 30–39, 40–49, 50 and over", "25,30,35,40,45,50,55,60": "Five-year bands from 25 to 60" } },
+  "analytics.service_bands": { "label": "Reports: length-of-service bands start at (years)", "values": ["1,3,5,10", "1,2,5,10", "0.5,1,2,5", "1,5,10,20"], "default": "1,3,5,10", "scopes": ["tenant"], "labels": { "1,3,5,10": "Under 1 year, 1–3, 3–5, 5–10, 10 years and over", "1,2,5,10": "Under 1 year, 1–2, 2–5, 5–10, 10 years and over", "0.5,1,2,5": "Under 6 months, 6 months–1 year, 1–2, 2–5, 5 years and over", "1,5,10,20": "Under 1 year, 1–5, 5–10, 10–20, 20 years and over" } },
+  "exit.regrettable": { "label": "Reports: split exits by regrettable or not (HR’s tick on the exit, HR-only)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"] },
+  "analytics.alerts": { "label": "Reports: metric alerts (HR sets a level; each subscriber is checked with their own access)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"] },
+  "hiring.idle_job_days": { "label": "Reports: an open job is idle after this many days with no candidate activity", "values": ["7", "14", "21", "30"], "default": "14", "scopes": ["tenant"] },
   // DSAR part 1 (answers 3164-3173): Settings 2.2 Data requests.
   "privacy.dsar.enabled": { "label": "Data requests: track requests about personal data", "values": ["off", "on"], "default": "off", "guard": "access.role.manage", "scopes": ["tenant"] },
   "privacy.dsar.due_days": { "label": "Data requests: days to answer access, correction, erasure and consent requests", "values": ["7", "15", "30"], "default": "30", "scopes": ["tenant"] },
@@ -938,6 +945,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "exit.reasons": { "label": "Exit reasons (reason and voluntary or involuntary)", "values": [], "text": { "maxLength": 1500 }, "default": "A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary", "scopes": ["tenant"] },
   // Answer 3323 (2): a last working day on a weekend or holiday.
   "exit.lwd.non_working": { "label": "If the last working day by notice falls on a weekend or holiday (HR can still edit the date)", "values": ["keep", "previous", "next"], "labels": { "keep": "Keep as is", "previous": "Previous working day", "next": "Next working day" }, "default": "previous", "scopes": ["tenant", "legal_entity"] },
+  // Answer 3246: the experience letter is never held; issued N days after the last day.
+  "exit.experience_letter_days": { "label": "Exit: issue the experience letter this many days after the last day (never held)", "values": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30"], "default": "10", "scopes": ["tenant"] },
   "retirement.age": {
     "label": "Retirement age",
     "values": [

@@ -11,6 +11,8 @@ import { AskAnalyticsService } from './ask-analytics.service';
 import { ASK_CLIENT, askClientFromEnv } from '../help/assistant/assistant-client';
 import { DashboardsController } from './dashboards.controller';
 import { DashboardsService } from './dashboards.service';
+import { MetricAlertsController } from './metric-alerts.controller';
+import { MetricAlertsService } from './metric-alerts.service';
 import { MetricsController } from './metrics.controller';
 import { MetricsService } from './metrics.service';
 import { ReportsController } from './reports.controller';
@@ -25,12 +27,14 @@ import { ReportSnapshotsService } from './snapshots';
 // and calculated metrics; part 6: queued runs and snapshots (report-builder-design.md).
 @Module({
   imports: [AuthModule, CryptoModule, FieldAccessModule, NotificationsModule, CustomObjectsModule],
-  controllers: [MetricsController, CalcMetricsController, ReportsController, DashboardsController, AskAnalyticsController],
+  controllers: [MetricsController, CalcMetricsController, ReportsController, DashboardsController, AskAnalyticsController, MetricAlertsController],
   providers: [
     MetricsService,
     CalcMetricsService,
     ReportsService,
     DashboardsService,
+    // Answers 3316 (1), 3317 (4): metric alerts.
+    MetricAlertsService,
     // Answer 3336: Ask analytics through YukthiX's own AI key (null when not set: Ask says it needs the AI provider).
     AskAnalyticsService,
     { provide: ASK_CLIENT, useFactory: () => askClientFromEnv() },
@@ -41,6 +45,6 @@ import { ReportSnapshotsService } from './snapshots';
     ReportRunsWorkerService,
     ReportSnapshotsService,
   ],
-  exports: [MetricsService, ReportsService, ReportSnapshotsService],
+  exports: [MetricsService, ReportsService, ReportSnapshotsService, MetricAlertsService],
 })
 export class MetricsModule {}

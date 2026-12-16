@@ -128,4 +128,6 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'report-snapshots', cron: '30 20 * * *' },
   // W-013 F-2: ended sessions and the sign-in log past the company's auth.sign_in_history.keep_days go (05:10 IST).
   { id: 'sign-in-history-retention', cron: '40 23 * * *' },
+  // Answers 3316 (1), 3317 (4): metric alerts, every 15 minutes (each rule is checked at its own hour, India time).
+  { id: 'metric-alerts', cron: '*/15 * * * *' },
 ];

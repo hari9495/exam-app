@@ -826,6 +826,8 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(!support && (manager || REPORT_KEYS.some(has) || METRIC_KEYS.some(has) || objectReports), L('report-library', 'Report library', '/yx/analytics/reports')),
       // Answers 2690-2692: scheduled report emails (report keys) and the export log (exports.log.view).
       ...when(!support && (REPORT_KEYS.some(has) || has('exports.log.view')), L('report-schedules', 'Schedules and exports', '/yx/analytics/schedules')),
+      // Answers 3316 (1), 3317 (4): metric alerts for holders of a metric key (the API checks the manage key for rules).
+      ...when(!support && METRIC_KEYS.some(has), L('metric-alerts', 'Metric alerts', '/yx/analytics/alerts')),
       ...when(!support && METRIC_KEYS.some(has), L('ask-analytics', 'Ask (AI)', '/yx/analytics/ask')),
     ]),
   };

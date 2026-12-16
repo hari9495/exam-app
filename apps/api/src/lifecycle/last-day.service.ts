@@ -11,7 +11,7 @@ import { AutomationService } from '../rules-engine/automation.service';
 import { ownOf, reachesPerson } from '../documents/person-access';
 import { entitiesFor } from '../payroll/pay-access';
 import { holdersOf } from '../time/time-core';
-import { lwdStage } from './exit-rules';
+import { addDaysIso, lwdStage } from './exit-rules';
 import { freezeSettlementIn, settlementOf } from './settlement';
 
 // Lifecycle batch 6d (design §10.7, §11): the last working day and after (YX-LC-05).
@@ -19,7 +19,9 @@ import { freezeSettlementIn, settlementOf } from './settlement';
 //                their manager (or HR) while the person is still active;
 //   T+0          (once the LWD is over in India) the P06 exit change ends the employment (exited_on), then sessions and
 //                refresh tokens are revoked, the login closed, delegations ended, desk seats ended, and the relieving
-//                and experience letters issued (unless HR holds them); the final payroll hand-off revision is frozen;
+//                letter issued (unless HR holds it); the final payroll hand-off revision is frozen;
+//   T+N          the experience letter (answer 3246: the legal service certificate, never held, not by HR and not for
+//                clearance), N days after the last day (exit.experience_letter_days, default 10);
 //   cleared      the no-dues certificate.
 // Every step is a row on the deprovisioning panel: idempotent, retried up to 3 times, then HR is told; HR can retry
 // or mark a step done by hand. Steps of modules not built yet are added when those modules are built.
@@ -38,7 +40,9 @@ interface Leaver {
   heldBy: string | null;
   cleared: boolean;
 }
-type Step = { timing: Timing; label: string; run: (x: Leaver) => Promise<'done' | 'held'>; when?: (exitType: string) => boolean };
+/** 'later': not due yet (the step stays pending, `note` says when). */
+type Outcome = 'done' | 'held' | { later: string };
+type Step = { timing: Timing; label: string; run: (x: Leaver, now: Date) => Promise<Outcome>; when?: (exitType: string) => boolean };
 const NOT_DEATH = (t: string) => t !== 'death';
 const MAX_ATTEMPTS = 3;
 const KEYS = ['lifecycle.exit.view', 'lifecycle.exit.manage', 'payroll.period.view'] as const;
@@ -112,7 +116,7 @@ export class LastDayService implements OnModuleInit {
         }),
     },
     'letters.relieving': { timing: 't0', label: 'Relieving letter', run: (x) => this.letter(x, 'relieving', true), when: NOT_DEATH },
-    'letters.experience': { timing: 't0', label: 'Experience letter', run: (x) => this.letter(x, 'experience', true), when: NOT_DEATH },
+    'letters.experience': { timing: 't0', label: 'Experience letter', run: (x, now) => this.experienceLetter(x, now), when: NOT_DEATH },
     // Death in service (YX-LC-16): the letter goes to the family (the first payee), never to the deceased.
     'letters.condolence': { timing: 't0', label: 'Letter to the family', run: (x) => this.letter(x, 'condolence', false), when: (t) => t === 'death' },
     'letters.no_dues': { timing: 'cleared', label: 'No-dues certificate', run: (x) => this.letter(x, 'no_dues', false) },
@@ -162,6 +166,17 @@ export class LastDayService implements OnModuleInit {
     return 'done' as const;
   }
 
+  /**
+   * Answer 3246: the experience letter is the legal service certificate. It is never held (not by HR's hold, not for
+   * open clearance): it is issued N days after the last day (exit.experience_letter_days), whatever else waits.
+   */
+  private async experienceLetter(x: Leaver, now: Date): Promise<Outcome> {
+    const days = Number(await this.inOrg(x.org, (tx, c) => settingFor(tx, c, 'exit.experience_letter_days', { legalEntityId: '' }))) || 10;
+    const due = addDaysIso(x.lwd, days);
+    if (todayIst(now) < due) return { later: `Issued on ${due}: the experience letter is never held.` };
+    return this.letter(x, 'experience', false);
+  }
+
   /** Issues a letter of this type for the exit once (held while HR holds the letters). */
   private async letter(x: Leaver, letterType: string, holdable: boolean): Promise<'done' | 'held'> {
     const already = await this.inOrg(x.org, (tx) => tx.letterIssue.findFirst({ where: { organizationId: x.org, personId: x.personId, letterType, subjectType: 'exit_case', subjectId: x.caseId, status: { notIn: ['rejected', 'withdrawn'] } }, select: { id: true, status: true } }));
@@ -198,7 +213,7 @@ export class LastDayService implements OnModuleInit {
   }
 
   /** Runs every pending (or failed, under its limit) step of these timings; each in its own transaction. */
-  async runStepsOf(org: string, caseId: string, timings: Timing[], force = false) {
+  async runStepsOf(org: string, caseId: string, timings: Timing[], force = false, now = new Date()) {
     await this.inOrg(org, async (tx) => {
       for (const t of timings) await this.schedule(tx, org, caseId, t);
     });
@@ -209,8 +224,9 @@ export class LastDayService implements OnModuleInit {
       if (!step) continue;
       try {
         const x = await this.inOrg(org, (tx) => this.leaver(tx, org, caseId));
-        const out = await step.run(x);
-        await this.inOrg(org, (tx) => tx.exitDeprovisioning.update({ where: { id: r.id }, data: out === 'held' ? { status: 'held', lastError: 'Letters are on hold' } : { status: 'done', doneAt: new Date(), lastError: null, attempts: { increment: 1 } } }));
+        const out = await step.run(x, now);
+        const data = typeof out === 'object' ? { status: 'pending', lastError: out.later } : out === 'held' ? { status: 'held', lastError: 'Letters are on hold' } : { status: 'done', doneAt: new Date(), lastError: null, attempts: { increment: 1 } };
+        await this.inOrg(org, (tx) => tx.exitDeprovisioning.update({ where: { id: r.id }, data }));
       } catch (e) {
         // A plain reason, never personal data (the letter engine says "no active template", "missing field" and so on).
         const msg = (e instanceof BadRequestException || e instanceof ConflictException ? (e.message as string) : 'The step failed. It is tried again.').slice(0, 500);
@@ -253,7 +269,7 @@ export class LastDayService implements OnModuleInit {
       }
       return s;
     });
-    if (stage) await this.runStepsOf(org, caseId, stage === 'over' ? ['at_lwd', 't0'] : ['at_lwd']);
+    if (stage) await this.runStepsOf(org, caseId, stage === 'over' ? ['at_lwd', 't0'] : ['at_lwd'], false, now);
   }
 
   /** The hourly job: every company's exits whose last day has come; then pending steps of those that ended. */
@@ -268,7 +284,7 @@ export class LastDayService implements OnModuleInit {
         if (d.status === 'exited' || d.status === 'closed') {
           // Steps that failed earlier are tried again, up to their limit; held letters wait for the release.
           const open = await this.inOrg(d.organizationId, (tx) => tx.exitDeprovisioning.count({ where: { organizationId: d.organizationId, exitCaseId: d.id, status: 'pending' } }));
-          if (open) await this.runStepsOf(d.organizationId, d.id, ['at_lwd', 't0', 'cleared']);
+          if (open) await this.runStepsOf(d.organizationId, d.id, ['at_lwd', 't0', 'cleared'], false, now);
         } else await this.sweepCase(d.organizationId, d.id, now);
         n++;
       } catch (e) {

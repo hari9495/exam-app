@@ -18,7 +18,8 @@ export default function YxMetricExplorerPage() {
   // A dashboard widget's "Open in the explorer" names its metric (answer 3336).
   const [chosen, setMetric] = useState<string | null>(useSearchParams().get('metric'));
   const [by, setBy] = useState('department');
-  const [compare, setCompare] = useState(false);
+  // Answer 3315 (2): the same period last year is shown beside the figures unless the person turns it off.
+  const [compare, setCompare] = useState(true);
   const cat = useQuery<MetricCatalogue>({ queryKey: ['metrics', 'catalogue'], queryFn: () => apiFetch('/metrics', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false });
   const metric = chosen ?? cat.data?.metrics[0]?.key ?? null;
   const [from, to] = period.split('|') as [string, string];
@@ -32,7 +33,12 @@ export default function YxMetricExplorerPage() {
         onRetry: () => void cat.refetch(),
         catalogue: cat.data ?? null,
         metric,
-        onMetric: setMetric,
+        // Answer 3317: a split only some figures have falls back to department when the metric changes.
+        onMetric: (k) => {
+          setMetric(k);
+          const d = cat.data?.dims.find((x) => x.key === by);
+          if (d?.metrics && !d.metrics.includes(k)) setBy('department');
+        },
         by,
         onBy: setBy,
         periods,

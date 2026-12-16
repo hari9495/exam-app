@@ -48,6 +48,8 @@ describe('Lifecycle batch 6d', () => {
   };
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const tomorrowNoonIst = () => new Date(`${addDays(today, 1)}T06:30:00Z`);
+  // Noon in India n days after today (answer 3246: the experience letter goes n days after the last day).
+  const noonIstIn = (n: number) => new Date(`${addDays(today, n)}T06:30:00Z`);
   const email = { send: jest.fn(async (_m: { to: string; subject: string }) => ({ success: true })) };
   const inA = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org.A.id, isSuperAdmin: false }, fn);
   const steps = async (caseId: string) => Object.fromEntries(((await api('hr', 'get', `/lifecycle/exits/${caseId}/steps`).expect(200)).body as { handler: string; status: string }[]).map((s) => [s.handler, s.status]));
@@ -166,7 +168,14 @@ describe('Lifecycle batch 6d', () => {
     await api('ravi', 'get', '/lifecycle/me/resignation').expect(401);
     expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: users.ravi } }))).status).toBe('deactivated');
     expect((await inA((tx) => tx.wfDelegation.findFirstOrThrow({ where: { userId: users.ravi } }))).revokedAt).not.toBeNull();
-    expect(await steps(k.id)).toEqual({ 'workflow.reassign': 'done', 'journey.tasks': 'done', 'notice.login': 'done', 'auth.sessions': 'done', 'auth.login': 'done', 'workflow.delegations': 'done', 'desk.seats': 'done', 'letters.relieving': 'done', 'letters.experience': 'done' });
+    // Answer 3246: the experience letter waits for its day (10 days after the last day by default), saying when.
+    expect(await steps(k.id)).toEqual({ 'workflow.reassign': 'done', 'journey.tasks': 'done', 'notice.login': 'done', 'auth.sessions': 'done', 'auth.login': 'done', 'workflow.delegations': 'done', 'desk.seats': 'done', 'letters.relieving': 'done', 'letters.experience': 'pending' });
+    const panel = (await api('hr', 'get', `/lifecycle/exits/${k.id}/steps`).expect(200)).body as { handler: string; lastError: string | null }[];
+    expect(panel.find((x) => x.handler === 'letters.experience')!.lastError).toBe(`Issued on ${addDays(today, 10)}: the experience letter is never held.`);
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(9));
+    expect((await steps(k.id))['letters.experience']).toBe('pending');
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(10));
+    expect((await steps(k.id))['letters.experience']).toBe('done');
     const letters = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id }, select: { letterType: true, status: true } }));
     expect(letters.map((l) => `${l.letterType}:${l.status}`).sort()).toEqual(['experience:issued', 'relieving:issued']);
     // Answer 3307 positive: a living leaver still gets "your letter is ready" for each letter (bell; the email too).
@@ -180,7 +189,7 @@ describe('Lifecycle batch 6d', () => {
     expect(listed.find((t) => t.id === ids.tpl_experience)).toMatchObject({ status: 'retired' });
     const k = (await api('hr', 'post', '/lifecycle/exits').send({ employeeId: emp.kiran, exitType: 'retirement', lwd: today, reasonText: 'Retires' }).expect(201)).body;
     ids.kiranCase = k.id;
-    for (let i = 0; i < 3; i++) await lastDay.sweepCase(org.A.id, k.id, tomorrowNoonIst()).then(() => lastDay.runStepsOf(org.A.id, k.id, ['t0']));
+    for (let i = 0; i < 3; i++) await lastDay.sweepCase(org.A.id, k.id, noonIstIn(10)).then(() => lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(10)));
     const panel = (await api('hr', 'get', `/lifecycle/exits/${k.id}/steps`).expect(200)).body as { handler: string; status: string; lastError: string }[];
     const exp = panel.find((s) => s.handler === 'letters.experience')!;
     expect(exp).toMatchObject({ status: 'failed' });
@@ -190,8 +199,11 @@ describe('Lifecycle batch 6d', () => {
     const t = (await api('adminA', 'post', '/letters/templates/starter').send({ letterType: 'experience' }).expect(201)).body;
     await api('adminA', 'get', `/letters/templates/${t.id}/preview`).expect(200);
     await api('adminA', 'post', `/letters/templates/${t.id}/activate`).expect(200);
+    // Retried today it waits for its day again (pending, not failed); on its day it is issued.
     const after = (await api('hr', 'post', `/lifecycle/exits/${k.id}/steps/letters.experience/retry`).expect(200)).body as { handler: string; status: string }[];
-    expect(after.find((s) => s.handler === 'letters.experience')!.status).toBe('done');
+    expect(after.find((s) => s.handler === 'letters.experience')!.status).toBe('pending');
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(10));
+    expect((await steps(k.id))['letters.experience']).toBe('done');
   });
 
   it('held letters wait for HR; released, they land in the alumni vault; alumni read only their own, and only for the access period', async () => {
@@ -203,10 +215,12 @@ describe('Lifecycle batch 6d', () => {
     // the HR-only one; the register shows them. A second sweep makes no second letter.
     await lastDay.sweepCase(org.A.id, k.id, tomorrowNoonIst());
     const held = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id }, select: { letterType: true, status: true, referenceNo: true, holdReason: true, heldBy: true } }));
-    expect(held.map((l) => `${l.letterType}:${l.status}`).sort()).toEqual(['experience:held', 'relieving:held']);
+    // Answer 3246: the experience letter is never held; it waits only for its day.
+    expect(held.map((l) => `${l.letterType}:${l.status}`).sort()).toEqual(['relieving:held']);
+    expect((await steps(k.id))['letters.experience']).toBe('pending');
     expect(held.every((l) => l.referenceNo === null && l.heldBy === users.hr && /^Held (until clearance is done|by HR on the exit)\.$/.test(l.holdReason!))).toBe(true);
     const reg = ((await api('hr2', 'get', '/letters/issued').expect(200)).body as { personId: string; status: string; hold: { reason: string; by: string } | null }[]).filter((l) => l.status === 'held');
-    expect(reg).toHaveLength(2);
+    expect(reg).toHaveLength(1);
     expect(reg[0].hold).toMatchObject({ by: `hr ${run}`, reason: expect.stringMatching(/^Held/) });
     expect(JSON.stringify(reg)).not.toContain('Laptop data');
     // Alumni: a code to the personal email; nothing yet in the vault.
@@ -215,6 +229,10 @@ describe('Lifecycle batch 6d', () => {
     await alumni('post', '/code').send({ email: mail }).expect(200);
     const t = (await alumni('post', '/verify').send({ email: mail, code: await codeFor(mail) }).expect(200)).body.token as string;
     expect((await alumni('get', '/me', t).expect(200)).body.letters).toHaveLength(0);
+    // On its day the experience letter is issued although HR still holds the letters; the relieving letter stays held.
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(10));
+    expect((await alumni('get', '/me', t).expect(200)).body.letters.map((l: { title: string }) => l.title.split(':')[0])).toEqual(['Experience letter']);
+    expect((await inA((tx) => tx.letterIssue.findFirstOrThrow({ where: { subjectId: k.id, letterType: 'relieving' } }))).status).toBe('held');
     // HR releases the hold: the letters are issued at once.
     const cur = (await api('hr', 'get', `/lifecycle/exits/${k.id}`).expect(200)).body;
     await api('hr', 'put', `/lifecycle/exits/${k.id}/hr`).send({ hold: false, version: cur.version }).expect(200);
@@ -242,8 +260,9 @@ describe('Lifecycle batch 6d', () => {
     const k = (await api('hr', 'post', '/lifecycle/exits').send({ employeeId: neha, exitType: 'end_of_contract', lwd: today, reasonText: 'Contract ends' }).expect(201)).body;
     await api('hr', 'put', `/lifecycle/exits/${k.id}/hr`).send({ hold: true, holdReason: 'Notice shortfall to recover', version: k.version }).expect(200);
     await lastDay.sweepCase(org.A.id, k.id, tomorrowNoonIst());
-    const [rel, exp] = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id }, orderBy: { letterType: 'desc' } }));
-    expect([rel.letterType, exp.letterType]).toEqual(['relieving', 'experience']);
+    const held = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id } }));
+    expect(held.map((l) => l.letterType)).toEqual(['relieving']);
+    const rel = held[0]!;
     // Wrong role, another company, not a letter id; a letter that is not held.
     await api('mgr', 'post', `/letters/${rel.id}/release`).expect(403);
     // Another company never reaches it (its admin has no letter key there, and the letter is not in it).
@@ -251,15 +270,42 @@ describe('Lifecycle batch 6d', () => {
     await api('hr', 'post', '/letters/not-a-uuid/release').expect(400);
     const ravis = await inA((tx) => tx.letterIssue.findFirstOrThrow({ where: { subjectId: ids.raviCase, letterType: 'relieving' } }));
     expect((await api('hr', 'post', `/letters/${ravis.id}/release`).expect(409)).body.message).toBe('This letter is not held any more. Reload the letters.');
-    // Released: made and issued with its reference; again is refused; the exit is still held while one letter waits.
+    // Released: made and issued with its reference; again is refused; with no letter waiting the exit hold ends.
     const out = (await api('hr2', 'post', `/letters/${rel.id}/release`).expect(200)).body;
     expect(out).toMatchObject({ status: 'issued', referenceNo: expect.any(String), hold: null });
     await api('hr2', 'post', `/letters/${rel.id}/release`).expect(409);
-    expect((await api('hr', 'get', `/lifecycle/exits/${k.id}`).expect(200)).body.lettersHeld).toBe(true);
-    await api('hr2', 'post', `/letters/${exp.id}/release`).expect(200);
     expect((await api('hr', 'get', `/lifecycle/exits/${k.id}`).expect(200)).body.lettersHeld).toBe(false);
+    expect(await inA((tx) => tx.auditLog.count({ where: { action: 'letter.released', entityId: rel.id } }))).toBe(1);
+  });
+
+  it('answer 3246: the experience letter is never held: not by open clearance, not by HR; its day is a company setting (1-30, default 10)', async () => {
+    const setDays = (value: string, status = 200) => api('adminA', 'put', '/org/settings').send({ key: 'exit.experience_letter_days', scopeType: 'tenant', value }).expect(status);
+    await setDays('0', 400);
+    await setDays('31', 400);
+    await setDays('3');
+    const asha = (await api('adminA', 'post', '/people/employees').send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', givenName: 'Asha', familyName: run, employeeCode: 'LD-006', joinedOn: '2026-04-06', assignment: { locationId: ids.blr, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: null } }).expect(201)).body.id as string;
+    const k = (await api('hr', 'post', '/lifecycle/exits').send({ employeeId: asha, exitType: 'end_of_contract', lwd: today, reasonText: 'Contract ends' }).expect(201)).body;
+    // Clearance is still open and HR holds the letters (held until clearance is done).
+    expect((await api('hr', 'get', `/lifecycle/exits/${k.id}`).expect(200)).body.clearance.some((i: { status: string }) => i.status === 'open')).toBe(true);
+    await api('hr', 'put', `/lifecycle/exits/${k.id}/hr`).send({ hold: true, holdReason: 'Clearance pending', version: k.version }).expect(200);
+    await lastDay.sweepCase(org.A.id, k.id, tomorrowNoonIst());
+    expect(await steps(k.id)).toMatchObject({ 'letters.relieving': 'held', 'letters.experience': 'pending' });
+    // Day 2 after the last day: not yet. Day 3: issued, with clearance still open and the hold still on.
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(2));
+    expect((await steps(k.id))['letters.experience']).toBe('pending');
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(3));
     expect((await steps(k.id))['letters.experience']).toBe('done');
-    expect(await inA((tx) => tx.auditLog.count({ where: { action: 'letter.released', entityId: { in: [rel.id, exp.id] } } }))).toBe(2);
+    const letters = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id }, select: { letterType: true, status: true } }));
+    expect(letters.map((l) => `${l.letterType}:${l.status}`).sort()).toEqual(['experience:issued', 'relieving:held']);
+    const after = (await api('hr', 'get', `/lifecycle/exits/${k.id}`).expect(200)).body;
+    expect(after.lettersHeld).toBe(true);
+    expect(after.clearance.some((i: { status: string }) => i.status === 'open')).toBe(true);
+    // Run again later: still one experience letter.
+    await lastDay.runStepsOf(org.A.id, k.id, ['t0'], false, noonIstIn(4));
+    expect(await inA((tx) => tx.letterIssue.count({ where: { subjectId: k.id, letterType: 'experience' } }))).toBe(1);
+    // Only the settings key changes it.
+    await api('mgr', 'put', '/org/settings').send({ key: 'exit.experience_letter_days', scopeType: 'tenant', value: '5' }).expect(403);
+    await setDays('10');
   });
 
   it('the payroll hand-off: due two working days after the last day (holidays skipped); open clearance never moves it; an asset return makes a revision', async () => {
