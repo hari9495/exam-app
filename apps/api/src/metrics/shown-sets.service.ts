@@ -18,6 +18,24 @@ export const SHOWN_CAP = 5000;
 export class ShownSetsService {
   constructor(private readonly crypto: OrgSecretsCryptoService) {}
 
+  /**
+   * Answer 3315 (2) follow-up: `extra` (last year's figures) never costs the viewer a result they could see before.
+   * When the extras would trip the guard, the run is checked and stored without them; false says they were dropped.
+   */
+  async guardWithExtra(tx: Tx, c: CompanyContext, plan: unknown, sets: PeopleSet[], extra: PeopleSet[], min: number): Promise<boolean> {
+    if (extra.length) {
+      try {
+        await this.guard(tx, c, plan, [...sets, ...extra], min);
+        return true;
+      } catch (e) {
+        if (!(e instanceof BadRequestException)) throw e;
+        // guard refuses before it stores anything, so the refused try leaves no sets the viewer never saw.
+      }
+    }
+    await this.guard(tx, c, plan, sets, min);
+    return !extra.length;
+  }
+
   async guard(tx: Tx, c: CompanyContext, plan: unknown, sets: PeopleSet[], min: number): Promise<void> {
     if (!c.userId || !sets.length) return;
     const org = c.organizationId;

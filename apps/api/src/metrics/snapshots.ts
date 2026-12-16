@@ -107,7 +107,16 @@ export async function withSnapshots<T>(tenantPrisma: TenantPrismaService, fn: ()
   try {
     return await justBuilt.run(days, fn);
   } catch (e) {
-    // Other days went missing in between (never expected): said plainly, never a loop.
+    if (!(e instanceof SnapshotsMissing)) throw e;
+    // Answer 3315 (2): a run that also reads last year asks for those days only once this year's are built; they are
+    // built once too. Days just built missing again (never expected) are said plainly, never a loop.
+    if (e.days.some((d) => days.has(d))) throw new ServiceUnavailableException(SNAP_BUSY);
+    await buildSnapshots(tenantPrisma, e.org, e.days, e.statementTimeout);
+    days = new Set([...days, ...e.days]);
+  }
+  try {
+    return await justBuilt.run(days, fn);
+  } catch (e) {
     if (e instanceof SnapshotsMissing) throw new ServiceUnavailableException(SNAP_BUSY);
     throw e;
   }

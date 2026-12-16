@@ -215,6 +215,8 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'library.report.schedule_paused', group: 'reminders', label: 'Your scheduled report is paused: you no longer open it' },
   // Report builder part 4: a Confidential calculated metric waits for a second person; the maker hears the outcome.
   { type: 'analytics.metric.approval', group: 'approvals', label: 'A Confidential calculated metric waits for a second person to publish it' },
+  // Answers 3316 (1), 3317 (4): a metric you follow crossed its level (checked with your own access).
+  { type: 'analytics.metric.alert', group: 'reminders', label: 'A metric you follow crossed the level set on its alert' },
   { type: 'analytics.metric.decided', group: 'approvals', label: 'Your calculated metric change was approved or turned down' },
   { type: 'visitor.walkin.approval.host', group: 'approvals', label: 'A walk-in visitor is asking for you at reception', urgent: true },
   // YX-SEC-25: a new bank account was let into pay early after a returned payment (APX-A: mandatory, urgent).

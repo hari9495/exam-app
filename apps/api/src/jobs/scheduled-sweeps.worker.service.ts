@@ -52,6 +52,7 @@ import { SettingChangeNoticesService } from '../org-structure/setting-change-not
 import { ProjectsService } from '../projects/projects.service';
 import { CustomObjectsService } from '../custom-objects/custom-objects.service';
 import { ReportSnapshotsService } from '../metrics/snapshots';
+import { MetricAlertsService } from '../metrics/metric-alerts.service';
 import { ProjectCostService } from '../projects/project-cost.service';
 
 function msg(e: unknown): string {
@@ -119,6 +120,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     signInHistory: SignInHistoryRetentionService,
     dataRequests: DataRequestsService,
     phoneCheckins: PhoneCheckinPhotosService,
+    metricAlerts: MetricAlertsService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -202,6 +204,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'sign-in-history-retention': () => signInHistory.prune(),
       // DSAR part 4.
       'privacy-dsar-overdue': () => dataRequests.overdueSweep(),
+      // Answers 3316 (1), 3317 (4): metric alerts due now, each subscriber checked with their own access.
+      'metric-alerts': () => metricAlerts.checkDue(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

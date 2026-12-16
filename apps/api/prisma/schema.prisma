@@ -17041,6 +17041,47 @@ model AnalyticsDashboard {
   @@map("analytics_dashboards")
 }
 
+/// Answers 3316 (1) and 3317 (4): a metric alert rule set by HR (no figure kept on the rule).
+model MetricAlert {
+  id             String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                    @map("organization_id") @db.Uuid
+  name           String                    @db.VarChar(100)
+  metricKey      String                    @map("metric_key") @db.VarChar(80)
+  period         String                    @db.VarChar(10)
+  operator       String                    @db.VarChar(10)
+  threshold      Float
+  checkDay       String                    @default("daily") @map("check_day") @db.VarChar(5)
+  checkHour      Int                       @default(8) @map("check_hour")
+  onlyIfChanged  Boolean                   @default(false) @map("only_if_changed")
+  active         Boolean                   @default(true)
+  nextCheckAt    DateTime                  @map("next_check_at") @db.Timestamptz(3)
+  createdBy      String                    @map("created_by") @db.Uuid
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  subscriptions  MetricAlertSubscription[]
+
+  @@index([active, nextCheckAt], map: "metric_alerts_due_idx")
+  @@index([organizationId], map: "metric_alerts_org_idx")
+  @@map("metric_alerts")
+}
+
+/// One person on a metric alert: checked with their own access; their last figure for "only if it changed".
+model MetricAlertSubscription {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  alertId        String      @map("alert_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  lastValue      Float?      @map("last_value")
+  lastCheckedAt  DateTime?   @map("last_checked_at") @db.Timestamptz(3)
+  lastAlertedAt  DateTime?   @map("last_alerted_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  alert          MetricAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, userId], map: "metric_alert_subscriptions_one_idx")
+  @@index([organizationId, userId], map: "metric_alert_subscriptions_user_idx")
+  @@map("metric_alert_subscriptions")
+}
+
 /// Answer 3332 (1): a button on a record page that starts one published manual workflow on that record.
 model CustomButton {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

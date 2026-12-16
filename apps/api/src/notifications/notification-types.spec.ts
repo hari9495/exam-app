@@ -150,6 +150,7 @@ describe('notification catalog', () => {
       'library.report.schedule_paused',
       'analytics.metric.approval',
       'analytics.metric.decided',
+      'analytics.metric.alert',
       'visitor.walkin.approval.host',
       // Settings (1522, 1523).
       'settings.change.waiting',

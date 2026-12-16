@@ -183,6 +183,8 @@ export { CompanyDocumentsScreen } from '../people/company-docs';
 export type { CompanyDocRow, CompanyDocsData, LiveCompanyDocs, UploadInput } from '../people/company-docs';
 // G4 (2690-2692): scheduled report emails and the export log (ANL-08).
 export { SchedulesScreen } from '../proctoring/analytics';
+// Answers 3316 (1), 3317 (4): metric alerts.
+export { LiveMetricAlertsScreen, type AlertDay, type LiveMetricAlerts, type MetricAlertInput, type MetricAlertRow } from '../proctoring/metric-alerts-live';
 export type { LiveExportRow, LiveImportRow, LiveReportSchedules, LiveScheduleRow, ScheduleFrequency } from '../proctoring/report-schedules-live';
 // T2-E 51 (answer 2874): Home cards for a window that is closing.
 export { HomeReminderCards, dismissedToday, dismissForToday, type HomeReminder } from '../platform-a/home-reminders';

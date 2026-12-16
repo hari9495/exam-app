@@ -1,4 +1,4 @@
-import { computeHiringAnalytics, EntryRow, JobMeta } from './pipeline-analytics';
+import { computeHiringAnalytics, daysToFill, EntryRow, JobMeta } from './pipeline-analytics';
 
 const d = (iso: string) => new Date(iso);
 const row = (o: Partial<EntryRow>): EntryRow => ({
@@ -91,3 +91,15 @@ describe('computeHiringAnalytics', () => {
     expect(out.jobs[0]).toMatchObject({ jobId: 'job-1', title: 'Backend', status: 'open', entered: 2, hired: 1, conversionPct: 50, avgTimeToHireDays: 3 });
   });
 });
+
+describe('daysToFill (answer 3317 (2))', () => {
+  it('counts days from the job to its first hire, and is null while unfilled', () => {
+    const hired = [row({ category: 'hired', updatedAt: d('2026-08-21T10:00:00Z') }), row({ category: 'hired', updatedAt: d('2026-08-11T10:00:00Z') })];
+    expect(daysToFill(d('2026-08-01T10:00:00Z'), hired)).toBe(10);
+    expect(daysToFill(d('2026-08-01T10:00:00Z'), [])).toBeNull();
+    expect(daysToFill(undefined, hired)).toBeNull();
+    const out = computeHiringAnalytics(hired, new Map<string, JobMeta>([['job-1', { title: 'Backend', status: 'filled', createdAt: d('2026-08-01T10:00:00Z') }]]));
+    expect(out.jobs[0]!.daysToFill).toBe(10);
+  });
+});
+

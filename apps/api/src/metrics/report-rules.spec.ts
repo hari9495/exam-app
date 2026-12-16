@@ -56,6 +56,18 @@ const no = (p: object, msg: RegExp) =>
 const cond = { field: "department", op: "is", value: "x" };
 
 describe("parseReport", () => {
+  it("answer 3315 (2): grouped figures may be compared with the same period last year; rows may not", () => {
+    expect(ok({ compare: "last_year" }).compare).toBe("last_year");
+    expect("compare" in ok({})).toBe(false);
+    expect("compare" in ok({ compare: "none" })).toBe(false);
+    no({ compare: "last_month" }, /same period last year, or nothing/);
+    no({ kind: "detail", measures: [], groupBy: [], columns: ["employee"], compare: "last_year" }, /Rows are not compared/);
+  });
+
+  it("answer 3315 (3): length of service is a column and a group", () => {
+    expect(ok({ groupBy: ["service"] }).groupBy).toEqual(["service"]);
+  });
+
   it("accepts a plan at every limit", () => {
     expect(ok({}).groupBy).toEqual(["department"]);
     expect(

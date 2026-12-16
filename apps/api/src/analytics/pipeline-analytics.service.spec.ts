@@ -3,9 +3,14 @@ import { TenantContext } from '@exam-platform/shared';
 
 const context = { organizationId: 'org-1', isSuperAdmin: false } as TenantContext;
 
-function serviceWith(tx: { pipelineEntry: { findMany: jest.Mock }; job: { findMany: jest.Mock }; offer?: { groupBy: jest.Mock } }) {
+function serviceWith(tx: { pipelineEntry: { findMany: jest.Mock; groupBy?: jest.Mock }; job: { findMany: jest.Mock }; offer?: { groupBy: jest.Mock }; setting?: { findMany: jest.Mock } }) {
   tx.offer ??= { groupBy: jest.fn().mockResolvedValue([]) };
-  const tenantPrisma = { forTenant: jest.fn((_c: unknown, fn: (tx: unknown) => unknown) => fn(tx)) };
+  // Answer 3317 (2): candidate activity per job and the idle-days setting (default 14); jobs carry their creation day.
+  tx.pipelineEntry.groupBy ??= jest.fn().mockResolvedValue([]);
+  tx.setting ??= { findMany: jest.fn().mockResolvedValue([]) };
+  const jobs = tx.job.findMany;
+  const run = { ...tx, job: { findMany: jest.fn(async (...a: unknown[]) => ((await jobs(...a)) as object[]).map((j) => ({ createdAt: new Date(), ...j }))) } };
+  const tenantPrisma = { forTenant: jest.fn((_c: unknown, fn: (tx: unknown) => unknown) => fn(run)) };
   return { service: new PipelineAnalyticsService(tenantPrisma as never), tenantPrisma };
 }
 
@@ -33,7 +38,7 @@ describe('PipelineAnalyticsService.getHiring', () => {
     }));
     expect(jobFindMany).toHaveBeenCalledWith({
       where: { organizationId: 'org-1' },
-      select: { id: true, title: true, status: true },
+      select: { id: true, title: true, status: true, createdAt: true },
     });
     expect(out.timeToHire.hiredCount).toBe(1);
     expect(out.jobs[0].title).toBe('Backend');
@@ -108,5 +113,27 @@ describe('PipelineAnalyticsService.getHiring: ANL-02 dashboard figures (answer 2
     const out = await service.getHiring(context, { from, to, jobId: 'j1' });
     expect(out).toMatchObject({ openJobs: 2, offers: { accepted: 9, declined: 3 } });
     expect(groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: 'org-1', status: { in: ['accepted', 'declined'] }, respondedAt: { gte: from, lte: to }, pipelineEntry: { jobId: 'j1' } } }));
+  });
+
+  it('answer 3317 (2): lists open jobs idle for the company\'s days, longest first, and never a closed job', async () => {
+    const day = 86_400_000;
+    const now = Date.now();
+    const jobFindMany = jest.fn().mockResolvedValue([
+      { id: 'a', title: 'Accountant', status: 'open', createdAt: new Date(now - 60 * day) },
+      { id: 'b', title: 'Busy', status: 'open', createdAt: new Date(now - 60 * day) },
+      { id: 'c', title: 'Closed', status: 'closed', createdAt: new Date(now - 90 * day) },
+      { id: 'n', title: 'New', status: 'open', createdAt: new Date(now - 3 * day) },
+      { id: 'z', title: 'Zero candidates', status: 'open', createdAt: new Date(now - 40 * day) },
+    ]);
+    const groupBy = jest.fn().mockResolvedValue([
+      { jobId: 'a', _max: { updatedAt: new Date(now - 20 * day) }, _count: { _all: 3 } },
+      { jobId: 'b', _max: { updatedAt: new Date(now - 2 * day) }, _count: { _all: 9 } },
+    ]);
+    const { service } = serviceWith({ pipelineEntry: { findMany: jest.fn().mockResolvedValue([]), groupBy }, job: { findMany: jobFindMany } });
+    const out = await service.getHiring(context, { from: new Date(now - 90 * day), to: new Date(now) });
+    expect(out.idle).toEqual({ afterDays: 14, jobs: [{ jobId: 'z', title: 'Zero candidates', idleDays: 40, candidates: 0 }, { jobId: 'a', title: 'Accountant', idleDays: 20, candidates: 3 }] });
+    // The company's setting moves the line: 30 days leaves only the job with no candidates.
+    const later = serviceWith({ pipelineEntry: { findMany: jest.fn().mockResolvedValue([]), groupBy }, job: { findMany: jobFindMany }, setting: { findMany: jest.fn().mockResolvedValue([{ id: 's', scopeType: 'tenant', scopeId: 'org-1', value: '30', validFrom: null }]) } });
+    expect((await later.service.getHiring(context, { from: new Date(now - 90 * day), to: new Date(now) })).idle!.jobs.map((j) => j.jobId)).toEqual(['z']);
   });
 });
