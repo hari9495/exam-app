@@ -50,6 +50,11 @@ export function oidcEmail(provider: Pick<IdentityProvider, 'type' | 'entraTenant
   return typeof email === 'string' && EMAIL_RE.test(email) ? email.toLowerCase() : null;
 }
 
+// Answer 3226: a company's own single sign-on does not count as the second sign-in step yet. The provider's MFA
+// claim is never trusted, whatever `mfaTrusted` says, and a YukthiX factor is still required. Flip only when the
+// founder changes 3226 (and then remove the 400 in identity-providers.service.ts and show the switch again).
+export const IDP_MFA_COUNTS: boolean = false;
+
 // Only these fixed values count: a company cannot declare a password-only sign-in to be MFA,
 // which would waive the floor for its sensitive roles (YX-IAM-01).
 export function oidcMfaAsserted(claims: OidcClaims): boolean {

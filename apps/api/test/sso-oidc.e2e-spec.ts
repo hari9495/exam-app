@@ -146,7 +146,6 @@ describe('OIDC single sign-on and identity providers (P12 Part 1e, YX-IAM-04/05)
           domains: [DOMAIN.toUpperCase()],
           jitEnabled: true,
           jitRole: 'panel',
-          mfaTrusted: true,
           status: 'active',
         })
         .expect(201);
@@ -157,6 +156,9 @@ describe('OIDC single sign-on and identity providers (P12 Part 1e, YX-IAM-04/05)
       const row = await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.findUniqueOrThrow({ where: { id: providerId } }));
       expect(row.oidcClientSecretEncrypted).not.toContain(issuer.clientSecret);
       expect(app.get(OrgSecretsCryptoService).decrypt(row.oidcClientSecretEncrypted!)).toBe(issuer.clientSecret);
+      // Answer 3226: the API refuses to trust the provider's MFA. Store it as trusted (as a provider saved before 3226
+      // would be) so the sign-in tests below prove the stored value is ignored.
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.update({ where: { id: providerId }, data: { mfaTrusted: true } }));
 
       const list = await admin('get', '').expect(200);
       expect(JSON.stringify(list.body)).not.toContain(issuer.clientSecret);
@@ -228,11 +230,13 @@ describe('OIDC single sign-on and identity providers (P12 Part 1e, YX-IAM-04/05)
       expect(await lastOidcEvent()).toEqual(expect.objectContaining({ result: 'success', userId: users[at('ana')] }));
     });
 
-    it('opens an AAL2 session when the IdP asserts MFA (amr), with no YukthiX challenge', async () => {
-      const { location } = await signIn(at('fac'), { amr: ['pwd', 'mfa'] });
+    // Answer 3226: the company's own sign-on is not the second step yet.
+    it('a provider stored as trusted for MFA that asserts it (amr) still sends an account with a factor to the YukthiX challenge', async () => {
+      expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.findUniqueOrThrow({ where: { id: providerId } }))).mfaTrusted).toBe(true);
+      const { location } = await signIn(at('fac'), { amr: ['pwd', 'mfa'], acr: 'http://schemas.openid.net/pape/policies/2007/06/multi-factor' });
       const res = await exchange(fragment(location).get('code')).expect(200);
-      expect(res.body.accessToken).toBeDefined();
-      expect(await session(sidOf(res.body.accessToken))).toEqual(expect.objectContaining({ assuranceLevel: 'aal2', mfaMethod: 'idp' }));
+      expect(res.body).toEqual(expect.objectContaining({ mfaRequired: true, factors: expect.arrayContaining(['totp']) }));
+      expect(res.body.accessToken).toBeUndefined();
     });
 
     it('without IdP MFA, an account with a factor must still give it (the 1c rules apply)', async () => {
@@ -324,17 +328,25 @@ describe('OIDC single sign-on and identity providers (P12 Part 1e, YX-IAM-04/05)
         const res = await exchange(fragment(location).get('code')).expect(200);
         expect(await session(sidOf(res.body.accessToken))).toEqual(expect.objectContaining({ assuranceLevel: 'aal1', mfaMethod: null }));
       } finally {
-        await admin('patch', `/${providerId}`).send({ mfaTrusted: true }).expect(200);
+        await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.update({ where: { id: providerId }, data: { mfaTrusted: true } }));
       }
     });
 
-    it('an IdP-asserted MFA session is AAL2 but never a step-up', async () => {
-      const { location } = await signIn(at('fac'), { amr: ['pwd', 'mfa'] });
+    it('a provider stored as trusted, asserting MFA, gives an account with no factor only AAL1 (never mfaMethod idp)', async () => {
+      const { location } = await signIn(at('ana'), { amr: ['pwd', 'mfa'] });
       const res = await exchange(fragment(location).get('code')).expect(200);
-      expect(await session(sidOf(res.body.accessToken))).toEqual(expect.objectContaining({ assuranceLevel: 'aal2', mfaMethod: 'idp' }));
-      // A step-up action (the recovery codes) refuses it.
-      const refused = await request(server()).post('/api/v1/auth/mfa/recovery-codes').set('Authorization', `Bearer ${res.body.accessToken}`).expect(403);
-      expect(refused.body.code).toBe(STEP_UP_REQUIRED_CODE);
+      expect(await session(sidOf(res.body.accessToken))).toEqual(expect.objectContaining({ assuranceLevel: 'aal1', mfaMethod: null }));
+    });
+
+    it('trusting the provider for MFA is refused with a plain 400 (answer 3226), and nothing changes', async () => {
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.update({ where: { id: providerId }, data: { mfaTrusted: false } }));
+      try {
+        const res = await admin('patch', `/${providerId}`).send({ mfaTrusted: true }).expect(400);
+        expect(res.body.message).toMatch(/can't count as the second sign-in step yet/);
+        expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.findUniqueOrThrow({ where: { id: providerId } }))).mfaTrusted).toBe(false);
+      } finally {
+        await tenantPrisma.forTenant(SUPER, (tx) => tx.identityProvider.update({ where: { id: providerId }, data: { mfaTrusted: true } }));
+      }
     });
 
     it('a sign-in code is single-use', async () => {

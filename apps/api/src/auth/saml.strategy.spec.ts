@@ -172,8 +172,10 @@ describe('SamlStrategy', () => {
       expect(done).toHaveBeenCalledWith(null, expect.objectContaining({ mfaAsserted: false }));
     });
 
-    it('flags IdP-asserted MFA from the AuthnContextClassRef', async () => {
-      enabled();
+    // Answer 3226: even a provider stored as trusted for MFA, asserting it, gives no second step: a YukthiX factor is
+    // still required (mfaAsserted false sends the sign-in to the YukthiX challenge).
+    it('ignores the IdP MFA claim even of a provider stored as trusted for MFA (answer 3226)', async () => {
+      enabled(samlProvider({ mfaTrusted: true }));
       sso.resolveUser.mockResolvedValue({ user: { id: 'user-1', email: 'alice@acme.test', role: 'recruiter', organizationId: 'org-1' } });
       const done = jest.fn();
       const profile = {
@@ -184,7 +186,7 @@ describe('SamlStrategy', () => {
 
       await strategy.validate({ params: { organizationSlug: 'acme' } } as any, profile as any, done);
 
-      expect(done).toHaveBeenCalledWith(null, expect.objectContaining({ mfaAsserted: true }));
+      expect(done).toHaveBeenCalledWith(null, expect.objectContaining({ mfaAsserted: false }));
     });
 
     it('calls done with user:false and the reason when no account is resolved', async () => {

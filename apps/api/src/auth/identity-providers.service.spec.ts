@@ -255,12 +255,19 @@ describe('IdentityProvidersService', () => {
     });
   });
 
-  it('trusting a provider for MFA is an audited setting, off by default', async () => {
+  // Answer 3226: a company's own single sign-on does not count as the second step yet.
+  it('trusting a provider for MFA is off by default and cannot be switched on (400), on create or update', async () => {
     await service.create(context, 'u1', { type: 'saml', name: 'Okta' } as any);
     expect(tx.identityProvider.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ mfaTrusted: false }) }));
-    await service.update(context, 'u1', 'idp-1', { mfaTrusted: true });
-    expect(tx.identityProvider.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ mfaTrusted: true }) }));
-    expect(audit.record).toHaveBeenCalledWith(context, expect.objectContaining({ metadata: expect.objectContaining({ changed: ['mfaTrusted'] }) }));
+    tx.identityProvider.update.mockClear();
+    await expect(service.update(context, 'u1', 'idp-1', { mfaTrusted: true })).rejects.toThrow(/can't count as the second sign-in step yet/);
+    await expect(service.create(context, 'u1', { type: 'saml', name: 'Okta', mfaTrusted: true } as any)).rejects.toThrow(BadRequestException);
+    expect(tx.identityProvider.update).not.toHaveBeenCalled();
+  });
+
+  it('switching the trust off (a provider saved as trusted before 3226) is still allowed and audited', async () => {
+    await service.update(context, 'u1', 'idp-1', { mfaTrusted: false });
+    expect(tx.identityProvider.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ mfaTrusted: false }) }));
   });
 
   it('another company\'s provider is not found (RLS hides it)', async () => {
