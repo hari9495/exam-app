@@ -161,7 +161,7 @@ const LATER_SUPPORT_EXCLUDED = [
   // Batch G2 item 73: kudos.
   'eng_kudos',
   // Batch G2 items 74 and 75: surveys, invitations, anonymous responses, action plans, poll votes.
-  'eng_surveys', 'eng_survey_invites', 'eng_survey_responses', 'eng_action_plans', 'eng_poll_votes', 'eng_event_rsvps', 'eng_qa_sessions', 'eng_asks', 'eng_ask_votes', 'eng_space_members',
+  'eng_surveys', 'eng_survey_invites', 'eng_survey_responses', 'eng_action_plans', 'eng_poll_votes', 'eng_event_rsvps', 'eng_qa_sessions', 'eng_asks', 'eng_ask_votes', 'eng_space_members', 'saved_items', 'content_tags', 'content_tag_links',
   // Batch G2 item 76: personal celebration opt-outs.
   'eng_celebration_optouts',
   // GLPI 7 (answer 2719): IT ticket cost lines and departments' IT budgets.

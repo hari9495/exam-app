@@ -60,6 +60,7 @@ import { ProblemsService } from './problems.service';
 import { MobileService } from './mobile.service';
 import { TeamService } from './team.service';
 import { WidgetService } from './widget.service';
+import { AiModule } from '../ai/ai.module';
 
 // M14 Service Desk, phase 3b-1: batch 1 (SD-1.01 … SD-1.08), batch 2 (SD-1.09 … SD-1.17), batch 3 (SD-1.18 …
 // SD-1.23, SD-1.28: email in and out, portals and outside requesters, banners, customers) and batch 4 (SD-1.24 …
@@ -71,7 +72,7 @@ import { WidgetService } from './widget.service';
 // Batch 3 (SD-2.20 … SD-2.27): the help widget and mobile SDK sign-in, WhatsApp / SMS / Teams / Slack on a desk, agent
 // mailbox sync, presence / capacity / routing, shifts and the staff forecast, the agent mobile app's API.
 @Module({
-  imports: [AuditModule, StorageModule, NotificationsModule, CryptoModule, EmailModule, AuthModule, PlatformModule, OrganizationsModule, RulesEngineModule, WorkflowModule, JwtModule.register({})],
+  imports: [AuditModule, StorageModule, NotificationsModule, CryptoModule, EmailModule, AuthModule, PlatformModule, OrganizationsModule, RulesEngineModule, WorkflowModule, AiModule, JwtModule.register({})],
   controllers: [
     // Console C-8, YX-11: the help-centre editor (staff).
     HelpCentreController,

@@ -5,7 +5,8 @@ import request from 'supertest';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
 import { randomUUID } from 'crypto';
-import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AiNotConfiguredError, BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AiInvocationService } from '../src/ai/ai-invocation.service';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
@@ -36,8 +37,20 @@ describe('Service Desk HLP-04 Knowledge base editor: keywords, assistant use, ma
   const article = async (who: Who = 'agent') => (await api(who, 'get', `/desk/kb/articles/${ids.art}`).expect(200)).body as { version: number; keywords: string | null; assistantUse: boolean; reviewDueOn: string | null; state: string; pages: string[] };
   const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
+  // Answer 3310 (7): the AI is faked; `aiMode` says whether it answers, is not set up, or sends nothing.
+  let aiMode: 'ok' | 'not_set_up' | 'empty' = 'ok';
+  const aiPrompts: string[] = [];
+  const fakeAi = {
+    run: async (_c: unknown, _o: unknown, fn: (p: unknown) => Promise<unknown>) => {
+      if (aiMode === 'not_set_up') throw new AiNotConfiguredError('no key');
+      return fn({ generateStructured: async (q: { prompt: string }) => (aiPrompts.push(q.prompt), aiMode === 'empty' ? {} : { summary: '  Connect to the office VPN with the app, then sign in.  ' }) });
+    },
+  };
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AiInvocationService)
+      .useValue(fakeAi)
       .overrideProvider(EmailService)
       .useValue({ send: jest.fn().mockResolvedValue({ success: true }) })
       .overrideProvider(BlobStorageService)
@@ -287,6 +300,97 @@ describe('Service Desk HLP-04 Knowledge base editor: keywords, assistant use, ma
       expect(Object.keys(body).sort()).toEqual(['days', 'helpful', 'notHelpful', 'searches', 'solved', 'views']);
       await api('divya', 'get', `/desk/kb/spaces/${ids.space}/activity`).expect(403);
       await api('agentB', 'get', `/desk/kb/spaces/${ids.space}/activity`).expect(404);
+    });
+  });
+
+  describe('answer 3310 (7): an AI-drafted summary the author checks (company setting, off by default)', () => {
+    const body = { title: 'Connect to the office network', bodyHtml: '<p>Open the VPN app on your laptop, choose the office profile and sign in with your work account. If it fails, restart the app.</p>' };
+    const ask = (who: Who, id = ids.art, b: object = body) => api(who, 'post', `/desk/kb/articles/${id}/ai-summary`).send(b);
+    const audits = (outcome: string) => tenantPrisma.forTenant(SUPER, async (tx) => (await tx.auditLog.findMany({ where: { organizationId: org.A.id, action: 'desk.kb.ai_summary_drafted' } })).filter((r) => (r.metadataJson ?? '').includes(`"outcome":"${outcome}"`)).length);
+    afterAll(async () => {
+      await api('adminA', 'put', '/desk/kb/settings').send({ aiSummary: false }).expect(200);
+    });
+
+    it('off by default: no AI is asked', async () => {
+      expect((await api('adminA', 'get', '/desk/kb/settings').expect(200)).body.aiSummary).toBe(false);
+      const before = aiPrompts.length;
+      await ask('agent').expect(409);
+      expect(aiPrompts.length).toBe(before);
+    });
+
+    it('on: the author gets a summary to check; nothing is saved; audited without the text', async () => {
+      await api('adminA', 'put', '/desk/kb/settings').send({ aiSummary: true }).expect(200);
+      const before = (await article()).version;
+      expect((await ask('agent').expect(200)).body).toEqual({ summary: 'Connect to the office VPN with the app, then sign in.' });
+      expect(aiPrompts[aiPrompts.length - 1]).toContain('office profile');
+      expect((await article()).version).toBe(before);
+      expect(await audits('drafted')).toBe(1);
+      const row = await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.findFirst({ where: { organizationId: org.A.id, action: 'desk.kb.ai_summary_drafted' } }));
+      expect(row!.metadataJson ?? '').not.toContain('VPN');
+    });
+
+    it('negative: readers, other companies, too little text, no AI set up, an empty answer', async () => {
+      await ask('divya').expect(403);
+      await ask('agentB').expect(404);
+      await ask('agent', randomUUID()).expect(404);
+      await ask('agent', ids.art, { title: 'x', bodyHtml: '<p>Too short.</p>' }).expect(400);
+      await ask('agent', ids.art, { bodyHtml: '<p>no title</p>' }).expect(400);
+      aiMode = 'not_set_up';
+      expect((await ask('agent').expect(409)).body.code).toBe('KB_AI_NOT_SET_UP');
+      aiMode = 'empty';
+      await ask('agent').expect(503);
+      aiMode = 'ok';
+      expect(await audits('not_set_up')).toBe(1);
+      expect(await audits('empty')).toBe(1);
+    });
+  });
+
+  describe('answer 3310 (2): a second space manager approves a space going public (company setting, off by default)', () => {
+    type SpaceRow = { id: string; audience: string; version: number; publicRequested: boolean; publicRequestedByMe: boolean };
+    const spaceOf = async (who: Who, id: string) => ((await api(who, 'get', '/desk/kb/spaces').expect(200)).body as SpaceRow[]).find((x) => x.id === id)!;
+    const audits = (action: string) => tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action } }));
+    afterAll(async () => {
+      await api('adminA', 'put', '/desk/kb/settings').send({ publicApproval: false }).expect(200);
+    });
+
+    it('off by default: a space goes public at once, as before', async () => {
+      expect((await api('adminA', 'get', '/desk/kb/settings').expect(200)).body.publicApproval).toBe(false);
+      const id = (await api('deskAdmin', 'post', '/desk/kb/spaces').send({ deskId: ids.desk, name: 'Open now', slug: `open-now-${run}`.slice(0, 40), audience: 'public' }).expect(201)).body.id;
+      expect(await spaceOf('deskAdmin', id)).toMatchObject({ audience: 'public', publicRequested: false });
+    });
+
+    it('on: the request waits; the one who asked cannot approve; others outside the space cannot decide; another manager declines or approves', async () => {
+      await api('deskAdmin', 'put', '/desk/kb/settings').send({ publicApproval: true }).expect(403);
+      await api('adminA', 'put', '/desk/kb/settings').send({ publicApproval: true }).expect(200);
+      const res = (await api('deskAdmin', 'post', '/desk/kb/spaces').send({ deskId: ids.desk, name: 'Outside help', slug: `outside-${run}`.slice(0, 40), audience: 'public' }).expect(201)).body;
+      expect(res.waitingForApproval).toBe(true);
+      expect(await spaceOf('deskAdmin', res.id)).toMatchObject({ audience: 'agents', publicRequested: true, publicRequestedByMe: true });
+      expect(await spaceOf('adminA', res.id)).toMatchObject({ publicRequested: true, publicRequestedByMe: false });
+      const decide = (who: Who, approve: boolean) => api(who, 'post', `/desk/kb/spaces/${res.id}/public`).send({ approve });
+      await decide('deskAdmin', true).expect(403);
+      await decide('agent', true).expect(403);
+      await decide('divya', true).expect(403);
+      await decide('adminB', true).expect(404);
+      await api('adminA', 'post', `/desk/kb/spaces/${res.id}/public`).send({ approve: 'yes' }).expect(400);
+      await decide('adminA', false).expect(200, { audience: 'agents' });
+      await decide('adminA', true).expect(409);
+      expect(await audits('desk.kb.space_public_declined')).toBe(1);
+      // Asked again by editing the space; a second manager approves; it is now on the public help centre.
+      const cur = await spaceOf('deskAdmin', res.id);
+      expect((await api('deskAdmin', 'patch', `/desk/kb/spaces/${res.id}`).send({ name: 'Outside help', slug: `outside-${run}`.slice(0, 40), audience: 'public', version: cur.version }).expect(200)).body.waitingForApproval).toBe(true);
+      await decide('adminA', true).expect(200, { audience: 'public' });
+      expect(await spaceOf('deskAdmin', res.id)).toMatchObject({ audience: 'public', publicRequested: false });
+      expect(await audits('desk.kb.space_public_requested')).toBe(2);
+      expect(await audits('desk.kb.space_public_approved')).toBe(1);
+    });
+
+    it('the one who asked may withdraw; an already public space is not asked again', async () => {
+      const id = (await api('deskAdmin', 'post', '/desk/kb/spaces').send({ deskId: ids.desk, name: 'Maybe public', slug: `maybe-${run}`.slice(0, 40), audience: 'public' }).expect(201)).body.id;
+      await api('deskAdmin', 'post', `/desk/kb/spaces/${id}/public`).send({ approve: false }).expect(200);
+      expect(await spaceOf('deskAdmin', id)).toMatchObject({ audience: 'agents', publicRequested: false });
+      expect(await audits('desk.kb.space_public_withdrawn')).toBe(1);
+      const open = ((await api('deskAdmin', 'get', '/desk/kb/spaces').expect(200)).body as (SpaceRow & { slug: string })[]).find((x) => x.slug === `open-now-${run}`.slice(0, 40))!;
+      expect((await api('deskAdmin', 'patch', `/desk/kb/spaces/${open.id}`).send({ name: 'Open now', slug: `open-now-${run}`.slice(0, 40), audience: 'public', version: open.version }).expect(200)).body.waitingForApproval).toBeUndefined();
     });
   });
 });

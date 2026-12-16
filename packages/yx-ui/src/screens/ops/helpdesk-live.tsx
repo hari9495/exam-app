@@ -56,6 +56,9 @@ export interface LiveHelp {
     onSolved: (articleId: string) => Promise<unknown>;
     /** Opened from a link (?article=12). */
     openNumber?: number | null;
+    /** Answer 3310 (4): is this article in my Saved list, and save or unsave it. */
+    isSaved?: (articleId: string) => boolean;
+    onSave?: (articleId: string, saved: boolean) => Promise<unknown>;
   };
   articleHref: (number: number) => string;
   banners: PublicBanner[];
@@ -173,6 +176,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
       onLanguage={(l) => openArticle(article.number, l)}
       onFeedback={(h) => kb.onFeedback(article.id, h)}
       onSolved={() => kb.onSolved(article.id)}
+      saved={kb.isSaved?.(article.id)}
+      onSave={kb.onSave ? (s) => kb.onSave!(article.id, s) : undefined}
       onStillNeedHelp={() => {
         setArticle(null);
         if (raising) setOrigin((o) => ({ ...o, originArticleId: article.id }));

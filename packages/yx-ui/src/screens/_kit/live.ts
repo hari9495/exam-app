@@ -161,6 +161,10 @@ export {
 // LRN-12: a session's rating and the manager's training check (ported onto the sessions above).
 export { TrainingFeedbackScreen } from '../growth/learn-me';
 export type { LiveFeedback } from '../growth/learn-feedback-live';
+// Answer 3310 (4): Learning › Saved and the Save toggle.
+export { SavedScreen, SaveToggle, type LiveSaved, type SavedItem, type SavedKind } from '../growth/learn-saved-live';
+// Answer 3310 (8): shared tags (Learning › Tags and the tags editor).
+export { TagsScreen, TagsEditor, type LiveTags, type LiveTagsPage, type CompanyTag, type TaggedItem, type TagKind } from '../growth/content-tags-live';
 // G3d: skills (LRN-09, 10, 15), training needs and budgets (LRN-11), and the committees' counts (answer 2620).
 export { SkillsProfileScreen, SkillSuggestionsScreen } from '../growth/learn-me';
 export { TeamSkillsMatrixScreen, TrainingNeedsScreen } from '../growth/learn-admin';

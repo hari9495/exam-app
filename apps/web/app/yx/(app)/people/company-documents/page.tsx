@@ -1,16 +1,24 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { CompanyDocumentsScreen, type CompanyDocsData } from '@yukthix/ui/frame';
 import { useLibrary, useLibraryDownload, useLibraryWrite } from '../../../../../lib/yx-library';
+import { useItemTags } from '../../../../../lib/yx-learning';
 
 // People › Company documents (PPL-51, G4 item 21): folders for everyone or the document managers; managers
 // (company.documents.manage) upload, replace and remove; downloads are audited (the API decides who sees what).
 export default function YxCompanyDocumentsPage() {
-  const [folder, setFolder] = useState<string | null>(null);
+  // ?folder=<id> opens a folder (a tagged document links there, answer 3310 (8)).
+  const params = useSearchParams();
+  const [folder, setFolder] = useState<string | null>(params?.get('folder') ?? null);
+  // Answer 3310 (8): the shared tags of one document, for the document managers.
+  const [tagDoc, setTagDoc] = useState<string | null>(null);
   const data = useLibrary<CompanyDocsData>(`/documents${folder ? `?folderId=${encodeURIComponent(folder)}` : ''}`);
   const write = useLibraryWrite();
   const download = useLibraryDownload();
+  const canManage = Boolean(data.data?.canManage);
+  const tags = useItemTags('document', tagDoc, canManage);
   return (
     <CompanyDocumentsScreen
       live={{
@@ -34,6 +42,7 @@ export default function YxCompanyDocumentsPage() {
         },
         onRemove: (id) => write(`/documents/${encodeURIComponent(id)}/remove`),
         onDownload: (d) => download(`/documents/${encodeURIComponent(d.id)}/file`, d.fileName),
+        ...(canManage ? { tagging: { docId: tagDoc, onOpen: setTagDoc, tags } } : {}),
       }}
     />
   );

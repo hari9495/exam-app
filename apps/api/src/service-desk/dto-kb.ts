@@ -217,6 +217,22 @@ export class ArticleMetaDto {
   pages?: string[];
 }
 
+/** Answer 3310 (7): the text the author is editing now (unsaved changes count); only the summary comes back. */
+export class AiSummaryDto {
+  @Text(1, 200)
+  title!: string;
+
+  @IsString()
+  @MaxLength(HTML_MAX)
+  bodyHtml!: string;
+}
+
+/** Answer 3310 (2): the second space manager approves or declines a space going public. */
+export class KbPublicDecisionDto {
+  @IsBoolean()
+  approve!: boolean;
+}
+
 /** HLP-04: the company's article review interval (the registry key desk.kb.review_months). */
 export class KbSettingsDto {
   @IsOptional()
@@ -227,6 +243,16 @@ export class KbSettingsDto {
   @IsOptional()
   @IsBoolean()
   pageHelp?: boolean;
+
+  /** Answer 3310 (2): a second space manager approves a space going public (desk.kb.public_second_approver, off by default). */
+  @IsOptional()
+  @IsBoolean()
+  publicApproval?: boolean;
+
+  /** Answer 3310 (7): offer an AI-drafted summary in the editor (desk.kb.ai_summary, off by default). */
+  @IsOptional()
+  @IsBoolean()
+  aiSummary?: boolean;
 
   /** Answer 1642: words that mean the same in a search, one group a line (checked in the service). */
   @IsOptional()

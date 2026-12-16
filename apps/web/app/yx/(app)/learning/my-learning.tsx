@@ -1,12 +1,12 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
 import { MobileLearningScreen, MyLearningScreen, type LearningCourse, type LiveCertificate, type LiveEnrolment, type LiveExternal, type SessionOption } from '@yukthix/ui/frame';
 import { apiFetch } from '../../../../lib/api-client';
 import { useAuth } from '../../../../lib/auth-context';
 import { loadState } from '../../../../lib/yx-org';
-import { useLearning, useLearningFiles, useLearningWrite } from '../../../../lib/yx-learning';
+import { useLearning, useLearningFiles, useLearningWrite, useSaved } from '../../../../lib/yx-learning';
 import { usePhone } from '../../../../lib/yx-phone';
 
 type Me = { today: string; employee: boolean; enrolments: LiveEnrolment[]; certificates: LiveCertificate[]; catalogue: LearningCourse[]; external: LiveExternal[] };
@@ -26,6 +26,8 @@ export function MyLearningPage({ tab }: { tab: 'mine' | 'catalogue' | 'certifica
   // A manager nominates their team from the catalogue.
   const team = useLearning<{ people: { employeeId: string; name: string; role: string }[]; canAssign?: boolean }>('/team');
   const phone = usePhone();
+  const saved = useSaved('course');
+  const params = useSearchParams();
   // T2-H: on a phone, My learning is the designed Me › Learning screen with the same data.
   if (phone && tab === 'mine')
     return (
@@ -63,6 +65,9 @@ export function MyLearningPage({ tab }: { tab: 'mine' | 'catalogue' | 'certifica
             throw e;
           }
         },
+        initialQuery: params?.get('q') ?? undefined,
+        isSaved: saved.isSaved,
+        onSave: saved.onSave,
         onSessions: (courseId) => apiFetch(`/learning/courses/${encodeURIComponent(courseId)}/sessions`, {}, accessToken ?? undefined) as Promise<SessionOption[]>,
         team: (team.data?.people ?? []).map((p) => ({ value: p.employeeId, label: `${p.name}, ${p.role}` })),
         onNominate: async (course, sessionId, employeeIds) => {

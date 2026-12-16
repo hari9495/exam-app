@@ -26,6 +26,9 @@ export interface KbSpace {
   canPublish: boolean;
   canManage: boolean;
   categories: KbCategory[];
+  /** Answer 3310 (2): asked to go public, waiting for a second space manager (and whether I asked). */
+  publicRequested?: boolean;
+  publicRequestedByMe?: boolean;
 }
 
 export interface KbSpaceInput {

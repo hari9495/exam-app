@@ -31,7 +31,7 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
   const users: Record<string, string> = {};
   const token: Record<string, string> = {};
   type Who = 'hrA' | 'ldA' | 'hrTn' | 'mgrU' | 'arjunU' | 'imranU' | 'nobodyA' | 'adminB';
-  const api = (who: Who, method: 'get' | 'post' | 'patch' | 'delete', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const api = (who: Who, method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
   const ids: Record<string, string> = {};
   const ctx = (k: 'A' | 'B') => ({ organizationId: org[k].id, isSuperAdmin: false });
   const email = (who: string) => `${who}-${runId}@learn.test`;
@@ -859,5 +859,113 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     await tenantPrisma.forTenant(SUPER, (tx) => tx.sdKbArticle.update({ where: { id: article.id }, data: { state: 'retired' } }));
     expect((await items()).find((i) => i.title === 'Fire exits')).toMatchObject({ url: null, removed: true });
     expect(((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.items as { title: string; removed: boolean }[]).find((i) => i.title === 'Fire exits')!.removed).toBe(true);
+  });
+  it('answer 3310 (4): Saved keeps what I may read (article, policy, course), only mine; drafts, unknowns and other companies are refused', async () => {
+    const [policy, draft, article, draftArticle] = await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const mk = (n: number, title: string) => tx.policyDocument.create({ data: { organizationId: org.A.id, number: 9100 + n, title, category: 'Safety' } });
+      const a = await mk(1, `Saved rule ${runId}`);
+      const b = await mk(2, `Saved draft ${runId}`);
+      await tx.policyVersion.create({ data: { organizationId: org.A.id, policyId: a.id, number: 1, status: 'published', bodyHtml: '<p>Rule.</p>', bodySha256: 'b'.repeat(64), writtenBy: users.hrA, publishedBy: users.ldA, publishedAt: new Date(), effectiveOn: new Date(`${today}T00:00:00Z`) } });
+      await tx.policyVersion.create({ data: { organizationId: org.A.id, policyId: b.id, number: 1, status: 'draft', writtenBy: users.hrA } });
+      const space = await tx.sdKbSpace.create({ data: { organizationId: org.A.id, slug: `saved-${runId}`, name: 'Saved', audience: 'requesters' } });
+      const art = (n: number, state: string) => tx.sdKbArticle.create({ data: { organizationId: org.A.id, spaceId: space.id, number: n, slug: `saved-${n}-${runId}`, audience: 'requesters', state, publishedVersion: 1, title: `Saved article ${n}` } });
+      return [a.id, b.id, (await art(9101, 'published')).id, (await art(9102, 'draft')).id];
+    });
+    const catalogue = ((await api('arjunU', 'get', '/learning/me').expect(200)).body.catalogue as { id: string; title: string }[])[0];
+    expect(catalogue).toBeTruthy();
+    const save = (who: Who, kind: string, refId: string, saved = true) => api(who, 'put', '/learning/saved').send({ kind, refId, saved });
+    await save('arjunU', 'policy', policy).expect(200, { saved: true });
+    await save('arjunU', 'policy', policy).expect(200, { saved: true }); // saving twice keeps one
+    await save('arjunU', 'article', article).expect(200);
+    await save('arjunU', 'course', catalogue.id).expect(200);
+    // Negative: a draft policy or article, an unknown id, a bad kind, another company's caller.
+    await save('arjunU', 'policy', draft).expect(404);
+    await save('arjunU', 'article', draftArticle).expect(404);
+    await save('arjunU', 'course', randomUUID()).expect(404);
+    await save('arjunU', 'folder', policy).expect(400);
+    await save('adminB', 'policy', policy).expect(404);
+    const list = (await api('arjunU', 'get', '/learning/saved').expect(200)).body as { kind: string; id: string; title: string; href: string }[];
+    expect(list.map((i) => i.kind).sort()).toEqual(['article', 'course', 'policy']);
+    expect(list.find((i) => i.kind === 'policy')).toMatchObject({ id: policy, href: `/yx/desk/policies?policy=${policy}` });
+    expect(list.find((i) => i.kind === 'article')).toMatchObject({ title: 'KB-9101 · Saved article 9101', href: '/yx/desk/help?article=9101' });
+    // Only mine: L&D and the other company see none of it.
+    expect(((await api('ldA', 'get', '/learning/saved').expect(200)).body as { id: string }[]).map((i) => i.id)).not.toContain(policy);
+    expect((await api('adminB', 'get', '/learning/saved').expect(200)).body).toEqual([]);
+    // A retired article drops out of the list by itself; unsaving removes the rest.
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.sdKbArticle.update({ where: { id: article }, data: { state: 'retired' } }));
+    expect(((await api('arjunU', 'get', '/learning/saved').expect(200)).body as { kind: string }[]).map((i) => i.kind).sort()).toEqual(['course', 'policy']);
+    await save('arjunU', 'policy', policy, false).expect(200, { saved: false });
+    await save('arjunU', 'course', catalogue.id, false).expect(200);
+    expect((await api('arjunU', 'get', '/learning/saved').expect(200)).body).toEqual([]);
+  });
+  it('answer 3310 (8): shared tags: writers tag their own kind; everyone sees only the tagged items they may open', async () => {
+    const catalogue = ((await api('arjunU', 'get', '/learning/me').expect(200)).body.catalogue as { id: string; title: string }[])[0];
+    const put = (who: Who, kind: string, refId: string, names: string[]) => api(who, 'put', '/content-tags/of').send({ kind, refId, names });
+    // L&D tags a course; duplicates by case and spaces fold into one; an existing name is reused whatever the case.
+    expect((await put('ldA', 'course', catalogue.id, [' Fire  safety ', 'fire safety', `Induction ${runId}`]).expect(200)).body).toEqual([`Fire safety`, `Induction ${runId}`].sort((a, b) => a.localeCompare(b)));
+    // Negative: no writer key, another company's writer, a kind L&D does not write, a bad kind, too many tags, too long.
+    await put('arjunU', 'course', catalogue.id, ['x']).expect(403);
+    await put('adminB', 'course', catalogue.id, ['x']).expect(404);
+    await put('ldA', 'policy', randomUUID(), ['x']).expect(403);
+    await put('ldA', 'folder', catalogue.id, ['x']).expect(400);
+    await put('ldA', 'course', catalogue.id, Array.from({ length: 11 }, (_, i) => `t${i}`)).expect(400);
+    await put('ldA', 'course', catalogue.id, ['x'.repeat(41)]).expect(400);
+    await put('ldA', 'course', randomUUID(), ['x']).expect(404);
+    // Documents: one in a folder for everyone, one for the document managers only, both tagged Fire safety.
+    const tag = ((await api('arjunU', 'get', '/content-tags').expect(200)).body as { id: string; name: string }[]).find((t) => t.name === 'Fire safety')!;
+    const [open, hidden] = await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const doc = async (audience: string, title: string) => {
+        const folder = await tx.companyDocFolder.create({ data: { organizationId: org.A.id, name: `${audience} ${runId}`, audience, createdBy: users.hrA } });
+        const file = await tx.file.create({ data: { organizationId: org.A.id, area: 'documents', storageRef: `tags/${randomUUID()}`, fileName: 'a.pdf', mime: 'application/pdf', size: 10, sha256: '0'.repeat(64), uploadedVia: 'staff' } });
+        const d = await tx.companyDocument.create({ data: { organizationId: org.A.id, folderId: folder.id, title, fileId: file.id, uploadedBy: users.hrA } });
+        await tx.contentTagLink.create({ data: { organizationId: org.A.id, tagId: tag.id, kind: 'document', refId: d.id } });
+        return d.id;
+      };
+      return [await doc('everyone', `Evacuation map ${runId}`), await doc('managers', `Drill results ${runId}`)];
+    });
+    const items = (await api('arjunU', 'get', `/content-tags/${tag.id}`).expect(200)).body.items as { kind: string; id: string }[];
+    expect(items.map((i) => i.id)).toEqual(expect.arrayContaining([catalogue.id, open]));
+    expect(items.map((i) => i.id)).not.toContain(hidden);
+    expect((await api('arjunU', 'get', `/content-tags/of?kind=course&refId=${catalogue.id}`).expect(200)).body).toContain('Fire safety');
+    // Negative: another company sees neither the tag nor the item; an unknown tag is 404; a hidden document's tags are not shown.
+    expect(((await api('adminB', 'get', '/content-tags').expect(200)).body as { name: string }[]).map((t) => t.name)).not.toContain(`Induction ${runId}`);
+    await api('adminB', 'get', `/content-tags/${tag.id}`).expect(404);
+    await api('arjunU', 'get', `/content-tags/${randomUUID()}`).expect(404);
+    await api('arjunU', 'get', `/content-tags/of?kind=document&refId=${hidden}`).expect(404);
+    // Clearing the tags removes them from the item; the audit keeps before and after.
+    expect((await put('ldA', 'course', catalogue.id, []).expect(200)).body).toEqual([]);
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'content.tags_set', entityId: catalogue.id } }))).toBe(2);
+  });
+  it('answers 3310 (4), (8): deleting an article, course, policy or document removes its Saved entries and tag links (no orphans)', async () => {
+    const courseId = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `Orphan ${runId}` }).expect(201)).body.id as string;
+    const refs = await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const space = await tx.sdKbSpace.create({ data: { organizationId: org.A.id, slug: `orphan-${runId}`, name: 'Orphans', audience: 'requesters' } });
+      const article = await tx.sdKbArticle.create({ data: { organizationId: org.A.id, spaceId: space.id, number: 9201, slug: `orphan-${runId}`, audience: 'requesters', state: 'published', publishedVersion: 1, title: 'Orphan article' } });
+      const binned = await tx.sdKbArticle.create({ data: { organizationId: org.A.id, spaceId: space.id, number: 9202, slug: `binned-${runId}`, audience: 'requesters', state: 'published', publishedVersion: 1, title: 'Binned article' } });
+      const policy = await tx.policyDocument.create({ data: { organizationId: org.A.id, number: 9201, title: `Orphan policy ${runId}`, category: 'Safety' } });
+      const folder = await tx.companyDocFolder.create({ data: { organizationId: org.A.id, name: `Orphans ${runId}`, createdBy: users.hrA } });
+      const file = await tx.file.create({ data: { organizationId: org.A.id, area: 'documents', storageRef: `orphans/${randomUUID()}`, fileName: 'a.pdf', mime: 'application/pdf', size: 10, sha256: '0'.repeat(64), uploadedVia: 'staff' } });
+      const doc = await tx.companyDocument.create({ data: { organizationId: org.A.id, folderId: folder.id, title: 'Orphan doc', fileId: file.id, uploadedBy: users.hrA } });
+      const tag = await tx.contentTag.create({ data: { organizationId: org.A.id, name: `Orphans ${runId}` } });
+      const all = [['article', article.id], ['article', binned.id], ['course', courseId], ['policy', policy.id], ['document', doc.id]] as const;
+      for (const [kind, refId] of all) {
+        // Documents are tagged, not saved (Saved keeps articles, policies and courses).
+        if (kind !== 'document') await tx.savedItem.create({ data: { organizationId: org.A.id, userId: users.arjunU, kind, refId } });
+        await tx.contentTagLink.create({ data: { organizationId: org.A.id, tagId: tag.id, kind, refId } });
+      }
+      return { article: article.id, binned: binned.id, policy: policy.id, doc: doc.id };
+    });
+    const left = (refId: string) => tenantPrisma.forTenant(SUPER, async (tx) => (await tx.savedItem.count({ where: { refId } })) + (await tx.contentTagLink.count({ where: { refId } })));
+    expect(await left(refs.article)).toBe(2);
+    await tenantPrisma.forTenant(SUPER, async (tx) => {
+      await tx.sdKbArticle.delete({ where: { id: refs.article } });
+      await tx.learningCourse.delete({ where: { id: courseId } });
+      await tx.policyDocument.delete({ where: { id: refs.policy } });
+      await tx.companyDocument.update({ where: { id: refs.doc }, data: { removedAt: new Date(), removedBy: users.hrA } });
+      // In the recycle bin an article can still come back, so it keeps its Saved entry and tags.
+      await tx.sdKbArticle.update({ where: { id: refs.binned }, data: { deletedAt: new Date() } });
+    });
+    for (const refId of [refs.article, courseId, refs.policy, refs.doc]) expect(await left(refId)).toBe(0);
+    expect(await left(refs.binned)).toBe(2);
   });
 });

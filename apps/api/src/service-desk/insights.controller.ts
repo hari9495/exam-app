@@ -26,6 +26,8 @@ import {
   PeriodDto,
   ReviewDto,
   TemplateDto,
+  AiSummaryDto,
+  KbPublicDecisionDto,
   KbSettingsDto,
   VersionDto,
 } from './dto-kb';
@@ -92,6 +94,15 @@ export class DeskInsightsController {
   async editSpace(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: KbSpaceDto) {
     assertOwnSession(req);
     return this.kb.saveSpace(await this.actor(req, t), id, dto);
+  }
+
+  // Answer 3310 (2): a second space manager approves or declines making the space public.
+  @Post('kb/spaces/:id/public')
+  @HttpCode(200)
+  @RequireAnyPermission('desk.settings.manage', 'desk.desk.create')
+  async decidePublic(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: KbPublicDecisionDto) {
+    assertOwnSession(req);
+    return this.kb.decidePublic(await this.actor(req, t), id, dto.approve);
   }
 
   @Post('kb/spaces/:id/categories')
@@ -164,6 +175,15 @@ export class DeskInsightsController {
   async saveDraft(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DraftDto) {
     assertOwnSession(req);
     return this.kb.saveDraft(await this.actor(req, t), id, dto);
+  }
+
+  // Answer 3310 (7): an AI-drafted summary of the text being edited; the author checks it (company setting, off by default).
+  @Post('kb/articles/:id/ai-summary')
+  @HttpCode(200)
+  @RequirePermissions('desk.kb.author')
+  async aiSummary(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AiSummaryDto) {
+    assertOwnSession(req);
+    return this.kb.aiSummary(await this.actor(req, t), id, dto);
   }
 
   @Patch('kb/articles/:id')

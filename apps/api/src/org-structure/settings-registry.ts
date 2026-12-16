@@ -158,6 +158,10 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'itsm.freeze.first_days': { label: 'IT changes: freeze in the first days of the month', scopes: ['tenant'], dated: false, values: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], default: '7' },
   'itsm.freeze.last_days': { label: 'IT changes: freeze in the last days of the month', scopes: ['tenant'], dated: false, values: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], default: '3' },
   'itsm.freeze.dates': { label: 'IT changes: also freeze on these dates of the month (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 60 }, default: '7,15,20' },
+  // Answer 3310 (2): making a knowledge space public waits for a second space manager (off: it goes public at once, as before).
+  'desk.kb.public_second_approver': { label: 'Help: a second approver before a space goes public', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', labels: { on: 'Needed', off: 'Not needed' } },
+  // Answer 3310 (7): the editor offers an AI-drafted summary that the author checks and saves (off: no AI button).
+  'desk.kb.ai_summary': { label: 'Help: offer an AI-drafted article summary (the author checks it)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', labels: { on: 'Offered', off: 'Not offered' } },
   'desk.kb.review_months': { label: 'Check help articles again every (months)', scopes: ['tenant'], dated: false, values: ['3', '6', '12', '24'], default: '12' },
   // HLP-10 / HLP-11 company policies (docs/yukthix/helpdesk-design-map.md 4d): when acknowledgements fall due, reminders,
   // re-acknowledging a new version, typing one's name, and the second person who publishes (loosening that is access).

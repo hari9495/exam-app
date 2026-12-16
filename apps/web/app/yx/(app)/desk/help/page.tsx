@@ -8,6 +8,7 @@ import { apiFetch } from '../../../../../lib/api-client';
 import { useCopilotDraft } from '../../../../../lib/yx-copilot';
 import { useAuth } from '../../../../../lib/auth-context';
 import { deskState, useDesk, useDeskUpload, useDeskWrite } from '../../../../../lib/yx-desk';
+import { useSaved } from '../../../../../lib/yx-learning';
 import { usePhone } from '../../../../../lib/yx-phone';
 import { MobileHelpTicketsScreen } from '@yukthix/ui/frame';
 import { useYxPermissions } from '../../../../../lib/yx-org';
@@ -22,6 +23,7 @@ function YxDeskHelpPageInner() {
   const params = useSearchParams();
   const { accessToken } = useAuth();
   const token = accessToken ?? undefined;
+  const saved = useSaved('article');
   const perms = useYxPermissions();
   const home = useDesk<KbHome>('/my/kb');
   const privacy = useDesk<{ id: string; kind: string; status: string; createdAt: string; decisionNote: string | null }[]>('/my/privacy-requests');
@@ -88,6 +90,8 @@ function YxDeskHelpPageInner() {
           onArticle: (n, lang) => apiFetch(`/desk/my/kb/articles/${n}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`, {}, token) as Promise<KbArticleView>,
           onFeedback: (id, helpful) => write(`/my/kb/articles/${encodeURIComponent(id)}/feedback`, 'POST', { helpful }),
           onSolved: (id) => write(`/my/kb/articles/${encodeURIComponent(id)}/feedback`, 'POST', { solved: true }),
+          isSaved: saved.isSaved,
+          onSave: saved.onSave,
         },
         articleHref: (n) => `/yx/desk/help?article=${n}`,
         banners: banners.data ?? [],

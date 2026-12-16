@@ -16,10 +16,45 @@ export function useLearning<T>(path: string | null) {
 export function useLearningWrite() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
-  return async <T = unknown>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> => {
+  return async <T = unknown>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> => {
     const result = await apiFetch(`/learning${path}`, { method, ...(body === undefined ? {} : body instanceof FormData ? { body } : { body: JSON.stringify(body) }) }, accessToken ?? undefined);
     await queryClient.invalidateQueries({ queryKey: ['learning'] });
     return result as T;
+  };
+}
+
+/** Answer 3310 (4): the Save toggle's state and action for one kind (help article, policy, course). */
+export function useSaved(kind: 'article' | 'policy' | 'course') {
+  const saved = useLearning<{ kind: string; id: string }[]>('/saved');
+  const write = useLearningWrite();
+  const ids = new Set((saved.data ?? []).filter((i) => i.kind === kind).map((i) => i.id));
+  return { isSaved: (id: string) => ids.has(id), onSave: (id: string, on: boolean) => write('PUT', '/saved', { kind, refId: id, saved: on }) };
+}
+
+/** Answer 3310 (8): the company's shared tags (names, with how many items each tags). */
+export function useCompanyTags(enabled = true) {
+  const { accessToken } = useAuth();
+  return useQuery<{ id: string; name: string; items: number }[]>({ queryKey: ['tags'], queryFn: () => apiFetch('/content-tags', {}, accessToken ?? undefined), enabled: Boolean(accessToken && enabled), retry: false });
+}
+
+/** Answer 3310 (8): one item's tags as the kit's tags editor takes them (null while loading or with no item). */
+export function useItemTags(kind: 'article' | 'course' | 'policy' | 'document', refId: string | null, canEdit: boolean) {
+  const { accessToken } = useAuth();
+  const queryClient = useQueryClient();
+  const all = useCompanyTags(Boolean(refId) && canEdit);
+  const mine = useQuery<string[]>({ queryKey: ['tags', kind, refId], queryFn: () => apiFetch(`/content-tags/of?kind=${kind}&refId=${encodeURIComponent(refId!)}`, {}, accessToken ?? undefined), enabled: Boolean(accessToken && refId), retry: false });
+  if (!refId || !mine.data) return null;
+  return {
+    value: mine.data,
+    suggestions: (all.data ?? []).map((t) => t.name),
+    ...(canEdit
+      ? {
+          onSave: async (names: string[]) => {
+            await apiFetch('/content-tags/of', { method: 'PUT', body: JSON.stringify({ kind, refId, names }) }, accessToken ?? undefined);
+            await queryClient.invalidateQueries({ queryKey: ['tags'] });
+          },
+        }
+      : {}),
   };
 }
 

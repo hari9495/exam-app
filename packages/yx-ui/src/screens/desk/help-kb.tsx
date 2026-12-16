@@ -11,6 +11,7 @@ import { Select } from '../../components/select';
 import { Card } from '../../components/shell';
 import { useRun } from '../org/org-kit';
 import { MessageBody, when } from './desk-kit';
+import { SaveToggle } from '../growth/learn-saved-live';
 import type { DeskClosed } from './types';
 
 // The requester's side of the knowledge base (SD-1.24 / SD-1.25, US-B-105, YX-HD-04): articles suggested while they
@@ -115,10 +116,13 @@ export interface ArticleBodyProps {
   /** "I still need help": back to the raise form. */
   onStillNeedHelp?: () => void;
   timeZone?: string;
+  /** Answer 3310 (4): Save to read again later (Learning › Saved). */
+  saved?: boolean;
+  onSave?: (saved: boolean) => Promise<unknown>;
 }
 
 /** One article with its language choice, feedback and "This solved it". */
-export function ArticleBody({ article, onLanguage, onFeedback, onSolved, onStillNeedHelp, timeZone }: ArticleBodyProps) {
+export function ArticleBody({ article, onLanguage, onFeedback, onSolved, onStillNeedHelp, timeZone, saved, onSave }: ArticleBodyProps) {
   const { busy, error, run } = useRun();
   const [voted, setVoted] = useState<boolean | null>(null);
   const [solved, setSolved] = useState(false);
@@ -130,9 +134,12 @@ export function ArticleBody({ article, onLanguage, onFeedback, onSolved, onStill
     // 1603 (founder, 12 Nov 2026): drawn in the HLP-04 article look: the number and date first (as the editor's header),
     // the answer in a card, then the feedback.
     <article className="yx-ops-stack yx-desk-kb-article" aria-label={article.title}>
-      <p className="yx-ops-muted">
-        <BookOpen size={14} aria-hidden="true" /> <span className="yx-ops-mono">KB-{article.number}</span> · updated {when(article.updatedAt, timeZone)}
-      </p>
+      <div className="yx-ops-row">
+        <p className="yx-ops-muted">
+          <BookOpen size={14} aria-hidden="true" /> <span className="yx-ops-mono">KB-{article.number}</span> · updated {when(article.updatedAt, timeZone)}
+        </p>
+        {onSave && <SaveToggle saved={Boolean(saved)} onChange={onSave} />}
+      </div>
       {langs && onLanguage && <Segment label="Language" options={langs.map((l) => ({ value: l, label: LANGUAGE_LABEL[l] ?? l }))} value={article.language} onChange={onLanguage} />}
       {article.fallback && <InlineAlert tone="info">This article is not in your language yet, so it is shown in English.</InlineAlert>}
       <Card>

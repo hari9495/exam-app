@@ -5287,6 +5287,9 @@ model SdKbSpace {
   createdBy      String?  @map("created_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Answer 3310 (2): asked to go public, waiting for a second space manager.
+  publicRequestedBy String?   @map("public_requested_by") @db.Uuid
+  publicRequestedAt DateTime? @map("public_requested_at") @db.Timestamptz(3)
 
   @@unique([organizationId, slug])
   @@map("sd_kb_spaces")
@@ -14334,6 +14337,50 @@ model EngSpace {
   members        EngSpaceMember[]
 
   @@map("eng_spaces")
+}
+
+/// Answer 3310 (8): a company tag shared by help articles, courses, policies and company documents.
+/// One per name whatever the case (unique index on lower(name) in the migration).
+model ContentTag {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  name           String           @db.VarChar(40)
+  createdBy      String?          @map("created_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  links          ContentTagLink[]
+
+  @@map("content_tags")
+}
+
+/// Answer 3310 (8): a tag on one item (article · course · policy · document).
+model ContentTagLink {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  tagId          String     @map("tag_id") @db.Uuid
+  tag            ContentTag @relation(fields: [tagId], references: [id], onDelete: Cascade, map: "content_tag_links_tag_fkey")
+  kind           String     @db.VarChar(10)
+  refId          String     @map("ref_id") @db.Uuid
+  createdBy      String?    @map("created_by") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tagId, kind, refId], map: "content_tag_links_key")
+  @@index([organizationId, kind, refId], map: "content_tag_links_ref_idx")
+  @@map("content_tag_links")
+}
+
+/// Answer 3310 (4): a person's Saved list (help articles, policies, courses).
+model SavedItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  /// article · policy · course
+  kind           String   @db.VarChar(10)
+  refId          String   @map("ref_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userId, kind, refId], map: "saved_items_key")
+  @@index([organizationId, userId, createdAt], map: "saved_items_user_idx")
+  @@map("saved_items")
 }
 
 /// Answer 3319 (5): who joined an interest group.
