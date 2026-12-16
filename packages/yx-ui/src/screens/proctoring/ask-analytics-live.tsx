@@ -8,7 +8,7 @@ import { Icon } from '../../components/foundations';
 import { LineChart } from '../../components/charts';
 import { AssistantPanel, type AssistantMessage } from '../../components/notify';
 import { DescriptionList, FillBody, FillPage, PageHeader } from '../../components/shell';
-import type { MetricSeriesView } from './metric-explorer-live';
+import { findingsLine, type MetricSeriesView } from './metric-explorer-live';
 import { AnlFrame } from './proctoring-shared';
 
 export type AskAnswer = { kind: 'answer'; byLabel: string; series: MetricSeriesView } | { kind: 'refused' | 'error'; message: string };
@@ -37,7 +37,9 @@ function answerText(a: Extract<AskAnswer, { kind: 'answer' }>) {
   const scope = s.scope.companyWide ? 'the whole company' : 'the people in your scope';
   if (s.total.hidden)
     return `${s.metric.name} for ${scope}, ${when}, covers fewer than ${s.minGroup} people, so no figure is shown and no one person can be picked out.`;
-  return `${s.metric.name} for ${scope} was ${fmt(s, s.total.value)} from ${when} (${s.total.size} people on average).`;
+  // Answers 3315 (2) and 3316 (2): last year's figure and the change, and the written findings.
+  const ly = findingsLine(s.metric, s);
+  return `${s.metric.name} for ${scope} was ${fmt(s, s.total.value)} from ${when} (${s.total.size} people on average).${ly ? ` ${ly}` : ''}`;
 }
 
 function toMessages(turns: AskTurn[], metricHref: (key: string) => string): AssistantMessage[] {

@@ -11,6 +11,7 @@ import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
 import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { DataTable } from '../../components/table';
+import { changeInWords } from '../../lib/chart';
 import { AnlFrame, ScopeChip } from './proctoring-shared';
 
 export interface MetricInfo {
@@ -41,7 +42,12 @@ export interface MetricSeriesView {
   total: { hidden: true } | { hidden: false; size: number; value: number | null };
   months: Point[];
   compare: Point[] | null;
-  groups: ({ id: string | null; name: string; hidden: true } | { id: string | null; name: string; hidden: false; size: number; value: number | null })[];
+  /** Answer 3315 (2): the same period last year (with "Compare with: Same period last year"); null when not asked. */
+  lastYear?: { hidden: true } | { hidden: false; size: number; value: number | null } | null;
+  /** `lastYear`: the group's figure a year before (null: not shown then); absent without the comparison. */
+  groups: ({ id: string | null; name: string; hidden: true } | { id: string | null; name: string; hidden: false; size: number; value: number | null; lastYear?: number | null })[];
+  /** Answer 3316 (2): plain sentences worked out from the figures shown (never a hidden group). */
+  findings?: string[];
 }
 export interface LiveMetrics {
   state: 'loading' | 'error' | 'no-access' | 'ready';
@@ -66,6 +72,22 @@ const UNIT: Record<MetricInfo['unit'], string> = { people: '', count: '', percen
 const SENS_TONE = { Internal: 'neutral', Confidential: 'warning' } as const;
 const monthWord = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fmt = (m: MetricInfo, v: number | null | undefined) => (v == null ? '—' : m.unit === 'percent' ? `${v} %` : String(v));
+/** Answer 3315 (2): the change against the same period last year, in words (a rate changes in points). */
+export const changeFromLastYear = (m: Pick<MetricInfo, 'unit'>, now: number | null | undefined, before: number | null | undefined) =>
+  now == null || before == null ? null : changeInWords(now, before, 'the same period last year', { unit: m.unit === 'percent' ? 'points' : undefined }).text;
+/** The line beside a figure: last year's figure and the change, or why there is none. */
+export function lastYearLine(m: MetricInfo, d: Pick<MetricSeriesView, 'lastYear' | 'minGroup' | 'total'>): string | null {
+  if (!d.lastYear) return null;
+  if (d.lastYear.hidden) return `Same period last year: fewer than ${d.minGroup} people, so no figure.`;
+  const change = changeFromLastYear(m, d.total.hidden ? null : d.total.value, d.lastYear.value);
+  return `Same period last year: ${fmt(m, d.lastYear.value)}${change ? ` · ${change}` : ''}.`;
+}
+/** Answer 3316 (2): the written findings under a chart; last year's line when there are none or it was hidden. */
+export function findingsLine(m: MetricInfo, d: Pick<MetricSeriesView, 'lastYear' | 'minGroup' | 'total' | 'findings'>): string | null {
+  const found = d.findings ?? [];
+  const parts = d.lastYear?.hidden || !found.length ? [lastYearLine(m, d), ...found] : found;
+  return parts.filter(Boolean).join(' ') || null;
+}
 
 /** The splits a metric offers (answer 3317: an event-only split only for the figures it belongs to). */
 export const splitsFor = (cat: MetricCatalogue, metric: string | null) => cat.dims.filter((x) => !x.metrics || (metric !== null && x.metrics.includes(metric)));
@@ -135,6 +157,7 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
             </ButtonGroup>
             <ScopeChip scope={scopeWord} period={`${monthWord(d.from)} to ${monthWord(d.to)}`} fresh="as of now" />
           </div>
+          {findingsLine(m, d) && <p className="yx-prc-small">{findingsLine(m, d)}</p>}
           <div className="yx-prc-split" data-narrow-aside>
             <div className="yx-prc-stack">
               {d.total.hidden ? (
@@ -155,9 +178,15 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
                 <DataTable
                   label={`${m.name} by ${dimWord.toLowerCase()}`}
                   columns={[
-                    { key: 'name', header: dimWord, value: (g: MetricSeriesView['groups'][number]) => g.name, width: 200 },
+                    { key: 'name', header: dimWord, value: (g: MetricSeriesView['groups'][number]) => g.name, width: d.lastYear ? 160 : 200 },
                     { key: 'value', header: m.name, type: 'number', value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? null : g.value), render: (g) => (g.hidden ? 'Not shown' : `${fmt(m, g.value)}${UNIT[m.unit] && m.unit !== 'percent' ? ` ${UNIT[m.unit]}` : ''}`), width: 220 },
                     { key: 'size', header: 'People (average)', type: 'number', value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? null : g.size), render: (g) => (g.hidden ? '' : String(g.size)), width: 160 },
+                    ...(d.lastYear
+                      ? [
+                          { key: 'ly', header: 'Last year', type: 'number' as const, value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? null : (g.lastYear ?? null)), render: (g: MetricSeriesView['groups'][number]) => (g.hidden ? '' : g.lastYear == null ? 'Not shown' : fmt(m, g.lastYear)), width: 120 },
+                          { key: 'change', header: 'Change', value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? '' : (changeFromLastYear(m, g.value, g.lastYear) ?? '')), width: 220 },
+                        ]
+                      : []),
                   ]}
                   rows={d.groups}
                   getRowId={(g) => g.id ?? 'none'}

@@ -77,6 +77,9 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
         await AuditService.recordIn(tx, ctx, { actorUserId: users[`admin${k}`]!, action: 'organization.settings_changed', entityType: 'organization', entityId: org[k] });
         // Answer 3336: a saved analytics dashboard goes with the company.
         await tx.analyticsDashboard.create({ data: { organizationId: org[k], ownerUserId: users[`admin${k}`]!, name: `Board ${k}`, widgets: [{ id: 'w1', metric: 'workforce.headcount', by: 'department', period: 'last_12', compare: false, chart: 'bar' }] } });
+        // Answers 3316 (1), 3317 (4): a metric alert and its follower.
+        const al = await tx.metricAlert.create({ data: { organizationId: org[k], name: `Alert ${k}`, metricKey: 'workforce.headcount', period: 'last_1', operator: 'above', threshold: 1, nextCheckAt: new Date(), createdBy: users[`admin${k}`]! } });
+        await tx.metricAlertSubscription.create({ data: { organizationId: org[k], alertId: al.id, userId: users[`admin${k}`]! } });
         // Answer 3332: a custom button (and the workflow it starts) goes with the company.
         const wf = await tx.workflow.create({ data: { organizationId: org[k], name: `Send ${k}`, recordType: 'person', ownerModule: 'people' } });
         await tx.customButton.create({ data: { organizationId: org[k], label: `Send ${k}`, workflowId: wf.id, profileIds: [randomUUID()], createdBy: users[`admin${k}`]! } });
@@ -194,7 +197,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, custom_buttons: 1, web_forms: 1, web_form_entries: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
+    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 2, company_exports: 1, analytics_dashboards: 1, metric_alerts: 1, metric_alert_subscriptions: 1, custom_buttons: 1, web_forms: 1, web_form_entries: 1, petty_cash_boxes: 1, petty_cash_entries: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));

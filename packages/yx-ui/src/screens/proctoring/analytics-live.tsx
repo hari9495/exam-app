@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BarChart, Funnel, StatCard } from '../../components/charts';
 import { Button } from '../../components/button';
 import { Switch } from '../../components/choice';
-import { ErrorState, InlineAlert } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { TextField } from '../../components/inputs';
 import { Dialog } from '../../components/overlay';
@@ -40,6 +40,10 @@ export interface LiveHiringDashboard {
     offers: { accepted: number; declined: number };
     funnel: { stage: string; reached: number }[];
     sources: { source: string; entered: number; hired: number }[];
+    /** Answer 3317 (2): days from a job's creation to its first hire (null while unfilled). */
+    jobs?: { jobId: string; title: string; daysToFill?: number | null }[];
+    /** Answer 3317 (2): open jobs with no candidate activity for the company's idle days. */
+    idle?: { afterDays: number; jobs: { jobId: string; title: string; idleDays: number; candidates: number }[] };
   } | null;
   /** Spend this quarter ÷ hires this quarter; absent for people without the costs key. */
   costPerHire?: { spend: number; hires: number } | null;
@@ -53,6 +57,10 @@ export function HiringDashboardScreen({ live }: { live: LiveHiringDashboard }) {
   const busy = live.state === 'loading' ? ('loading' as const) : live.state === 'error' ? ('error' as const) : undefined;
   const window = HIRING_PERIODS.find((p) => p.value === live.period)!.label.toLowerCase();
   const answered = d ? d.offers.accepted + d.offers.declined : 0;
+  // Answer 3317 (2): the median days to fill over jobs first filled from applications in the window.
+  const fills = (d?.jobs ?? []).map((j) => j.daysToFill).filter((x): x is number => x != null).sort((a, b) => a - b);
+  const medianFill = fills.length ? (fills.length % 2 ? fills[(fills.length - 1) / 2]! : Math.round((fills[fills.length / 2 - 1]! + fills[fills.length / 2]!) / 2)) : null;
+  type Idle = NonNullable<NonNullable<LiveHiringDashboard['data']>['idle']>['jobs'][number];
   const stat = (id: string, label: string, value: number, extra: Partial<Parameters<typeof StatCard>[0]>): DashboardWidget => ({
     id,
     title: label,
@@ -86,7 +94,7 @@ export function HiringDashboardScreen({ live }: { live: LiveHiringDashboard }) {
     {
       id: 'funnel',
       title: 'Pipeline',
-      size: 6,
+      size: (d?.idle ? 4 : 6) as 4 | 6,
       bare: true,
       state: busy,
       onRetry: live.onRetry,
@@ -95,7 +103,7 @@ export function HiringDashboardScreen({ live }: { live: LiveHiringDashboard }) {
     {
       id: 'src',
       title: 'Sources',
-      size: 6,
+      size: (d?.idle ? 4 : 6) as 4 | 6,
       bare: true,
       state: busy,
       onRetry: live.onRetry,
@@ -111,6 +119,35 @@ export function HiringDashboardScreen({ live }: { live: LiveHiringDashboard }) {
         />
       ),
     },
+    ...(d?.idle
+      ? [
+          {
+            id: 'fill',
+            title: 'Job filling',
+            size: 4 as const,
+            state: busy,
+            onRetry: live.onRetry,
+            content: (
+              <div className="yx-prc-stack" data-gap="sm">
+                <p className="yx-prc-small">
+                  {medianFill == null ? `No job filled in the ${window}.` : `Median days to fill: ${medianFill} (${fills.length} ${fills.length === 1 ? 'job' : 'jobs'} filled in the ${window}).`}
+                </p>
+                <DataTable
+                  label={`Idle openings: no candidate activity for ${d.idle.afterDays}+ days`}
+                  columns={[
+                    { key: 'title', header: 'Idle opening', value: (j: Idle) => j.title, width: 160 },
+                    { key: 'idle', header: 'Days idle', type: 'number' as const, value: (j: Idle) => j.idleDays, width: 90 },
+                  ]}
+                  rows={d.idle.jobs}
+                  getRowId={(j) => j.jobId}
+                  pageSize={3}
+                  empty={<EmptyState compact title={`No open job idle for ${d.idle.afterDays}+ days`} />}
+                />
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
   return (
     <AnlFrame page="Dashboards">

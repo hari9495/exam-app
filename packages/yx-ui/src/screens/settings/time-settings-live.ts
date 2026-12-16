@@ -568,6 +568,10 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Transparency and analytics', key: 'analytics.age_bands', synonyms: ['age band', 'age groups'] },
       { section: 'Transparency and analytics', key: 'analytics.service_bands', synonyms: ['length of service', 'tenure', 'service band'] },
       { section: 'Transparency and analytics', key: 'exit.regrettable', synonyms: ['regrettable exit', 'regretted attrition', 'regrettable'] },
+      // Answer 3317 (2): when an open job counts as idle on the hiring dashboard.
+      // Answers 3316 (1), 3317 (4): metric alerts, off by default.
+      { section: 'Transparency and analytics', key: 'analytics.alerts', synonyms: ['metric alert', 'threshold alert', 'notify when', 'kpi alert'] },
+      { section: 'Transparency and analytics', key: 'hiring.idle_job_days', synonyms: ['idle job', 'stale opening', 'no candidate activity', 'days to fill'] },
       { section: 'Privacy', key: 'privacy.who_accessed', synonyms: ['who looked'] },
       { section: 'Privacy', key: 'privacy.retention.internal_years', synonyms: ['retention'] },
       { section: 'Privacy', key: 'privacy.retention.personal_years' },

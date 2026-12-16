@@ -58,6 +58,7 @@ import {
 import { MetricsService } from "./metrics.service";
 import { ShownSetsService } from "./shown-sets.service";
 import { monthSets, spanOf } from "./shown-sets";
+import { findingsOf } from "./findings";
 import { calcLookup, keysOf } from "./calc-metrics.store";
 import { objectMetrics } from "./object-sources";
 import { CustomObjectsService } from "../custom-objects/custom-objects.service";
@@ -716,6 +717,33 @@ export class ReportsService {
         plan.chart === "line" && !tooFew
           ? monthCells(measures[0]!, allDays, H, E, min)
           : null;
+      // Answer 3315 (2): the same period last year beside the total and each shown group, hidden by the same rules. A
+      // plan on a governed field is not carried to last year (the gate was for this period's people).
+      let lastYear: { hidden: true } | { hidden: false; size: number; values: Record<string, number | null> } | null = null;
+      const lastYearOf = new Map<string, Record<string, number | null> | null>();
+      const lySets: { people: string[]; span: string }[] = [];
+      if (plan.compare === "last_year" && !tooFew && !objectKey && !governedUsed.length) {
+        const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
+        const lyDays = monthEnds(back(plan.period.from), back(plan.period.to));
+        const prev = await this.metrics.sourceRows(tx, c, v, m0, lyDays, own, null);
+        const PH = keep(prev.heads);
+        const PE = keep(prev.events);
+        const lySize = lyDays.length ? Math.round((PH.length / lyDays.length) * 10) / 10 : 0;
+        const lySpan = spanOf(back(plan.period.from), back(plan.period.to));
+        if (lySize < min || measures.some((m) => thinEvents(m, PE, min))) lastYear = { hidden: true };
+        else {
+          lastYear = { hidden: false, size: lySize, values: Object.fromEntries(measures.map((m) => [m.key, m.value(lyDays, PH, PE)])) };
+          lySets.push({ people: [...PH, ...PE].map((r) => r.emp), span: lySpan });
+          if (plan.groupBy.length) {
+            const keyOfLy = (dims: Record<string, string | null>) => JSON.stringify(plan.groupBy.map((g) => dims[g] ?? null));
+            for (const g of groupCells(measures, plan.groupBy, lyDays, PH, PE, min)) {
+              const k = JSON.stringify(g.keys);
+              lastYearOf.set(k, g.hidden ? null : g.values);
+              if (!g.hidden) lySets.push({ people: [...PH, ...PE].filter((r) => keyOfLy(r.dims) === k).map((r) => r.emp), span: lySpan });
+            }
+          }
+        }
+      }
       // Part 3 (differencing): the people behind every figure shown, compared with what this viewer saw before.
       if (!tooFew) {
         const keyOf = (dims: Record<string, string | null>) => JSON.stringify(plan.groupBy.map((g) => dims[g] ?? null));
@@ -735,6 +763,7 @@ export class ReportsService {
             ...(plan.groupBy.length ? [...byGroup.values()].map((people) => ({ people, span })) : []),
             // Security review MUST 2: each month of a line chart is a figure too.
             ...(months ? monthSets(months, [...H, ...E]) : []),
+            ...lySets,
           ],
           min,
         );
@@ -781,7 +810,19 @@ export class ReportsService {
           .map((g) => ({
             ...g,
             names: g.keys.map((id, i) => nameOf(plan.groupBy[i]!, id)),
+            ...(lastYear ? { lastYear: lastYearOf.get(JSON.stringify(g.keys)) ?? null } : {}),
           })),
+        lastYear,
+        // Answer 3316 (2): written findings for the first figure, from shown groups only.
+        findings: tooFew
+          ? []
+          : findingsOf({
+              unit: measures[0]!.unit,
+              dimWord: plan.groupBy.map((g) => (columnsOf(s, custom).find((x) => x.key === g)?.label ?? g).toLowerCase()).join(" and ") || "group",
+              total: { hidden: false, value: measures[0]!.value(allDays, H, E) },
+              lastYear: lastYear && !lastYear.hidden ? { hidden: false, value: lastYear.values[measures[0]!.key] ?? null } : lastYear,
+              groups: groups.filter((g) => !g.hidden).map((g) => ({ name: g.keys.map((id, i) => nameOf(plan.groupBy[i]!, id)).join(" · "), hidden: false as const, value: g.hidden ? null : (g.values[measures[0]!.key] ?? null) })),
+            }),
         someHidden: hidden > 0,
         months,
       };

@@ -17,7 +17,7 @@ import { MultiSelect, Select } from '../../components/select';
 import { RadioGroup, Switch } from '../../components/choice';
 import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { DataTable } from '../../components/table';
-import type { MetricCatalogue, MetricInfo, MetricSeriesView } from './metric-explorer-live';
+import { findingsLine, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from './metric-explorer-live';
 import { AnlFrame, ScopeChip } from './proctoring-shared';
 
 export type DashChart = 'number' | 'trend' | 'bar' | 'table';
@@ -266,6 +266,9 @@ function widgetBody(q: DashWidgetQuery, m: MetricInfo | null, s: DashSeries, dim
         value={d.total.value ?? 0}
         unit={m.unit === 'percent' ? '%' : undefined}
         empty={d.total.value == null ? "No figure for this period" : undefined}
+        // Answer 3315 (2): beside the tile, the same period last year and the change (when the widget compares).
+        previous={d.lastYear && !d.lastYear.hidden && d.lastYear.value != null ? d.lastYear.value : undefined}
+        previousLabel="the same period last year"
         trend={d.months.every((x) => x.value != null) ? d.months.map((x) => x.value as number) : undefined}
         drill={{ label: 'Open in the explorer', href: drillHref }}
       />
@@ -281,7 +284,8 @@ function widgetBody(q: DashWidgetQuery, m: MetricInfo | null, s: DashSeries, dim
       />
     );
   if (q.chart === 'bar')
-    return <BarChart height={180} title={`${m.name} by ${dimWord.toLowerCase()}`} categories={shown.map((g) => g.name)} series={[{ name: m.name, values: shown.map((g) => g.value) }]} groupSizes={shown.map((g) => g.size)} minGroupSize={d.minGroup} footnote={scope} />;
+    // Answer 3316 (2): the written findings under the bars.
+    return <BarChart height={180} title={`${m.name} by ${dimWord.toLowerCase()}`} categories={shown.map((g) => g.name)} series={[{ name: m.name, values: shown.map((g) => g.value) }]} groupSizes={shown.map((g) => g.size)} minGroupSize={d.minGroup} footnote={[scope, findingsLine(m, d)].filter(Boolean).join(' ')} />;
   return (
     <DataTable
       label={`${m.name} by ${dimWord.toLowerCase()}`}

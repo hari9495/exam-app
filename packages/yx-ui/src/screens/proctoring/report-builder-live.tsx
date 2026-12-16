@@ -25,7 +25,7 @@ import { PageHeader } from "../../components/shell";
 import { DataTable } from "../../components/table";
 import { formatDate } from "../../lib/format";
 import { AnlFrame, ScopeChip } from "./proctoring-shared";
-import type { MetricInfo } from "./metric-explorer-live";
+import { changeFromLastYear, type MetricInfo } from "./metric-explorer-live";
 
 export interface ReportColumnInfo {
   key: string;
@@ -64,6 +64,8 @@ export interface ReportPlanView {
   period: { from: string; to: string };
   sort: { field: string; dir: "asc" | "desc" } | null;
   chart: "table" | "bar" | "line" | "figure";
+  /** Answer 3315 (2): figures beside the same period last year. */
+  compare?: "last_year";
 }
 type Hidden = { keys: (string | null)[]; names: string[]; hidden: true };
 type Shown = {
@@ -72,6 +74,8 @@ type Shown = {
   hidden: false;
   size: number;
   values: Record<string, number | null>;
+  /** Answer 3315 (2): the group's figures a year before (null: not shown then). */
+  lastYear?: Record<string, number | null> | null;
 };
 export type ReportResult =
   | {
@@ -92,6 +96,10 @@ export type ReportResult =
       groups: (Hidden | Shown)[];
       /** Groups under the minimum were left out (not even their names are sent). */
       someHidden?: boolean;
+      /** Answer 3315 (2): the same period last year (null: not carried, e.g. a plan on a governed field). */
+      lastYear?: { hidden: true } | { hidden: false; size: number; values: Record<string, number | null> } | null;
+      /** Answer 3316 (2): written findings for the first figure (never a hidden group). */
+      findings?: string[];
       months: { month: string; value: number | null; hidden: boolean }[] | null;
     }
   | {
@@ -262,6 +270,8 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
       ? `Some groups had fewer than ${d.minGroup} people and are left out (with one left out, the next smallest is too), so no one person can be picked out.`
       : `Groups under ${d.minGroup} people show no figure; with one group hidden, the next smallest is hidden too.`
     : "";
+  // Answer 3316 (2): the written findings go first in the note under the chart or table.
+  const noted = d?.kind === "grouped" && d.findings?.length ? `${d.findings.join(" ")} ${small}` : small;
   const scopeWord = d
     ? d.kind === "grouped" && d.total.hidden
       ? "Fewer than the minimum of people in your scope"
@@ -394,6 +404,7 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
                         groupBy: [],
                         columns: ["employee", "department", "location"],
                         chart: "table",
+                        compare: undefined,
                         sort: null,
                       },
                 )
@@ -475,7 +486,7 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
             />
           </FormField>
           {p.kind === "grouped" && (
-            <div className="yx-prc-span2">
+            <div className="yx-prc-span2 yx-prc-row">
               <FormField label="Show as">
                 <Segment
                   label="Show as"
@@ -493,6 +504,17 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
                     { value: "bar", label: "Bars" },
                     { value: "line", label: "Line" },
                     { value: "figure", label: "Figure" },
+                  ]}
+                />
+              </FormField>
+              <FormField label="Compare with">
+                <Segment
+                  label="Compare with"
+                  value={p.compare ?? "none"}
+                  onChange={(c) => set({ compare: c === "last_year" ? "last_year" : undefined })}
+                  options={[
+                    { value: "none", label: "Nothing" },
+                    { value: "last_year", label: "Last year" },
                   ]}
                 />
               </FormField>
@@ -577,7 +599,7 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
       ) : (
         <div className="yx-prc-stack">
           {d.kind === "grouped" ? (
-            <Grouped d={d} chart={p.chart} small={small} />
+            <Grouped d={d} chart={p.chart} small={noted} />
           ) : (
             <Detail d={d} />
           )}
@@ -745,6 +767,13 @@ function Grouped({
             <strong className="yx-prc-big">
               {fmt(m, d.total.hidden ? null : d.total.values[m.key])}
             </strong>
+            {d.lastYear && (
+              <span className="yx-prc-small">
+                {d.lastYear.hidden
+                  ? `Same period last year: fewer than ${d.minGroup} people, so no figure.`
+                  : `Same period last year: ${fmt(m, d.lastYear.values[m.key])}${changeFromLastYear(m, d.total.hidden ? null : d.total.values[m.key], d.lastYear.values[m.key]) ? ` · ${changeFromLastYear(m, d.total.hidden ? null : d.total.values[m.key], d.lastYear.values[m.key])}` : ""}`}
+              </span>
+            )}
           </div>
         ))}
       </div>
@@ -800,6 +829,17 @@ function Grouped({
             render: (r: G) => (r.hidden ? NOT_SHOWN : fmt(m, r.values[m.key])),
             width: 160,
           })),
+          // Answer 3315 (2): each figure's same period last year beside it.
+          ...(d.lastYear
+            ? d.measures.map((m) => ({
+                key: `ly:${m.key}`,
+                header: `${m.name}, last year`,
+                type: "number" as const,
+                value: (r: G) => (r.hidden ? null : (r.lastYear?.[m.key] ?? null)),
+                render: (r: G) => (r.hidden ? "" : r.lastYear?.[m.key] == null ? NOT_SHOWN : fmt(m, r.lastYear[m.key])),
+                width: 150,
+              }))
+            : []),
           {
             key: "size",
             header: "People (average)",
@@ -819,6 +859,7 @@ function Grouped({
                   hidden: false,
                   size: d.total.size,
                   values: d.total.values,
+                  lastYear: d.lastYear && !d.lastYear.hidden ? d.lastYear.values : null,
                 },
               ]
         }

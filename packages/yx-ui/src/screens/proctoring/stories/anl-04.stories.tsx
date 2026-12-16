@@ -36,3 +36,11 @@ export const LiveAttritionNoAccess: S = { name: 'Live · headcount and attrition
 export const LiveMetrics: S = { name: 'Live · every metric (report builder part 1)', args: { metrics: metricsLive() } };
 export const LiveMetricsTooFew: S = { name: 'Live · fewer than 5 people in the result', args: { metrics: metricsLive({ series: { state: 'ready', data: { ...METRIC_SERIES, total: { hidden: true }, groups: [], scope: { people: null, companyWide: false } } } }) } };
 export const LiveMetricsRefused: S = { name: 'Live · a split refused by field access', args: { metrics: metricsLive({ by: 'gender', series: { state: 'refused', data: null, message: "You can't split by Gender: it is hidden or masked for some people in your scope." } }) } };
+// Answer 3315 (2): the same period last year beside the figure and each group, with the change.
+const WITH_LAST_YEAR = { ...METRIC_SERIES, findings: ['Sales is highest at 15.7 %; Operations is lowest at 4.1 %.', 'Down 0.8 points on the same period last year (13.6 %).'], lastYear: { hidden: false as const, size: 236, value: 13.6 }, groups: METRIC_SERIES.groups.map((g, i) => (g.hidden ? g : { ...g, lastYear: i === 0 ? null : (g.value ?? 0) + 1.2 })) };
+export const LiveLastYear: S = { name: 'Live · beside the same period last year (3315 (2))', args: { metrics: metricsLive({ compare: true, series: { state: 'ready', data: WITH_LAST_YEAR } }) } };
+export const LiveLastYearTable: S = { name: 'Live · last year in the table, one group not shown then', args: { metrics: metricsLive({ compare: true, series: { state: 'ready', data: WITH_LAST_YEAR } }) }, play: async ({ canvasElement }) => {
+  const b = [...canvasElement.querySelectorAll('button')].find((x) => x.textContent === 'Table');
+  b?.click();
+} };
+export const LiveLastYearHidden: S = { name: 'Live · last year under the minimum', args: { metrics: metricsLive({ compare: true, series: { state: 'ready', data: { ...METRIC_SERIES, lastYear: { hidden: true } } } }) } };

@@ -10,6 +10,7 @@ import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
 import { AGE_BANDS_DEFAULT, DIM_WORDS, EVENT_DIMS, METRIC_KEYS, SERVICE_BANDS_DEFAULT, SERVICE_DIM, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBand, bandLimits, cell, earlyExit, governedFieldOf, isDim, isEventDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, serviceBand, splitCells, wordDim, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { findingsOf } from './findings';
 import { REASON_OF_CODE } from '../lifecycle/exit-rules';
 import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
@@ -296,11 +297,23 @@ export class MetricsService {
         ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}
         WHERE d.organization_id = ${org}::uuid AND d.work_on BETWEEN ${first}::date AND ${last}::date AND (d.status = 'absent' OR COALESCE(d.late_minutes, 0) > 0)
           AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}`);
-    const dims = (r: Raw) => ({ entity: r.entity, department: r.department, location: r.location, grade: r.grade, employment_type: r.employment_type });
     const ymd = (d: Date) => d.toISOString().slice(0, 10);
+    // Answers 3315 (1) and (3), 3317 (1): the company's service bands, the months that make an exit early, and the
+    // event-only splits (leaving reason, regrettable, leave type).
+    const service = bandLimits(await settingFor(tx, c, 'analytics.service_bands', { legalEntityId: ZERO }), SERVICE_BANDS_DEFAULT);
+    const earlyMonths = Number(await settingFor(tx, c, 'analytics.early_turnover_months', { legalEntityId: ZERO })) || 6;
+    const dims = (r: Raw) => ({
+      entity: r.entity, department: r.department, location: r.location, grade: r.grade, employment_type: r.employment_type,
+      [SERVICE_DIM]: serviceBand(r.joined ? ymd(r.joined) : null, ymd(r.day), service),
+      ...(r.kind !== 'hire' && r.kind !== 'probation' && m.source === 'workforce'
+        ? { exit_reason: r.reason ? (REASON_OF_CODE[r.reason] ?? r.reason) : null, exit_case: r.case_id ?? null }
+        : {}),
+      ...(r.leave_type !== undefined ? { leave_type: r.leave_type ?? null } : {}),
+    });
+    const exitRow = (r: Raw) => m.source === 'workforce' && r.kind !== 'hire' && r.kind !== 'probation';
     return {
       heads: heads.map((r) => ({ emp: r.emp, day: ymd(r.day), dims: dims(r) })),
-      events: events.map((r) => ({ emp: r.emp, day: ymd(r.day), weight: Number(r.weight ?? 1), kind: r.kind ?? null, dims: dims(r) })),
+      events: events.map((r) => ({ emp: r.emp, day: ymd(r.day), weight: Number(r.weight ?? 1), kind: r.kind ?? null, dims: dims(r), ...(exitRow(r) && r.joined ? { early: earlyExit(ymd(r.joined), ymd(r.day), earlyMonths) } : {}) })),
       baseOk: [...heads, ...events].every((r) => r.base_ok !== false),
     };
   }
@@ -395,6 +408,27 @@ export class MetricsService {
     return { month, total: r.total, minGroup: r.minGroup, scope: r.scope };
   }
 
+  /**
+   * Answers 3316 (1) and 3317 (4): one subscriber's figure for a metric alert, through every step of a run (their keys,
+   * scope, field access, the minimum group, the differencing check, the run cap and the audit). Null when they may not
+   * see it or it is hidden: an alert never fires on it.
+   */
+  async alertFigure(ctx: TenantContext, user: ScopeUser, metric: string, from: string, to: string): Promise<number | null> {
+    try {
+      const v = await this.viewer(user);
+      return await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        await limitStatements(tx, SCREEN_STATEMENT_MS);
+        const m = metricOf(metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === metric);
+        if (!m) return null;
+        const r = await this.seriesOf(tx, c, v, m, { metric, from, to }, false);
+        return r.total.hidden ? null : (r.total.value ?? null);
+      }, { timeout: SCREEN_TX_MS });
+    } catch (e) {
+      if (e instanceof HttpException) return null;
+      throw e;
+    }
+  }
+
   async viewerFor(user: ScopeUser): Promise<Viewer> {
     return this.viewer(user);
   }
@@ -475,13 +509,31 @@ export class MetricsService {
           .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
     let compare: { month: string; value: number | null; hidden: boolean }[] | null = null;
     let compareSets: PeopleSet[] = [];
+    // Answer 3315 (2): the same period last year beside the figure and each group, hidden by the same rules.
+    let lastYear: { hidden: true } | { hidden: false; size: number; value: number | null } | null = null;
+    let lastYearOf: Map<string | null, number | null> | null = null;
     if (q.compare === 'last_year' && shown) {
       const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
       const ly = monthEnds(back(p.from), back(p.to));
       const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
       // A filter on a governed field is not carried to last year (its gate was for this period's people).
       compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin, min);
-      if (compare) compareSets = monthSets(compare, [...keep(prev.heads), ...keep(prev.events)]);
+      if (compare) {
+        const PH = keep(prev.heads);
+        const PE = keep(prev.events);
+        compareSets = monthSets(compare, [...PH, ...PE]);
+        const lt = cell(m, ly, PH, PE);
+        const lyShown = !thinEvents(m, PE, min) && (lt.size >= min || (companyWide && !filter));
+        lastYear = lyShown ? { hidden: false, ...lt } : { hidden: true };
+        const lySpan = spanOf(back(p.from), back(p.to));
+        if (lyShown) compareSets.push({ people: [...PH, ...PE].map((r) => r.emp), span: lySpan });
+        // Groups too, unless the split reads a governed field or HR-only facts (read for this period's people only).
+        if (lyShown && withGroups && !tooFew && !gSplit && by !== 'regrettable') {
+          const lg = splitCells(m, by, ly, PH, PE, min);
+          lastYearOf = new Map(lg.map((g) => [g.id, g.hidden ? null : g.value]));
+          for (const g of lg) if (!g.hidden) compareSets.push({ people: [...PH, ...PE].filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp), span: lySpan });
+        }
+      }
     }
     const months = shown ? monthCells(m, days, H, E, monthMin, min) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
     // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
@@ -508,7 +560,10 @@ export class MetricsService {
       total: shown ? { hidden: false as const, ...total } : { hidden: true as const },
       months,
       compare,
-      groups,
+      lastYear,
+      groups: lastYearOf ? groups.map((g) => (g.hidden ? g : { ...g, lastYear: lastYearOf!.get(g.id) ?? null })) : groups,
+      // Answer 3316 (2): plain sentences from the figures above (never a hidden group).
+      findings: shown ? findingsOf({ unit: m.unit, dimWord: (DIM_WORDS[by as keyof typeof DIM_WORDS] ?? 'group').toLowerCase(), total: { hidden: false, value: total.value }, lastYear, groups }) : [],
     };
   }
 }

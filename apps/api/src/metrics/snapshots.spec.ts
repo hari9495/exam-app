@@ -45,6 +45,21 @@ describe('withSnapshots', () => {
     expect(log.filter((l) => l === 'build')).toHaveLength(1);
   });
 
+  it('answer 3315 (2): last year days asked for after this year are built once too; a third ask is refused', async () => {
+    const asks = (lists: string[][]) => {
+      let n = 0;
+      return async () => {
+        const days = lists[n++];
+        if (days) throw new SnapshotsMissing('org', days, '15000');
+        return 'done';
+      };
+    };
+    const log: string[] = [];
+    await expect(withSnapshots(prismaLogging(log), asks([['2026-06-30'], ['2025-06-30']]))).resolves.toBe('done');
+    expect(log.filter((l) => l === 'build')).toHaveLength(2);
+    await expect(withSnapshots(prismaLogging([]), asks([['2026-06-30'], ['2025-06-30'], ['2024-06-30']]))).rejects.toThrow(SNAP_BUSY);
+  });
+
   it('a lock busy past lock_timeout (55P03) reads as try again; any other error is passed on', async () => {
     await expect(withSnapshots(prismaLogging([], new Error('55P03: canceling statement due to lock timeout')), runThat([], 1))).rejects.toThrow(SNAP_BUSY);
     await expect(withSnapshots(prismaLogging([], new Error('boom')), runThat([], 1))).rejects.toThrow('boom');
