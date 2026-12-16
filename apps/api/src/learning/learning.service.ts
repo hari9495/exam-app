@@ -28,7 +28,9 @@ import { formatOnly } from '../common/rich-text-scope';
 // says so (answer 2781): it plays from the separate content origin and only its allowed cmi fields are kept.
 
 const TYPE_LABEL: Record<string, string> = { self_paced: 'Self-paced', classroom: 'Classroom', virtual: 'Virtual', scorm: 'SCORM', assessment: 'Assessment only' };
-const KIND_LABEL: Record<string, 'PDF' | 'Video' | 'Link' | 'SCORM'> = { pdf: 'PDF', video: 'Video', link: 'Link', scorm: 'SCORM' };
+const KIND_LABEL: Record<string, 'PDF' | 'Video' | 'Link' | 'SCORM' | 'Article' | 'Policy'> = { pdf: 'PDF', video: 'Video', link: 'Link', scorm: 'SCORM', article: 'Article', policy: 'Policy' };
+/** Kinds whose item opens a page (an https link, or a help article or policy in the app). */
+const OPENS = new Set(['link', 'article', 'policy']);
 /** Answer 2781: the SCORM upload limits, company settings (defaults in scorm.ts). */
 const SCORM_SETTINGS = { maxZipMb: 'learning.scorm.max_zip_mb', maxUnzippedMb: 'learning.scorm.max_unzipped_mb', maxFiles: 'learning.scorm.max_files', maxRatio: 'learning.scorm.max_ratio' } as const;
 /** Courses that cost more than this carry a 12-month training bond the person accepts when asking (LRN-06). */
@@ -381,7 +383,7 @@ export class LearningService implements OnModuleInit {
       return {
         enrolment: { id: e.id, status: shownStatus({ status: e.status, dueOn: iso(e.dueOn) }, todayIst()), due: iso(e.dueOn), version: e.version },
         course: this.courseView(course, await this.company(tx, c)),
-        items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, done: done.has(i.id), locked: locked(i), url: i.kind === 'link' && !locked(i) ? i.url : null, scorm: scorm(i) })),
+        items: items.map((i) => ({ id: i.id, title: i.title, kind: KIND_LABEL[i.kind], minutes: i.minutes, required: i.required, done: done.has(i.id), locked: locked(i), url: OPENS.has(i.kind) && !locked(i) ? i.url : null, scorm: scorm(i) })),
         certificate: cert ? { id: cert.id, issued: iso(cert.issuedOn), expires: iso(cert.expiresOn) } : null,
         // Answer 3310 (15): a finished course may be rated once, while the company has course ratings on.
         canRate: e.status === 'completed' && (await settingFor(tx, c, 'learning.course_rating', ANY_ENTITY)) === 'on' && !(await tx.learningFeedback.count({ where: { organizationId: c.organizationId, enrolmentId: e.id, kind: 'course' } })),
@@ -685,10 +687,45 @@ export class LearningService implements OnModuleInit {
     return e;
   }
 
-  /** A link item, or a PDF / MP4 video item with its file (stored and scanned like every upload). */
-  addItem(ctx: TenantContext, user: ScopeUser, courseId: string, dto: { title: string; kind: 'pdf' | 'video' | 'link' | 'scorm'; minutes: number; required: boolean; url?: string | null }, file?: { originalname: string; buffer: Buffer }) {
+  /** Answer 3310 (14): published help articles people can read (not agent-only) and published policies. */
+  library(ctx: TenantContext, user: ScopeUser) {
     return this.viewer(user).then((v) => {
       this.manager(v);
+      return this.run(ctx, async (tx, c) => {
+        const published = await tx.policyVersion.findMany({ where: { organizationId: c.organizationId, status: 'published' }, distinct: ['policyId'], select: { policyId: true } });
+        const [articles, policies] = await Promise.all([
+          tx.sdKbArticle.findMany({ where: { organizationId: c.organizationId, state: 'published', audience: { in: ['requesters', 'public'] }, translationOfId: null, deletedAt: null }, orderBy: { title: 'asc' }, take: 500, select: { id: true, title: true, number: true } }),
+          tx.policyDocument.findMany({ where: { organizationId: c.organizationId, id: { in: published.map((p) => p.policyId) } }, orderBy: { title: 'asc' }, take: 500, select: { id: true, title: true } }),
+        ]);
+        return { articles: articles.map((a) => ({ id: a.id, title: `KB-${a.number} · ${a.title}` })), policies };
+      });
+    });
+  }
+
+  private addLibraryItem(ctx: TenantContext, courseId: string, dto: { title: string; kind: 'article' | 'policy'; minutes: number; required: boolean; refId?: string }, file?: unknown) {
+    if (file || !dto.refId) throw new BadRequestException(dto.kind === 'article' ? 'Choose the help article.' : 'Choose the policy.');
+    const refId = dto.refId;
+    return this.run(ctx, async (tx, c) => {
+      const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: courseId, status: { not: 'retired' } } });
+      if (!course) throw new NotFoundException('No such course.');
+      // The learner opens it where they already read it: the Help centre, or My policies.
+      const url =
+        dto.kind === 'article'
+          ? await tx.sdKbArticle.findFirst({ where: { organizationId: c.organizationId, id: refId, state: 'published', audience: { in: ['requesters', 'public'] }, deletedAt: null }, select: { number: true } }).then((a) => a && `/yx/desk/help?article=${a.number}`)
+          : await tx.policyVersion.findFirst({ where: { organizationId: c.organizationId, policyId: refId, status: 'published' }, select: { policyId: true } }).then((p) => p && `/yx/desk/policies?policy=${p.policyId}`);
+      if (!url) throw new BadRequestException(dto.kind === 'article' ? 'That help article is not published for employees.' : 'That policy has no published version.');
+      const last = await tx.learningCourseItem.findFirst({ where: { organizationId: c.organizationId, courseId }, orderBy: { position: 'desc' }, select: { position: true } });
+      const item = await tx.learningCourseItem.create({ data: { organizationId: c.organizationId, courseId, position: (last?.position ?? 0) + 1, title: dto.title.trim(), kind: dto.kind, minutes: dto.minutes, required: dto.required, url, refId } });
+      await audit(tx, c, 'learning.course.item_added', 'learning_course', courseId, { item: item.title, kind: dto.kind });
+      return { id: item.id };
+    });
+  }
+
+  /** A link item, or a PDF / MP4 video item with its file (stored and scanned like every upload). */
+  addItem(ctx: TenantContext, user: ScopeUser, courseId: string, dto: { title: string; kind: 'pdf' | 'video' | 'link' | 'scorm' | 'article' | 'policy'; minutes: number; required: boolean; url?: string | null; refId?: string }, file?: { originalname: string; buffer: Buffer }) {
+    return this.viewer(user).then((v) => {
+      this.manager(v);
+      if (dto.kind === 'article' || dto.kind === 'policy') return this.addLibraryItem(ctx, courseId, { ...dto, kind: dto.kind }, file);
       if (dto.kind === 'scorm') {
         if (!file) throw new BadRequestException('Choose the SCORM zip to upload.');
         return this.addScorm(ctx, courseId, dto, file);

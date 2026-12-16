@@ -39,7 +39,7 @@ import './growth.css';
 
 const day = (iso: string | null | undefined) => (iso ? new Date(`${iso}T00:00:00`) : null);
 const TYPE_ICON: Record<string, typeof Film> = { Classroom: BookOpen, Virtual: Film, 'Self-paced': Film, SCORM: Package, 'Assessment only': ClipboardCheck };
-const KIND_ICON = { Video: Film, PDF: FileText, Link: ExternalLink, SCORM: Package } as const;
+const KIND_ICON = { Video: Film, PDF: FileText, Link: ExternalLink, SCORM: Package, Article: BookOpen, Policy: FileText } as const;
 
 function Loading({ state, onRetry, what, children }: { state: LoadState; onRetry?: () => void; what: string; children: () => ReactNode }) {
   if (state === 'loading') return <Skeleton height={320} />;
@@ -347,7 +347,7 @@ export interface LiveScormState {
 export interface LivePlayerItem {
   id: string;
   title: string;
-  kind: 'Video' | 'PDF' | 'Link' | 'SCORM';
+  kind: 'Video' | 'PDF' | 'Link' | 'SCORM' | 'Article' | 'Policy';
   minutes: number;
   required: boolean;
   done: boolean;
@@ -688,7 +688,7 @@ export function CoursesListScreen({ rows: sample, live }: { rows?: CourseRow[]; 
 export interface BuilderLiveItem {
   id: string;
   title: string;
-  kind: 'PDF' | 'Video' | 'Link' | 'SCORM';
+  kind: 'PDF' | 'Video' | 'Link' | 'SCORM' | 'Article' | 'Policy';
   /** Answer 2781: a SCORM package's version, read from its manifest. */
   scormVersion?: string | null;
   minutes: number;
@@ -702,7 +702,9 @@ export interface LiveBuilder {
   data: { course: Course & { status: CourseRow['status']; version: number; description: string | null; durationMinutes: number; certificateMonths: number | null; skillLevels?: number[]; itemsInOrder?: boolean; inCatalogue?: boolean; signatoryName?: string | null; signatoryTitle?: string | null }; items: BuilderLiveItem[] } | null;
   onSave: (details: CourseDetails) => Promise<void>;
   onStatus: (status: 'published' | 'retired') => Promise<void>;
-  onAddItem: (input: { title: string; kind: 'pdf' | 'video' | 'link' | 'scorm'; minutes: number; required: boolean; url?: string }, file?: File) => Promise<void>;
+  onAddItem: (input: { title: string; kind: 'pdf' | 'video' | 'link' | 'scorm' | 'article' | 'policy'; minutes: number; required: boolean; url?: string; refId?: string }, file?: File) => Promise<void>;
+  /** Answer 3310 (14): published help articles and policies a course can point to (absent: no button). */
+  library?: { articles: { id: string; title: string }[]; policies: { id: string; title: string }[] } | null;
   onItem: (item: BuilderLiveItem, change: { required?: boolean; move?: 'up' | 'down' }) => Promise<void>;
   onRemove: (item: BuilderLiveItem) => Promise<void>;
   onBack: () => void;
@@ -738,7 +740,7 @@ function detailsOf(c: NonNullable<LiveBuilder['data']>['course']): CourseDetails
 export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
   const d = live.data;
   const [details, setDetails] = useState<CourseDetails | null>(null);
-  const [adding, setAdding] = useState<'file' | 'link' | 'scorm' | null>(null);
+  const [adding, setAdding] = useState<'file' | 'link' | 'scorm' | 'library' | null>(null);
   const [removing, setRemoving] = useState<BuilderLiveItem | null>(null);
   // Levels are kept by skill name (not position), so editing the names never moves a level to another skill.
   const [levelMap, setLevelMap] = useState<Record<string, number>>({});
@@ -840,6 +842,11 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                       <Button icon={Plus} onClick={() => setAdding('link')}>
                         Add link
                       </Button>
+                      {live.library && (
+                        <Button icon={Plus} onClick={() => setAdding('library')}>
+                          Add help article or policy
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </TabsContent>
@@ -897,7 +904,7 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                   </div>
                 </TabsContent>
               </Tabs>
-              <AddItemDialog kind={adding} onClose={() => setAdding(null)} onAdd={live.onAddItem} />
+              <AddItemDialog kind={adding} onClose={() => setAdding(null)} onAdd={live.onAddItem} library={live.library ?? null} />
               <ConfirmDialog
                 open={Boolean(removing)}
                 onOpenChange={(o) => !o && setRemoving(null)}
@@ -918,21 +925,24 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
   );
 }
 
-function AddItemDialog({ kind, onClose, onAdd }: { kind: 'file' | 'link' | 'scorm' | null; onClose: () => void; onAdd: LiveBuilder['onAddItem'] }) {
+function AddItemDialog({ kind, onClose, onAdd, library }: { kind: 'file' | 'link' | 'scorm' | 'library' | null; onClose: () => void; onAdd: LiveBuilder['onAddItem']; library: LiveBuilder['library'] }) {
   const [title, setTitle] = useState('');
+  const [source, setSource] = useState<'article' | 'policy'>('article');
+  const [refId, setRefId] = useState<string | null>(null);
+  const options = (source === 'article' ? library?.articles : library?.policies) ?? [];
   const [minutes, setMinutes] = useState<number | null>(10);
   const [required, setRequired] = useState(true);
   const [url, setUrl] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState(false);
-  const reset = () => (setTitle(''), setMinutes(10), setRequired(true), setUrl(''), setFile(null), setErrors(false));
+  const reset = () => (setTitle(''), setMinutes(10), setRequired(true), setUrl(''), setFile(null), setErrors(false), setSource('article'), setRefId(null));
   const fileKind = kind === 'scorm' ? 'scorm' : file?.name.toLowerCase().endsWith('.mp4') ? 'video' : 'pdf';
-  const ok = title.trim().length >= 2 && (kind === 'link' ? /^https:\/\/\S+$/i.test(url.trim()) : Boolean(file));
+  const ok = title.trim().length >= 2 && (kind === 'link' ? /^https:\/\/\S+$/i.test(url.trim()) : kind === 'library' ? Boolean(refId) : Boolean(file));
   return (
     <Dialog
       open={kind !== null}
       onOpenChange={(o) => !o && (onClose(), reset())}
-      title={kind === 'link' ? 'Add a link' : kind === 'scorm' ? 'Upload a SCORM package' : 'Add a video or PDF'}
+      title={kind === 'link' ? 'Add a link' : kind === 'scorm' ? 'Upload a SCORM package' : kind === 'library' ? 'Add a help article or policy' : 'Add a video or PDF'}
       size="md"
       footer={
         <>
@@ -941,7 +951,8 @@ function AddItemDialog({ kind, onClose, onAdd }: { kind: 'file' | 'link' | 'scor
             variant="primary"
             onClick={async () => {
               if (!ok) return setErrors(true);
-              await onAdd({ title: title.trim(), kind: kind === 'link' ? 'link' : fileKind, minutes: minutes ?? 0, required, ...(kind === 'link' ? { url: url.trim() } : {}) }, kind === 'link' ? undefined : (file ?? undefined));
+              if (kind === 'library') await onAdd({ title: title.trim(), kind: source, minutes: minutes ?? 0, required, refId: refId! });
+              else await onAdd({ title: title.trim(), kind: kind === 'link' ? 'link' : fileKind, minutes: minutes ?? 0, required, ...(kind === 'link' ? { url: url.trim() } : {}) }, kind === 'link' ? undefined : (file ?? undefined));
               onClose();
               reset();
             }}
@@ -955,7 +966,24 @@ function AddItemDialog({ kind, onClose, onAdd }: { kind: 'file' | 'link' | 'scor
         <FormField label="Title" required error={errors && title.trim().length < 2 ? 'Give the item a title.' : null}>
           <TextField value={title} onChange={setTitle} />
         </FormField>
-        {kind === 'link' ? (
+        {kind === 'library' ? (
+          <>
+            <Segment label="Item type" value={source} onChange={(v) => (setSource(v as 'article' | 'policy'), setRefId(null))} options={[{ value: 'article', label: 'Help article' }, { value: 'policy', label: 'Policy' }]} />
+            <FormField label={source === 'article' ? 'Help article' : 'Policy'} required helper={source === 'article' ? 'Published articles that employees can read. Learners open it in the Help centre.' : 'Published policies. Learners open it in My policies.'} error={errors && !refId ? (source === 'article' ? 'Choose the help article.' : 'Choose the policy.') : null}>
+              <Select
+                aria-label={source === 'article' ? 'Help article' : 'Policy'}
+                placeholder={options.length ? 'Choose' : source === 'article' ? 'No published help articles' : 'No published policies'}
+                value={refId}
+                onChange={(v) => {
+                  setRefId(v);
+                  const picked = options.find((o) => o.id === v);
+                  if (picked && !title.trim()) setTitle(picked.title.replace(/^KB-\d+ · /, ''));
+                }}
+                options={options.map((o) => ({ value: o.id, label: o.title }))}
+              />
+            </FormField>
+          </>
+        ) : kind === 'link' ? (
           <FormField label="Link" required helper="An https:// address. It opens in a new tab." error={errors && !/^https:\/\/\S+$/i.test(url.trim()) ? 'Enter a link that starts with https://.' : null}>
             <TextField value={url} onChange={setUrl} placeholder="https://" />
           </FormField>

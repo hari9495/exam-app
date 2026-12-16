@@ -22,6 +22,8 @@ export default function YxCourseBuilderPage() {
   // Answer 3310 (9): the course report; without training reports (403) there is no Report tab.
   const report = useLearning<CourseReport>(`/courses/${enc}/report`);
   const reportState = loadState(report);
+  // Answer 3310 (14): help articles and policies a course can point to.
+  const library = useLearning<NonNullable<LiveBuilder['library']>>('/admin/library');
   const files = useLearningFiles();
   const run = async (fn: () => Promise<unknown>, done: string, failed: string) => {
     try {
@@ -39,6 +41,7 @@ export default function YxCourseBuilderPage() {
       items={[]}
       live={{
         categories: categories.data?.categories,
+        library: library.data ?? null,
         ...(reportState === 'no-access'
           ? {}
           : {

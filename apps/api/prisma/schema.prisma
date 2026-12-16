@@ -16743,8 +16743,10 @@ model LearningCourseItem {
   courseId       String   @map("course_id") @db.Uuid
   position       Int
   title          String   @db.VarChar(200)
-  /// pdf · video · link · scorm
+  /// pdf · video · link · scorm · article · policy
   kind           String   @db.VarChar(10)
+  /// Answer 3310 (14): the help article or policy an article or policy item opens.
+  refId          String?  @map("ref_id") @db.Uuid
   minutes        Int      @default(0)
   required       Boolean  @default(true)
   fileId         String?  @map("file_id") @db.Uuid

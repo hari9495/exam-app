@@ -823,4 +823,28 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect((await api('ldA', 'patch', `/learning/admin/courses/${id}`).send({ ...course, title: `In order ${runId}`, itemsInOrder: false, inCatalogue: true, version: view.version }).expect(200)).body).toBeTruthy();
     expect((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.course).toMatchObject({ itemsInOrder: false, inCatalogue: true, signatoryName: 'Meera Iyer' });
   });
+  it('answer 3310 (14): a published policy as a course item opens in My policies; drafts, unknown articles and other companies are refused', async () => {
+    const [live, draft] = await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const mk = (n: number, title: string) => tx.policyDocument.create({ data: { organizationId: org.A.id, number: 9000 + n, title, category: 'Safety' } });
+      const a = await mk(1, `Fire safety ${runId}`);
+      const b = await mk(2, `Draft rule ${runId}`);
+      await tx.policyVersion.create({ data: { organizationId: org.A.id, policyId: a.id, number: 1, status: 'published', bodyHtml: '<p>Exits.</p>', bodySha256: 'a'.repeat(64), writtenBy: users.hrA, publishedBy: users.ldA, publishedAt: new Date(), effectiveOn: new Date(`${today}T00:00:00Z`) } });
+      await tx.policyVersion.create({ data: { organizationId: org.A.id, policyId: b.id, number: 1, status: 'draft', writtenBy: users.hrA } });
+      return [a.id, b.id];
+    });
+    const lib = (await api('ldA', 'get', '/learning/admin/library').expect(200)).body as { policies: { id: string }[] };
+    expect(lib.policies.map((p) => p.id)).toContain(live);
+    expect(lib.policies.map((p) => p.id)).not.toContain(draft);
+    await api('arjunU', 'get', '/learning/admin/library').expect(403);
+    expect(((await api('adminB', 'get', '/learning/admin/library').expect(200)).body as { policies: { id: string }[] }).policies.map((p) => p.id)).not.toContain(live);
+    const id = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `Library ${runId}` }).expect(201)).body.id;
+    const add = (who: Who, body: object) => api(who, 'post', `/learning/admin/courses/${id}/items`).send({ minutes: 5, required: true, ...body });
+    await add('ldA', { title: 'Fire safety', kind: 'policy' }).expect(400);
+    await add('ldA', { title: 'Fire safety', kind: 'policy', refId: draft }).expect(400);
+    await add('ldA', { title: 'Exits', kind: 'article', refId: randomUUID() }).expect(400);
+    await add('arjunU', { title: 'Fire safety', kind: 'policy', refId: live }).expect(403);
+    await add('adminB', { title: 'Fire safety', kind: 'policy', refId: live }).expect(404);
+    await add('ldA', { title: 'Fire safety', kind: 'policy', refId: live }).expect(201);
+    expect((await api('ldA', 'get', `/learning/admin/courses/${id}`).expect(200)).body.items).toEqual([expect.objectContaining({ title: 'Fire safety', kind: 'Policy', url: `/yx/desk/policies?policy=${live}` })]);
+  });
 });

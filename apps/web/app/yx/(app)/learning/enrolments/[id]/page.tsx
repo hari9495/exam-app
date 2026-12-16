@@ -38,6 +38,8 @@ export default function YxCoursePlayerPage() {
         onRate: () => router.push(`/yx/learning/enrolments/${enc}/rate`),
         onOpenItem: (item) => {
           if (item.kind === 'Link' && item.url) window.open(item.url, '_blank', 'noopener,noreferrer');
+          // Answer 3310 (14): a help article or policy opens in the app, where the person already reads it.
+          else if ((item.kind === 'Article' || item.kind === 'Policy') && item.url) router.push(item.url);
           else void files.open(`/items/${encodeURIComponent(item.id)}/file`).catch((e) => failed(e, 'The file did not open. Try again.'));
         },
         onDone: async (item) => {

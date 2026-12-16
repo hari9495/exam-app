@@ -63,10 +63,12 @@ const toInt = ({ value }: { value: unknown }) => (typeof value === 'string' && v
 const toBool = ({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value);
 export class ItemDto {
   @IsString() @MinLength(2) @MaxLength(200) title!: string;
-  @IsIn(['pdf', 'video', 'link', 'scorm']) kind!: 'pdf' | 'video' | 'link' | 'scorm';
+  @IsIn(['pdf', 'video', 'link', 'scorm', 'article', 'policy']) kind!: 'pdf' | 'video' | 'link' | 'scorm' | 'article' | 'policy';
   @Transform(toInt) @IsInt() @Min(0) @Max(1440) minutes!: number;
   @Transform(toBool) @IsBoolean() required!: boolean;
   @IsOptional() @IsString() @MaxLength(1000) url?: string | null;
+  /** Answer 3310 (14): the help article or policy, for those kinds. */
+  @IsOptional() @IsUUID() refId?: string;
 }
 
 export class ItemUpdateDto {
@@ -418,6 +420,13 @@ export class LearningController {
   setStatus(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CourseStatusDto) {
     ownSession(req);
     return this.learning.setStatus(ctx, this.user(req), id, dto.status, dto.version);
+  }
+
+  // Answer 3310 (14): the published help articles and policies a course can point to.
+  @Get('admin/library')
+  @RequirePermissions('learning.manage')
+  library(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.learning.library(ctx, this.user(req));
   }
 
   @Post('admin/courses/:id/items')
