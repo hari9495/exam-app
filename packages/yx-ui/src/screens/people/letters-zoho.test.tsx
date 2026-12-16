@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { IssuedLettersRegister, type LiveLetters } from './documents';
+import { AcceptDialog } from './live/joining';
 import type { Letter } from './live/types';
 
 // PPL-28 after the Zoho Sign hands-on (answers 3318, 3325, 3327), live with the API's shapes.
@@ -33,5 +34,24 @@ describe('3318 (1) accept-by date', () => {
     expect(within(row(/Arjun Kulkarni/)).queryByText('15 Dec 2026')).toBeNull();
     expect(within(row(/Arjun Kulkarni/)).queryByText('Overdue')).toBeNull();
     expect(within(row(/Meera Pillai/)).queryByText('Overdue')).toBeNull();
+  });
+});
+
+describe('3318 (2) the acceptance code by text message', () => {
+  const dialog = (via: { channel: string; to: string }) => {
+    const onCode = async () => ({ sent: true, ...via });
+    render(<AcceptDialog letter={L({})} disclosureNeeded={false} onClose={() => {}} onCode={onCode} onSign={async () => {}} />);
+  };
+  it('says the code went to the phone, and where', async () => {
+    dialog({ channel: 'sms', to: '••••••3210' });
+    await ue.click(screen.getByRole('button', { name: 'Send me a code' }));
+    expect(await screen.findByText('Code from your text message')).toBeTruthy();
+    expect(screen.getByText('Sent to ••••••3210.')).toBeTruthy();
+  });
+  it('negative: by email it says email, never a phone', async () => {
+    dialog({ channel: 'email', to: 'm•••@kaveri.in' });
+    await ue.click(screen.getByRole('button', { name: 'Send me a code' }));
+    expect(await screen.findByText('Code from your email')).toBeTruthy();
+    expect(screen.queryByText(/text message/)).toBeNull();
   });
 });

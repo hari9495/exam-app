@@ -238,14 +238,19 @@ export function JoinerPanel(p: JoinerPanelProps) {
 
 // ------------------------------------------------------------------------------------------ letters (person side)
 
-/** The emailed-code acceptance of a letter: the joining portal's accept step (T9-01) and My letters. */
+/**
+ * The one-time-code acceptance of a letter: the joining portal's accept step (T9-01) and My letters. The code goes by
+ * email, or by text message when the company chose that (answer 3318 (2)): `onCode` answers which, and where to.
+ */
 export function AcceptDialog({ letter, disclosureNeeded, onClose, onCode, onSign }: { letter: Letter; disclosureNeeded: boolean; onClose: () => void; onCode: () => Promise<unknown>; onSign: (x: { code: string; accept: boolean; disclosureAccepted: boolean }) => Promise<unknown> }) {
   const [disclosure, setDisclosure] = useState(!disclosureNeeded);
   const [accept, setAccept] = useState(false);
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
+  const [via, setVia] = useState<{ text: boolean; to: string | null }>({ text: false, to: null });
   const [sendError, setSendError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
+  const from = via.text ? 'your text message' : 'your email';
   return (
     <ConfirmDialog
       open
@@ -280,7 +285,7 @@ export function AcceptDialog({ letter, disclosureNeeded, onClose, onCode, onSign
         </InlineAlert>
       )}
       {sent ? (
-        <FormField id="ac-code" label="Code from your email" required error={tried && code.length !== 6 ? 'Enter the 6-digit code from your email.' : null}>
+        <FormField id="ac-code" label={`Code from ${from}`} required helper={via.to ? `Sent to ${via.to}.` : undefined} error={tried && code.length !== 6 ? `Enter the 6-digit code from ${from}.` : null}>
           <CodeField value={code} onChange={setCode} />
         </FormField>
       ) : (
@@ -288,7 +293,8 @@ export function AcceptDialog({ letter, disclosureNeeded, onClose, onCode, onSign
           <Button
             onClick={async () => {
               try {
-                await onCode();
+                const r = (await onCode()) as { channel?: string; to?: string } | undefined;
+                setVia({ text: r?.channel === 'sms', to: r?.to ?? null });
                 setSent(true);
               } catch (e) {
                 setSendError(errorText(e));

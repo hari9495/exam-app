@@ -185,4 +185,52 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     await letters.acceptSweep(addDays(today, 6));
     expect(await audits('letter.reminded', ids.plain)).toBe(0);
   });
+
+  // ------------------------------------------------------------------------------------------ 3318 (2) code by SMS
+
+  it('3318 (2) the code goes by text message to the verified mobile when the company chose it; never kept in plain text', async () => {
+    const mobile = `+9198${String(Number.parseInt(run.slice(0, 6), 16) % 100_000_000).padStart(8, '0')}`;
+    await sys((tx) => tx.user.update({ where: { id: users.emp }, data: { mobileNumber: mobile, mobileVerifiedAt: new Date() } }));
+    // Email stays the default.
+    await noCooldown();
+    expect((await api('emp', 'post', `/letters/${ids.plain}/sign/code`).expect(200)).body).toMatchObject({ channel: 'email' });
+    await setting('letters.accept.code_channel', 'sms');
+    await noCooldown();
+    email.send.mockClear();
+    const sent = (await api('emp', 'post', `/letters/${ids.plain}/sign/code`).expect(200)).body;
+    expect(sent).toEqual({ sent: true, channel: 'sms', to: `••••••${mobile.slice(-4)}` });
+    const text = texts.at(-1)!;
+    expect(text).toMatchObject({ to: mobile, channel: 'sms', organizationId: org.A.id });
+    expect(email.send.mock.calls.some(([m]) => /^\d{6}/.test(m.subject))).toBe(false);
+    // The store keeps a keyed hash, never the code.
+    const kept = await redis.hgetall(`letter-sign:${org.A.id}:${ids.plain}:${ids.person}`);
+    expect(kept.channel).toBe('sms');
+    expect(Object.values(kept)).not.toContain(text.code);
+    // Negative: a wrong code is refused; the right one accepts, and the evidence says it went by text message.
+    const wrong = text.code === '000000' ? '111111' : '000000';
+    await api('emp', 'post', `/letters/${ids.plain}/sign`).send({ code: wrong, accept: true, disclosureAccepted: true }).expect(401);
+    await api('emp', 'post', `/letters/${ids.plain}/sign`).send({ code: text.code, accept: true, disclosureAccepted: true }).expect(200);
+    const sr = await inOrg('A', (tx) => tx.signatureRequest.findFirstOrThrow({ where: { letterIssueId: ids.plain } }));
+    expect(sr.evidence).toMatchObject({ channel: 'sms' });
+    // Negative: no verified mobile (Ravi) means email, even with the setting on.
+    const other = await issue(ids.person2, ids.tpl);
+    await noCooldown();
+    expect((await api('emp2', 'post', `/letters/${other.id}/sign/code`).expect(200)).body).toMatchObject({ channel: 'email' });
+    ids.ravi = other.id;
+  });
+
+  it('3318 (2) negative: too many wrong tries burn the code (the same limits as every one-time code), and resends are limited', async () => {
+    const l = await issue(ids.person, ids.tpl);
+    await noCooldown();
+    await api('emp', 'post', `/letters/${l.id}/sign/code`).expect(200);
+    const right = texts.at(-1)!.code;
+    const wrong = right === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) await api('emp', 'post', `/letters/${l.id}/sign`).send({ code: wrong, accept: true }).expect(401);
+    await api('emp', 'post', `/letters/${l.id}/sign`).send({ code: right, accept: true }).expect(401);
+    expect((await letter(l.id)).acceptedAt).toBeNull();
+    // An immediate second send waits for the resend cooldown.
+    await api('emp', 'post', `/letters/${l.id}/sign/code`).expect(429);
+    ids.burned = l.id;
+    await setting('letters.accept.code_channel', 'email');
+  });
 });

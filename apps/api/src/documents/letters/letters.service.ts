@@ -1239,24 +1239,34 @@ export class LettersService implements OnModuleInit {
 
   private otpKey = (org: string, letterId: string, personId: string) => `letter-sign:${org}:${letterId}:${personId}`;
 
-  /** Step 1 for an employee in the app: a one-time code to their email. */
+  /**
+   * Step 1 for an employee in the app: a one-time code to their email or, when the company chose text messages (answer
+   * 3318 (2)), to their verified mobile (email when they have none or no text can go to the company now).
+   */
   async signCode(ctx: TenantContext, user: ScopeUser, id: string, ip: string | null) {
     const v = await this.viewer(user);
-    const { email, personId, org } = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    const { email, personId, org, mobile } = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const own = await ownOf(tx, c, v);
       const l = await tx.letterIssue.findFirst({ where: { organizationId: c.organizationId, id, personId: own.personId ?? undefined } });
       if (!own.personId || !l) throw new NotFoundException('No such letter.');
-      const u = await tx.user.findFirstOrThrow({ where: { organizationId: c.organizationId, id: v.userId! }, select: { email: true } });
-      return { email: u.email, personId: own.personId, org: c.organizationId };
+      const u = await tx.user.findFirstOrThrow({ where: { organizationId: c.organizationId, id: v.userId! }, select: { id: true, email: true, mobileNumber: true, mobileVerifiedAt: true } });
+      const bySms = u.mobileNumber && u.mobileVerifiedAt && (await settingFor(tx, c, 'letters.accept.code_channel', { legalEntityId: l.legalEntityId })) === 'sms';
+      return { email: u.email, personId: own.personId, org: c.organizationId, mobile: bySms ? { to: u.mobileNumber!, userId: u.id } : null };
     });
-    return this.sendCode(org, id, personId, email, ip);
+    return this.sendCode(org, id, personId, email, ip, mobile && (await this.otp.channelAvailable('sms', org)) ? mobile : null);
   }
 
-  async sendCode(org: string, letterId: string, personId: string, email: string, ip: string | null) {
+  /** The code itself is never logged or stored: the OTP store keeps only its keyed hash, with the channel it went by. */
+  async sendCode(org: string, letterId: string, personId: string, email: string, ip: string | null, sms: { to: string; userId: string } | null = null) {
     await this.otp.reserveSend(`letter-sign:${org}:${personId}`, ip);
-    const code = await this.otp.issue(this.otpKey(org, letterId, personId), { email });
+    const code = await this.otp.issue(this.otpKey(org, letterId, personId), { email, channel: sms ? 'sms' : 'email' });
+    if (sms) {
+      // No email fallback: the evidence must say truly how the code went (a text that cannot go is never offered).
+      this.otp.deliver('sms', sms.to, code, 'mfa', org, { userId: sms.userId });
+      return { sent: true, channel: 'sms' as const, to: `${'•'.repeat(6)}${sms.to.slice(-4)}` };
+    }
     this.otp.deliver('email', email, code, 'mfa', org, { userId: '' });
-    return { sent: true, to: email.replace(/^(.).*(@.*)$/, '$1•••$2') };
+    return { sent: true, channel: 'email' as const, to: email.replace(/^(.).*(@.*)$/, '$1•••$2') };
   }
 
   async sign(ctx: TenantContext, user: ScopeUser, id: string, dto: { code: string; accept: boolean; disclosureAccepted?: boolean }, meta: { ip: string | null; device: string | null; assurance: string }) {
@@ -1284,6 +1294,8 @@ export class LettersService implements OnModuleInit {
     });
     const data = await this.otp.check(this.otpKey(org, id, personId), dto.code);
     if (!data) throw new UnauthorizedException('That code is not right or has expired. Ask for a new one.');
+    // Answer 3318 (2): the evidence and the certificate page say which way the code went.
+    if (data.channel === 'sms') ev = { ...ev, channel: 'sms' };
     const at = new Date();
     const pdf = await this.tenantPrisma.forTenant(ctx, (tx) => this.fileBytes(tx, org, l.fileId!));
     const copy = await acceptanceCopy(pdf, { title: l.title, referenceNo: l.referenceNo!, letterSha256: l.sha256!, who: ev.who, at: at.toISOString(), channel: ev.channel === 'email' ? 'email' : 'text message', ip: ev.ip, device: ev.device, assurance: ev.assurance });

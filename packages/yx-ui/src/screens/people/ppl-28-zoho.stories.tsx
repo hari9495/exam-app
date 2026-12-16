@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ToastProvider } from '../../components/notify';
+import { userEvent, within } from 'storybook/test';
 import { IssuedLettersRegister, type LiveLetters } from './documents';
+import { AcceptDialog } from './live/joining';
 import type { Letter } from './live/types';
 
 // PPL-28 after the Zoho Sign hands-on (answers 3318, 3325, 3327): letters waiting for acceptance with their accept-by
@@ -18,3 +20,12 @@ const WAITING_ROWS: Letter[] = [
 const live = (over: Partial<LiveLetters> = {}): LiveLetters => ({ state: 'ready', onRetry: () => {}, rows: WAITING_ROWS, verifyUrl: (c) => `https://verify.example/${c}`, onDownload: () => {}, ...over });
 
 export const Waiting: S = { name: 'Live · accept-by dates, one overdue, one accepted', render: () => <ToastProvider><IssuedLettersRegister rows={[]} live={live()} /></ToastProvider> };
+
+/** Answer 3318 (2): the company sends the acceptance code by text message to the verified mobile. */
+export const CodeByText: S = {
+  name: 'Me · accept a letter, code sent by text message',
+  render: () => <AcceptDialog letter={WAITING_ROWS[0]} disclosureNeeded={false} onClose={() => {}} onCode={async () => ({ sent: true, channel: 'sms', to: '••••••3210' })} onSign={async () => {}} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'Send me a code' }));
+  },
+};
