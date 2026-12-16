@@ -29,6 +29,10 @@
 .yx-button[data-size="lg"] { height: var(--yx-control-lg); padding: 0 var(--yx-space-5); }
 /* Border and padding count inside the 100%, so a full-width button never sticks out of its card or phone frame. */
 .yx-button[data-full] { width: 100%; box-sizing: border-box; }
+/* Phone: a label that no longer fits (large text, answer 3350) wraps inside a taller button instead of leaving the screen. */
+@media (max-width: 767px) {
+  .yx-button, .yx-button[data-size="sm"], .yx-button[data-size="lg"] { height: auto; min-height: var(--yx-control-md); white-space: normal; overflow-wrap: anywhere; padding-block: var(--yx-space-1); }
+}
 
 .yx-button[data-variant="primary"] {
   background: var(--yx-button-primary-bg);

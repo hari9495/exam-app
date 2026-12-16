@@ -193,6 +193,15 @@
     --yx-target-min: 44px;
   }
 }
+/* Touch tablets use the desk shell at desk text size, but a finger still needs 44 px targets (answer 3350). */
+@media (pointer: coarse) {
+  :root {
+    --yx-control-sm: 44px;
+    --yx-control-md: 44px;
+    --yx-control-lg: 44px;
+    --yx-target-min: 44px;
+  }
+}
 
 /* reduce motion (§7) */
 @media (prefers-reduced-motion: reduce) {

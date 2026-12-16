@@ -4,6 +4,7 @@ import {
   MobileAnnouncementScreen,
   MobileAppLockScreen,
   MobileOfflineCheckInScreen,
+  MobileThisPhoneScreen,
   MobileExpensesScreen,
   MobileFirstRunScreen,
   MobileHomeScreen,
@@ -32,8 +33,8 @@ export const FirstRunNotifications: S = { name: 'MOB-01 First run · notificatio
 export const FirstRunDevice: S = { name: 'MOB-01 First run · device binding (restricted staff)', render: () => <MobileFirstRunScreen step="device" restricted /> };
 // Answer 3347 (store app): the device step's other states, the app lock and the offline check-in.
 export const FirstRunDeviceWaiting: S = { name: 'MOB-01 First run · device link · waiting for HR', render: () => <MobileFirstRunScreen step="device" restricted link="waiting" /> };
-export const FirstRunDeviceApproved: S = { name: 'MOB-01 First run · device link · approved', render: () => <MobileFirstRunScreen step="device" restricted link="approved" /> };
-export const FirstRunDeviceLost: S = { name: 'MOB-01 First run · device link · phone reported lost', render: () => <MobileFirstRunScreen step="device" restricted link="lost" /> };
+export const ThisPhoneLinked: S = { name: 'Time · this phone · linked for check-in', render: () => <MobileThisPhoneScreen link="approved" /> };
+export const ThisPhoneLost: S = { name: 'Time · this phone · reported lost', render: () => <MobileThisPhoneScreen link="lost" /> };
 export const AppLock: S = { name: 'Store app · biometric unlock', render: () => <MobileAppLockScreen /> };
 export const AppLockFailed: S = { name: 'Store app · biometric unlock · not recognised', render: () => <MobileAppLockScreen failed /> };
 export const OfflineCheckIn: S = { name: 'Store app · offline check-in · waiting to sync', render: () => <MobileOfflineCheckInScreen /> };

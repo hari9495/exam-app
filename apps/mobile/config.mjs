@@ -29,6 +29,8 @@ export function appConfig(env) {
       // The DeviceKey plugin answers only pages of these origins (checked natively on every call).
       DeviceKey: { appOrigin: app.origin, apiOrigin: api.origin },
       StatusBar: { overlaysWebView: true },
+      // The offline check-in queue is SQLCipher-encrypted; its passphrase is kept in the Android Keystore / iOS Keychain.
+      CapacitorSQLite: { androidIsEncryption: true, iosIsEncryption: true, iosKeychainPrefix: 'yukthix' },
     },
   };
 }

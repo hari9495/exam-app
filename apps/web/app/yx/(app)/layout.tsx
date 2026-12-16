@@ -9,6 +9,7 @@ import { Bell, CalendarClock, Languages, Laptop, ShieldCheck, UserCheck } from '
 import { AccessibilityMenu, applyTerms, Button, CommandPalette, InlineAlert, NoticeBar, NotificationCentre, ProfileMenu, ScopePicker, ShortcutHelp, shortcutGroups, Spinner, TermsProvider, ToastProvider, useAccessibility, useCommandPaletteShortcut, useShortcutHelp, useToast, type Terms } from '@yukthix/ui';
 import { useAppearance, type MfaStatus } from '@yukthix/ui/auth';
 import { AvailabilityState, DesktopFrame, PALETTE_PLACEHOLDER, SCREEN_RAIL, type AreaId } from '@yukthix/ui/frame';
+import { AppLockGate, linkLater, useAppLockSetting, useQueueSync, useStoreAppDevice } from '../../../lib/yx-store-app';
 import { downForMaintenance } from '../../../lib/yx-availability';
 import { ContainedBanner } from '@yukthix/ui/console';
 import type { LegalEntity } from '@yukthix/ui/org';
@@ -117,6 +118,11 @@ function Frame({ children }: { children: React.ReactNode }) {
   const phone = usePhone();
   // T2-H (answer 2928): the first-run steps on a person's first phone sign-in (never in a support or acting session).
   const firstRun = usePhoneFirstRun(phone === true && !actingSuperAdmin && !impersonating);
+  // Answer 3347: in the store app, a phone not linked for check-in sees the first-run "This phone" step again.
+  const storeDevice = useStoreAppDevice();
+  const appLockSetting = useAppLockSetting();
+  // Answer 3347 (b): the phone's saved check-ins are sent when the app opens, comes back or the network returns.
+  useQueueSync();
   const [helpOpen, setHelpOpen] = useState(false);
   // T2-G 84a (answer 2743): the company's own words for department, grade and the rest, on every screen and in the menu.
   // T2-G 84b: and the reader's screen language (Hindi or English; English for every word not yet in Hindi).
@@ -358,7 +364,10 @@ function Frame({ children }: { children: React.ReactNode }) {
   const account = accountLinks({ support, employee }).map((l) => ({ label: accountWord(l.id, l.label), icon: ICON[l.id as keyof typeof ICON], onSelect: () => go(l.href) }));
   const profileHref = meHref('profile') ?? '/profile';
 
+  // Answer 3347: the store app opens locked (and locks again after the timeout) until the phone's fingerprint or face
+  // check passes; the gate sits around every page, so a deep link or a notification tap opens behind it.
   return (
+    <AppLockGate setting={appLockSetting} company="YukthiX" onSignOut={() => logout().then((to) => router.push(to))}>
     <NextIntlClientProvider locale={locale} messages={messages} timeZone="Asia/Kolkata">
     <YxI18nProvider locale={locale}>
     <TermsProvider terms={terms}>
@@ -446,13 +455,14 @@ function Frame({ children }: { children: React.ReactNode }) {
         {downForMaintenance(availability.data?.maintenance, availability.isError) ? (
           <AvailabilityState kind="maintenance" feature="YukthiX" until={new Date(availability.data!.maintenance!.endsAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} action={null} />
         ) : (
-          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <ModuleOff module={moduleOfHref(pathname)!} modules={companyModules.data?.modules ?? []} /> : firstRun.data?.show ? <PhoneFirstRun /> : firstRun.isLoading ? <Spinner label="Loading" size="md" /> : children}</YxNavContext.Provider>
+          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <ModuleOff module={moduleOfHref(pathname)!} modules={companyModules.data?.modules ?? []} /> : firstRun.data?.show || (storeDevice?.state === 'unlinked' && !linkLater()) ? <PhoneFirstRun link={storeDevice} /> : firstRun.isLoading ? <Spinner label="Loading" size="md" /> : children}</YxNavContext.Provider>
         )}
       </YxPageHelp>
     </DesktopFrame>
     </TermsProvider>
     </YxI18nProvider>
     </NextIntlClientProvider>
+    </AppLockGate>
   );
 }
 

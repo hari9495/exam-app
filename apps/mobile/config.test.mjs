@@ -12,6 +12,8 @@ test('our origin only, no cleartext, the plugin told both origins', () => {
   assert.equal(c.server.cleartext, false);
   assert.equal(c.android.allowMixedContent, false);
   assert.deepEqual(c.plugins.DeviceKey, { appOrigin: 'https://app.example.test', apiOrigin: 'https://api.example.test' });
+  assert.equal(c.android.webContentsDebuggingEnabled, false);
+  assert.equal(c.plugins.CapacitorSQLite.androidIsEncryption, true); // the offline queue is encrypted
 });
 
 test('refuses http, paths, wildcards and missing origins', () => {

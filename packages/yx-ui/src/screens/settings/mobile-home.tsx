@@ -2,6 +2,7 @@
 // Flows that are TIM / PAY / PLT screen IDs are only linked from here (built by those areas).
 import { useState, type ReactNode } from 'react';
 import {
+  ArrowLeft,
   Bell,
   CalendarDays,
   Camera,
@@ -46,6 +47,7 @@ import { BottomSheet } from '../../components/overlay';
 import { FileUpload } from '../../components/upload';
 import { DatePicker } from '../../components/date';
 import { useToast } from '../../components/notify';
+import { StepDots } from '../portals/portals-kit';
 import { BackButton, MCard, MList, MPin, MRow, MSection, Segment } from './mobile-kit';
 import './settings.css';
 import { useYxT } from '../../i18n';
@@ -91,10 +93,9 @@ export interface LiveDeviceLink {
 }
 
 /** The "This phone" step, sample and live alike (MOB-01 device binding, with the waiting, approved and lost states). */
-function DeviceLinkStep({ link, restricted, model, sub, busy, onLink, onWithdraw, onNext, skip }: { link: DeviceLinkState; restricted: boolean; model: string; sub: string; busy?: boolean; onLink?: () => void; onWithdraw?: () => void; onNext?: () => void; skip?: ReactNode }) {
+function DeviceLinkStatus({ link, restricted, model, sub }: { link: DeviceLinkState; restricted: boolean; model: string; sub: string }) {
   return (
     <>
-      <h2 className="yx-m-card__title">{link === 'lost' ? 'This phone cannot check in' : 'Use this phone for check-in'}</h2>
       {link === 'unlinked' &&
         (restricted ? (
           <InlineAlert tone="warning" title="Your company links check-in to one phone">
@@ -121,6 +122,15 @@ function DeviceLinkStep({ link, restricted, model, sub, busy, onLink, onWithdraw
       <MCard>
         <MRow nav={false} icon={Smartphone} title={`This phone · ${model}`} sub={sub} end={link === 'waiting' ? <Badge tone="info">Waiting</Badge> : link === 'approved' ? <Badge tone="success">Linked</Badge> : link === 'lost' ? <Badge tone="danger">Lost</Badge> : undefined} />
       </MCard>
+    </>
+  );
+}
+
+function DeviceLinkStep({ link, restricted, model, sub, busy, onLink, onWithdraw, onNext, skip }: { link: DeviceLinkState; restricted: boolean; model: string; sub: string; busy?: boolean; onLink?: () => void; onWithdraw?: () => void; onNext?: () => void; skip?: ReactNode }) {
+  return (
+    <>
+      <h2 className="yx-m-card__title">{link === 'lost' ? 'This phone cannot check in' : 'Use this phone for check-in'}</h2>
+      <DeviceLinkStatus link={link} restricted={restricted} model={model} sub={sub} />
       <MPin>
         {link === 'unlinked' && (
           <Button variant="primary" fullWidth loading={busy} onClick={onLink}>
@@ -148,6 +158,23 @@ function DeviceLinkStep({ link, restricted, model, sub, busy, onLink, onWithdraw
   );
 }
 
+/** Answer 3353: "This phone" once signed in (linked, or reported lost), inside the app shell under Time. */
+export interface LiveThisPhone {
+  state: DeviceLinkState;
+  restricted: boolean;
+  model: string;
+  sub: string;
+  onBack: () => void;
+}
+
+export function MobileThisPhoneScreen({ link = 'approved', live }: { link?: DeviceLinkState; live?: LiveThisPhone }) {
+  return (
+    <PhoneFrame tab="time" title="This phone" back={live ? <IconButton icon={ArrowLeft} label="Back to Time" onClick={live.onBack} /> : <BackButton label="Back to Time" />}>
+      <DeviceLinkStatus link={live?.state ?? link} restricted={live?.restricted ?? true} model={live?.model ?? 'Redmi Note 13'} sub={live?.sub ?? 'Android 15 · added 29 Sep 2026'} />
+    </PhoneFrame>
+  );
+}
+
 const LIVE_STEPS = ['language', 'notifications', 'device', 'install'] as const;
 
 function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
@@ -172,10 +199,9 @@ function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
   const next = () => (i + 1 < steps.length ? setI(i + 1) : live.onDone('completed'));
   const skip = <Button fullWidth disabled={busy} onClick={() => void go(() => live.onDone('skipped'), () => undefined)}>Skip setting up</Button>;
   return (
-    <PhoneFrame tab="home" title={live.company} hideTabs>
-      <p className="yx-m-muted">
-        Step {i + 1} of {steps.length} · {step === 'language' ? 'Language' : step === 'notifications' ? 'Notifications' : step === 'device' ? 'This phone' : 'Add to home screen'}
-      </p>
+    // Answer 3353: the MOB-01 first-run header (back, step dots) and the action area at the bottom.
+    <PhoneFrame tab="home" title="Set up the app" hideTabs back={i > 0 ? <IconButton icon={ArrowLeft} label="Back" disabled={busy} onClick={() => setI(i - 1)} /> : undefined}>
+      <StepDots steps={steps.map((s) => FIRST_RUN.find((f) => f.id === s)!.label)} current={i} />
       {failed && <InlineAlert tone="danger" title="Not saved">{failed}</InlineAlert>}
       {step === 'language' && live.language && (
         <>
@@ -266,10 +292,8 @@ function SampleFirstRunScreen({ step, otpError, restricted, link }: { step: Firs
   const [lang, setLang] = useState('English');
   const idx = FIRST_RUN.findIndex((s) => s.id === step);
   return (
-    <PhoneFrame tab="home" title={COMPANY.shortName} hideTabs>
-      <p className="yx-m-muted">
-        Step {idx + 1} of {FIRST_RUN.length} · {FIRST_RUN[idx].label}
-      </p>
+    <PhoneFrame tab="home" title="Set up the app" hideTabs back={idx > 0 ? <BackButton /> : undefined}>
+      <StepDots steps={FIRST_RUN.map((f) => f.label)} current={idx} />
       {step === 'otp' && (
         <>
           <h2 className="yx-m-card__title">Sign in with your mobile number</h2>
@@ -402,7 +426,8 @@ export function MobileOfflineCheckInScreen({ queue = OFFLINE_QUEUE, maxHours = 7
   const next: 'in' | 'out' = last?.kind === 'in' ? 'out' : 'in';
   const old = queue.filter((q) => q.tooOld);
   return (
-    <PhoneFrame tab="time" title="Check in" hideTabs>
+    // Answer 3353: inside the app shell (header and tab bar, Time active).
+    <PhoneFrame tab="time" title="Check in">
       <InlineAlert tone="warning" title="You are offline">
         Check-ins are saved on this phone and sent when you are back online. Send them within {maxHours} hours.
       </InlineAlert>
@@ -535,7 +560,8 @@ export function MobileHomeScreen({ manager, defaultSegment = 'me', todos = TODOS
             </MCard>
           </MSection>
           <MSection title="Celebrations">
-            <div className="yx-m-strip">
+            {/* Scrolls sideways, so it takes keyboard focus (axe scrollable-region-focusable). */}
+            <div className="yx-m-strip" role="region" aria-label="Celebrations" tabIndex={0}>
               {[
                 ['Meera Iyer', 'Birthday'],
                 ['Imran Qureshi', '5 years'],
@@ -602,7 +628,7 @@ function LiveMobileHomeBody({ live, state, seg, setSeg }: { live: LiveMobileHome
           </MSection>
           {(live.celebrations?.length ?? 0) > 0 && (
             <MSection title={t('celebrations')}>
-              <div className="yx-m-strip">
+              <div className="yx-m-strip" role="region" aria-label={t('celebrations')} tabIndex={0}>
                 {live.celebrations!.map((c) => (
                   <div key={c.id}>
                     <Avatar name={c.name} size={40} />

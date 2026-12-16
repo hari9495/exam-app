@@ -68,7 +68,6 @@
     "portals: StatusPageScreen",
     "portals: TrainerPortalScreen",
     "portals: VendorPortalScreen",
-    "settings: MobileAppLockScreen",
     "settings: MobileOfflineCheckInScreen",
     "settings: MobileRewardsScreen"
   ],

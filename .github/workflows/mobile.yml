@@ -85,15 +85,19 @@ jobs:
           # Placeholder origins for a test build; the store build gets the real ones from the founder.
           YX_APP_ORIGIN: https://app.yukthix.test
           YX_API_ORIGIN: https://api.yukthix.test
-        run: npx cap sync android
-      - name: Build the debug APK
-        working-directory: apps/mobile/android
-        run: ./gradlew --no-daemon assembleDebug
-      - name: APK size (budget 30 MB)
         run: |
-          apk=apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          size=$(stat -c %s "$apk"); echo "APK bytes: $size"
+          node offline/build.mjs
+          npx cap sync android
+      - name: Build the debug and release APKs (release unsigned; lint-vital runs here)
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleDebug assembleRelease
+      - name: Release APK size (budget 30 MB; the debug APK is always bigger)
+        run: |
+          apk=$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -1)
+          size=$(stat -c %s "$apk"); echo "Release APK bytes: $size"
           test "$size" -lt 31457280
+      - name: Release APK trusts system CAs only
+        run: node apps/mobile/scripts/check-release-network.mjs "$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -1)" "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2"
       - name: MobSF static scan of our sources
         run: |
           pipx run mobsfscan==0.4.3 --json -o mobsfscan.json apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main || true

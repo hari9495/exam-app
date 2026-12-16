@@ -2,13 +2,13 @@
 // their side, and with text at 200%. Per story and size: nothing scrolls sideways or pokes out of the window, no text is
 // cut off, every touch target is at least 44 x 44, and axe finds nothing (axe at one phone and one tablet size).
 // Usage (built Storybook served): node scripts/check-phone-matrix.mjs [baseUrl]
-// Results append to test-results/phone-matrix.jsonl (resumable); RECHECK=1 re-runs only the failures.
+// Results append to matrix-results/phone-matrix.jsonl (resumable; not test-results, which Playwright empties); RECHECK=1 re-runs only the failures.
 import { chromium } from '@playwright/test';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const BASE = process.argv[2] ?? 'http://localhost:6007';
-const OUT = process.env.OUT ?? 'test-results/phone-matrix.jsonl';
+const OUT = process.env.OUT ?? 'matrix-results/phone-matrix.jsonl';
 const WORKERS = Number(process.env.WORKERS ?? 2);
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 
@@ -27,7 +27,7 @@ const VIEWS = SIZES.flatMap(([name, w, h]) => [
 const AXE_AT = new Set(['iphone|portrait|1', 'ipad-air|portrait|1']);
 const PICK = (t) => t.startsWith('Screens/Mobile') || t === 'Screens/Time/TIM-12 · Mobile check-in sheet';
 
-mkdirSync('test-results', { recursive: true });
+mkdirSync('matrix-results', { recursive: true });
 if (process.env.RECHECK && existsSync(OUT)) {
   const keep = readFileSync(OUT, 'utf8').split('\n').filter(Boolean).filter((l) => !JSON.parse(l).issues.length);
   writeFileSync(OUT, keep.map((l) => l + '\n').join(''));
@@ -72,7 +72,11 @@ function measure() {
   for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=menuitem], [role=option]')) {
     if (!visible(el) || el.closest('p, li > span, .yx-inline-alert__body') && el.tagName === 'A') continue;
     const target = (el.type === 'checkbox' || el.type === 'radio' || el.getAttribute('role') === 'checkbox' || el.getAttribute('role') === 'radio') ? (el.closest('label') ?? el.parentElement) : el;
-    const r = target.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    // A control may widen its hit area with an absolutely placed ::after (the switch does); count that area.
+    const a = getComputedStyle(el, '::after'), grow = (k) => Math.max(0, -parseFloat(a[k]) || 0);
+    const hit = a.content !== 'none' && a.position === 'absolute' && target === el;
+    const r = hit ? { width: box.width + grow('left') + grow('right'), height: box.height + grow('top') + grow('bottom') } : box;
     if (r.width < 44 - 0.5 || r.height < 44 - 0.5) small.push(`${name(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
   }
   if (small.length) out.push(`targets under 44px (${small.length}): ${small.slice(0, 4).join('; ')}`);

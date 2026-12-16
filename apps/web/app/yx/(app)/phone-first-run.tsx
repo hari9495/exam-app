@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { MobileFirstRunScreen } from '@yukthix/ui/frame';
+import { MobileFirstRunScreen, type LiveDeviceLink } from '@yukthix/ui/frame';
+import { setLinkLater } from '../../../lib/yx-store-app';
 import { LANGUAGE_LABEL, type Language, type MyLanguage } from '@yukthix/ui/global';
 import { apiFetch } from '../../../lib/api-client';
 import { useAuth } from '../../../lib/auth-context';
@@ -23,7 +24,7 @@ export function usePhoneFirstRun(enabled: boolean) {
 // T2-H (answer 2928): the first-run steps on a person's first phone sign-in (language, notifications and push, add to
 // Home Screen); sign-in by code and phone linking are skipped. Finished or skipped is saved on the server, so it follows
 // the person to every phone. Language and push use Me › Language's and Notification preferences' own calls.
-export function PhoneFirstRun() {
+export function PhoneFirstRun({ link }: { link?: LiveDeviceLink } = {}) {
   const { accessToken } = useAuth();
   const token = accessToken ?? undefined;
   const qc = useQueryClient();
@@ -60,7 +61,10 @@ export function PhoneFirstRun() {
             setPrompt(null);
           },
         },
+        // Answer 3347: in the store app, the "This phone" step (link it for check-in with its own key).
+        ...(link ? { device: link } : {}),
         onDone: async (status) => {
+          setLinkLater();
           await apiFetch('/help/tours/phone-first-run', { method: 'PUT', body: JSON.stringify({ status }) }, token);
           qc.setQueryData(['help', 'phone-first-run'], { show: false, status });
         },
