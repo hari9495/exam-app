@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { CustomButtonBar, CustomButtonsScreen, type CustomButton } from './custom-buttons-screens';
+import { DesktopFrame } from '../_kit/frames';
 
 // PLT-66 · Custom buttons (answer 3332): Settings › Custom buttons, and the buttons on a record page.
 const meta: Meta = { title: 'Screens/Platform/PLT-66 · Custom buttons', parameters: { layout: 'padded' } };
@@ -22,6 +23,15 @@ const buttons: CustomButton[] = [
 const wait = async () => undefined;
 
 export const List: Story = { render: () => <CustomButtonsScreen on buttons={buttons} workflows={workflows} profiles={profiles} onSave={wait} onRemove={wait} /> };
+// Rule 1278 x 635 (CI page-fit): in the app frame, with many buttons and both notes, the list scrolls inside; the page does not.
+export const InTheAppManyButtons: Story = {
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <DesktopFrame area="settings" panelTitle="Settings" panel={[{ items: [{ label: 'Custom buttons', active: true }] }]}>
+      <CustomButtonsScreen on={false} buttons={Array.from({ length: 24 }, (_, i) => ({ ...buttons[i % 2], id: `b${i}`, label: `${buttons[i % 2].label} ${i + 1}` }))} workflows={[]} profiles={profiles} onSave={wait} onOpenWorkflows={() => undefined} />
+    </DesktopFrame>
+  ),
+};
 export const SwitchedOff: Story = { render: () => <CustomButtonsScreen on={false} buttons={buttons} workflows={workflows} profiles={profiles} onSave={wait} /> };
 export const Empty: Story = { render: () => <CustomButtonsScreen on buttons={[]} workflows={workflows} profiles={profiles} onSave={wait} /> };
 export const NoManualWorkflow: Story = { render: () => <CustomButtonsScreen on buttons={[]} workflows={[]} profiles={profiles} onSave={wait} onOpenWorkflows={() => undefined} /> };

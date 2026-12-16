@@ -15,7 +15,7 @@ import { TextArea, TextField } from '../../components/inputs';
 import { ConfirmDialog } from '../../components/overlay';
 import { MultiSelect, Select } from '../../components/select';
 import { Switch } from '../../components/choice';
-import { PageHeader } from '../../components/shell';
+import { FillPage, PageHeader } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { useToastIfAny } from '../../components/notify';
 
@@ -65,7 +65,8 @@ export function CustomButtonsScreen({ state = 'ready', onRetry, on, buttons, wor
     { key: 'active', header: 'Status', value: (b) => (b.active ? 'On' : 'Off'), render: (b) => <Badge tone={b.active ? 'success' : 'neutral'}>{b.active ? 'On' : 'Off'}</Badge> },
   ];
   return (
-    <div className="yxp-stack">
+    // Rule 1278 x 635: the header and notes stay put; the list scrolls inside the page.
+    <FillPage>
       <PageHeader
         title="Custom buttons"
         description="Buttons on record pages that start a workflow for that record."
@@ -92,7 +93,7 @@ export function CustomButtonsScreen({ state = 'ready', onRetry, on, buttons, wor
         empty={<EmptyState compact icon={<Icon icon={MousePointerClick} />} title="No custom buttons yet." description="Add one to start a workflow from a record page." />}
       />
       {editing && <ButtonDrawer key={editing === 'new' ? 'new' : editing.id} button={editing === 'new' ? null : editing} workflows={workflows} profiles={profiles} onSave={onSave!} onRemove={onRemove} onClose={() => setEditing(null)} />}
-    </div>
+    </FillPage>
   );
 }
 
