@@ -14279,6 +14279,7 @@ model EngPost {
   ackRequired   Boolean   @default(false) @map("ack_required")
   ackDueOn      DateTime? @map("ack_due_on") @db.Date
   pinned        Boolean   @default(false)
+  pinnedUntil   DateTime? @map("pinned_until") @db.Date
   state         String    @default("published") @db.VarChar(10)
   publishAt     DateTime  @default(now()) @map("publish_at") @db.Timestamptz(3)
   notifiedAt    DateTime? @map("notified_at") @db.Timestamptz(3)
@@ -14290,6 +14291,14 @@ model EngPost {
   pollOptions   Json?     @map("poll_options")
   pollClosesOn  DateTime? @map("poll_closes_on") @db.Date
   votes         EngPollVote[]
+  /// Answer 3319 (1): an event's start, end, venue, seat limit and reply-by day; reminded the day before.
+  eventStartsAt   DateTime? @map("event_starts_at") @db.Timestamptz(3)
+  eventEndsAt     DateTime? @map("event_ends_at") @db.Timestamptz(3)
+  eventVenue      String?   @map("event_venue") @db.VarChar(300)
+  eventSeats      Int?      @map("event_seats")
+  eventReplyBy    DateTime? @map("event_reply_by") @db.Date
+  eventRemindedAt DateTime? @map("event_reminded_at") @db.Timestamptz(3)
+  rsvps           EngEventRsvp[]
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   reads         EngPostRead[]
@@ -14315,8 +14324,30 @@ model EngSpace {
   approval       Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   posts          EngPost[]
+  /// Answer 3319 (5): an interest group is asked for, then approved (active) or declined with a reason.
+  state          String    @default("active") @db.VarChar(10)
+  about          String?   @db.VarChar(300)
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  declineReason  String?   @map("decline_reason") @db.VarChar(300)
+  members        EngSpaceMember[]
 
   @@map("eng_spaces")
+}
+
+/// Answer 3319 (5): who joined an interest group.
+model EngSpaceMember {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  spaceId        String   @map("space_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  joinedAt       DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
+  space          EngSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId], map: "eng_space_members_key")
+  @@index([organizationId, userId], map: "eng_space_members_user_idx")
+  @@map("eng_space_members")
 }
 
 /// Batch G2 item 74 (M09 Q3, Q8; answer 2604): a survey; anonymous unless onboarding or exit; locked at launch.
@@ -14416,6 +14447,71 @@ model EngCelebrationOptout {
 }
 
 /// Batch G2 item 75: one vote per person on a poll.
+/// Answer 3319 (4): an ask-leadership session; questions open and close on its days.
+model EngQaSession {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  title          String   @db.VarChar(150)
+  about          String?  @db.VarChar(1000)
+  opensOn        DateTime @map("opens_on") @db.Date
+  closesOn       DateTime @map("closes_on") @db.Date
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  asks           EngAsk[]
+
+  @@index([organizationId, opensOn(sort: Desc)], map: "eng_qa_sessions_org_idx")
+  @@map("eng_qa_sessions")
+}
+
+/// Answer 3319 (3) and (4): an idea, or a question in a session; no author when posted anonymously.
+model EngAsk {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  kind           String        @db.VarChar(10)
+  sessionId      String?       @map("session_id") @db.Uuid
+  authorUserId   String?       @map("author_user_id") @db.Uuid
+  title          String?       @db.VarChar(150)
+  body           String        @db.VarChar(3000)
+  status         String        @default("new") @db.VarChar(14)
+  reply          String?       @db.VarChar(3000)
+  repliedBy      String?       @map("replied_by") @db.Uuid
+  repliedAt      DateTime?     @map("replied_at") @db.Timestamptz(3)
+  state          String        @default("published") @db.VarChar(10)
+  heldReason     String?       @map("held_reason") @db.VarChar(200)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  session        EngQaSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  votes          EngAskVote[]
+
+  @@index([organizationId, kind, sessionId, createdAt(sort: Desc)], map: "eng_asks_list_idx")
+  @@map("eng_asks")
+}
+
+model EngAskVote {
+  id             String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  askId          String @map("ask_id") @db.Uuid
+  userId         String @map("user_id") @db.Uuid
+  ask            EngAsk @relation(fields: [askId], references: [id], onDelete: Cascade)
+
+  @@unique([askId, userId], map: "eng_ask_votes_key")
+  @@map("eng_ask_votes")
+}
+
+/// Answer 3319 (1): one person's answer to an event.
+model EngEventRsvp {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  postId         String   @map("post_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  answer         String   @db.VarChar(10)
+  answeredAt     DateTime @default(now()) @map("answered_at") @db.Timestamptz(3)
+  post           EngPost  @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId], map: "eng_event_rsvps_key")
+  @@index([organizationId, userId], map: "eng_event_rsvps_user_idx")
+  @@map("eng_event_rsvps")
+}
+
 model EngPollVote {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -16623,6 +16719,13 @@ model LearningCourse {
   skillLevels       Int[]    @default([]) @map("skill_levels") @db.SmallInt
   /// Answer 3300 (11): one of the company's categories (learning.categories).
   category          String?  @db.VarChar(60)
+  /// Answer 3310 (11): items are done in order.
+  itemsInOrder      Boolean  @default(false) @map("items_in_order")
+  /// Answer 3310 (12): shown in the catalogue for self-enrolment; hidden courses are still assigned.
+  inCatalogue       Boolean  @default(true) @map("in_catalogue")
+  /// Answer 3310 (16): who signs the certificate.
+  signatoryName     String?  @map("signatory_name") @db.VarChar(120)
+  signatoryTitle    String?  @map("signatory_title") @db.VarChar(120)
   /// draft · published · retired
   status            String   @default("draft") @db.VarChar(10)
   createdBy         String?  @map("created_by") @db.Uuid
@@ -16640,8 +16743,10 @@ model LearningCourseItem {
   courseId       String   @map("course_id") @db.Uuid
   position       Int
   title          String   @db.VarChar(200)
-  /// pdf · video · link · scorm
+  /// pdf · video · link · scorm · article · policy
   kind           String   @db.VarChar(10)
+  /// Answer 3310 (14): the help article or policy an article or policy item opens.
+  refId          String?  @map("ref_id") @db.Uuid
   minutes        Int      @default(0)
   required       Boolean  @default(true)
   fileId         String?  @map("file_id") @db.Uuid
@@ -16726,6 +16831,10 @@ model LearningEnrolment {
   planStep       Int?      @map("plan_step") @db.SmallInt
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// Answer 3324 (3): when the manager was asked to rate how this person uses the course.
+  managerRatingAskedAt DateTime? @map("manager_rating_asked_at") @db.Timestamptz(3)
+  /// Answer 3310 (10): when the person was reminded that they have not started.
+  notStartedToldAt     DateTime? @map("not_started_told_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   version        Int       @default(1)
@@ -16893,9 +17002,10 @@ model LearningAttendance {
 model LearningFeedback {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
-  sessionId      String   @map("session_id") @db.Uuid
+  /// Null for a course rating or a manager's rating (answers 3310 (15), 3324 (3)).
+  sessionId      String?  @map("session_id") @db.Uuid
   enrolmentId    String   @map("enrolment_id") @db.Uuid
-  /// reaction · check
+  /// reaction · check · course · manager
   kind           String   @db.VarChar(8)
   byUserId       String   @map("by_user_id") @db.Uuid
   overall        Int?     @db.SmallInt
@@ -16907,6 +17017,7 @@ model LearningFeedback {
 
   @@unique([enrolmentId, kind], map: "learning_feedback_once")
   @@index([organizationId, sessionId], map: "learning_feedback_session_idx")
+  @@index([organizationId, enrolmentId], map: "learning_feedback_enrolment_idx")
   @@map("learning_feedback")
 }
 

@@ -4,9 +4,11 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, has, implicitSql, inEntitySql, inScopeSql, tenantWide } from '../access/scope';
-import { JobToday, LEARNING_KEYS, iso, jobsToday, ownEmployee } from './learning-core';
-import { addDays, progressPct, shownStatus, validOn } from './learning-rules';
+import { ANY_ENTITY, JobToday, LEARNING_KEYS, iso, jobsToday, ownEmployee } from './learning-core';
+import { addDays, courseReport, progressPct, shownStatus, validOn } from './learning-rules';
 import { LearningAssignService } from './learning-assign.service';
+import { settingFor } from '../people/probation';
+import { courseRatings } from './learning-feedback.service';
 
 // LRN-08 Compliance dashboard (learning.report.view, people in scope): mandatory courses by department, the share of
 // assigned people with a valid completion (an expired certificate is not valid), who is overdue, what expires in 30
@@ -132,6 +134,57 @@ export class LearningReportsService {
     });
   }
 
+  /**
+   * Answer 3310 (9): one course's report for people in the reader's scope (learning.report.view): status counts,
+   * average progress, each item's completions, the started-to-completed funnel, and each person's row.
+   */
+  private async courseRows(tx: Tx, c: CompanyContext, v: Viewer, courseId: string, today: string) {
+    const course = await tx.learningCourse.findFirst({ where: { organizationId: c.organizationId, id: courseId }, select: { id: true, title: true } });
+    if (!course) throw new NotFoundException('No such course.');
+    const people = await this.inScope(tx, c, v, today, null);
+    const byId = new Map(people.map((p) => [p.employeeId, p]));
+    const all = byId.size ? await tx.learningEnrolment.findMany({ where: { organizationId: c.organizationId, courseId, employeeId: { in: [...byId.keys()] } }, orderBy: { createdAt: 'asc' } }) : [];
+    const latest = [...new Map(all.map((e) => [e.employeeId, e])).values()];
+    const items = await tx.learningCourseItem.findMany({ where: { organizationId: c.organizationId, courseId }, orderBy: { position: 'asc' }, select: { id: true, title: true, required: true } });
+    const progress = latest.length ? await tx.learningItemProgress.findMany({ where: { organizationId: c.organizationId, enrolmentId: { in: latest.map((e) => e.id) } }, select: { enrolmentId: true, itemId: true } }) : [];
+    const rows = latest.map((e) => ({ e, p: byId.get(e.employeeId)!, status: e.status, dueOn: iso(e.dueOn), done: progress.filter((x) => x.enrolmentId === e.id).map((x) => x.itemId) }));
+    return { course, rows, report: courseReport(rows, items, today), ratings: await courseRatings(tx, c, latest.map((e) => e.id)) };
+  }
+
+  async courseReport(ctx: TenantContext, user: ScopeUser, courseId: string) {
+    const v = await this.reporter(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const today = todayIst();
+      const { course, rows, report, ratings } = await this.courseRows(tx, c, v, courseId, today);
+      await audit(tx, c, 'learning.report.viewed', 'learning_course', courseId, { report: 'course' });
+      const { progress, ...totals } = report;
+      return {
+        course,
+        ...totals,
+        // Answers 3310 (15), 3324 (3): learners' course rating (no names) and each manager's rating.
+        courseRating: ratings.course,
+        people: rows
+          .map((r) => ({ employeeId: r.e.employeeId, name: r.p.name, department: r.p.department, status: shownStatus(r, today), progress: progress(r), dueOn: r.dueOn, completedOn: iso(r.e.completedAt), managerRating: ratings.manager.get(r.e.id) ?? null }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      };
+    });
+  }
+
+  async courseReportCsv(ctx: TenantContext, user: ScopeUser, courseId: string): Promise<string> {
+    const v = await this.reporter(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const today = todayIst();
+      const { rows, report, ratings } = await this.courseRows(tx, c, v, courseId, today);
+      const lines: string[][] = [['Employee', 'Department', 'Designation', 'Status', 'Progress %', 'Due', 'Completed', 'Manager rating', 'Manager note']];
+      for (const r of [...rows].sort((a, b) => a.p.name.localeCompare(b.p.name))) {
+        const m = ratings.manager.get(r.e.id);
+        lines.push([r.p.name, r.p.department, r.p.designation, shownStatus(r, today), String(report.progress(r)), r.dueOn ?? '', iso(r.e.completedAt) ?? '', m ? String(m.score) : '', m?.note ?? '']);
+      }
+      await audit(tx, c, 'learning.report.exported', 'learning_course', courseId, { report: 'course', rows: lines.length - 1 });
+      return `\uFEFF${lines.map((l) => l.map(cell).join(',')).join('\r\n')}\r\n`;
+    });
+  }
+
   /** The manager's team: each person × mandatory course with a status word, and who is overdue. */
   async team(ctx: TenantContext) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -156,6 +209,8 @@ export class LearningReportsService {
         courses: courses.map((x) => x.title),
         people: people.sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ employeeId: p.employeeId, name: p.name, role: p.designation, cells: courses.map((x) => word(p, x.id)) })),
         overdue: await this.overdue(tx, c, people, today),
+        // Answer 3324 (1): whether this manager may assign courses to the team (company setting, on by default).
+        canAssign: (await settingFor(tx, c, 'learning.managers_assign', ANY_ENTITY)) === 'on',
       };
     });
   }

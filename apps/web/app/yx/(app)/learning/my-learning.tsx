@@ -24,7 +24,7 @@ export function MyLearningPage({ tab }: { tab: 'mine' | 'catalogue' | 'certifica
   const files = useLearningFiles();
   const { accessToken } = useAuth();
   // A manager nominates their team from the catalogue.
-  const team = useLearning<{ people: { employeeId: string; name: string; role: string }[] }>('/team');
+  const team = useLearning<{ people: { employeeId: string; name: string; role: string }[]; canAssign?: boolean }>('/team');
   const phone = usePhone();
   // T2-H: on a phone, My learning is the designed Me › Learning screen with the same data.
   if (phone && tab === 'mine')
@@ -74,6 +74,21 @@ export function MyLearningPage({ tab }: { tab: 'mine' | 'catalogue' | 'certifica
             throw e;
           }
         },
+        // Answer 3324 (1): a manager assigns a self-paced course to the team with a day to complete by.
+        ...(team.data?.canAssign
+          ? {
+              today: new Date(),
+              onAssign: async (course: { id: string; title: string }, employeeIds: string[], dueOn: string) => {
+                try {
+                  const out = await write<{ result: { name: string; result: string }[] }>('POST', `/courses/${encodeURIComponent(course.id)}/assign`, { employeeIds, dueOn });
+                  toast({ tone: 'success', title: `${course.title} assigned`, description: out.result.map((r) => `${r.name}: ${r.result}`).join(' · ') });
+                } catch (e) {
+                  toast({ tone: 'error', title: e instanceof Error ? e.message : 'The course was not assigned. Try again.' });
+                  throw e;
+                }
+              },
+            }
+          : {}),
         onDecline: async (id, reason) => {
           try {
             await write('POST', `/enrolments/${encodeURIComponent(id)}/decline`, { reason });

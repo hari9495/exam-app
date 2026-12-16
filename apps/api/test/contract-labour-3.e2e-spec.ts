@@ -63,7 +63,8 @@ describe('Contract labour CL-3: contractor portal', () => {
     await portal('post', '/code').send({ email }).expect(200);
     let code = '';
     for (let i = 0; i < 50 && !code; i++) {
-      const m = send.mock.calls.find(([x]) => x.to === email);
+      // newest mail: an earlier code (sent asynchronously) can land after mockClear, and its code no longer verifies
+      const m = [...send.mock.calls].reverse().find(([x]) => x.to === email);
       if (m) code = m[0].subject.slice(0, 6);
       else await new Promise((r) => setTimeout(r, 100));
     }

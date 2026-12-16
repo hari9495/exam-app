@@ -362,6 +362,9 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       // Batch G2 item 100 (M09 Q2): the feed's moderation choices.
       { section: 'Engage feed', key: 'engage.blocked_words', synonyms: ['blocked words', 'moderation', 'feed'] },
       { section: 'Engage feed', key: 'engage.hide_after_reports', synonyms: ['reports', 'hide posts'] },
+      { section: 'Engage feed', key: 'engage.ideas_anonymous', synonyms: ['ideas', 'anonymous', 'suggestions'] },
+      { section: 'Engage feed', key: 'engage.questions_anonymous', synonyms: ['ask leadership', 'questions', 'anonymous', 'town hall'] },
+      { section: 'Engage feed', key: 'engage.interest_groups', synonyms: ['groups', 'clubs', 'interest'] },
       // Batch G2 item 73: the company values and badges of kudos.
       { section: 'Engage feed', key: 'engage.values', synonyms: ['company values', 'kudos'] },
       { section: 'Engage feed', key: 'engage.badges', synonyms: ['badges', 'kudos'] },
@@ -373,6 +376,12 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Engage feed', key: 'engage.celebrate.new_joiners', synonyms: ['new joiners', 'welcome'] },
       // Learning (M07): the attendance share for new courses, the manager's training check, and overdue escalation (2609).
       { section: 'Learning', key: 'learning.attendance_share', synonyms: ['attendance', 'sessions', 'training'] },
+      { section: 'Learning', key: 'learning.managers_assign', synonyms: ['assign course', 'manager assigns', 'team training', 'due date'] },
+      { section: 'Learning', key: 'learning.not_started_days', synonyms: ['not started', 'reminder', 'nudge'] },
+      { section: 'Learning', key: 'learning.certificate_logo', synonyms: ['certificate', 'logo', 'branding'] },
+      { section: 'Learning', key: 'learning.course_rating', synonyms: ['rate a course', 'course feedback', 'stars'] },
+      { section: 'Learning', key: 'learning.manager_rating', synonyms: ['manager rating', 'training impact', 'applying'] },
+      { section: 'Learning', key: 'learning.manager_rating_days', synonyms: ['manager rating', 'days after completion'] },
       { section: 'Learning', key: 'learning.check_after_days', synonyms: ['training check', 'manager check'] },
       { section: 'Learning', key: 'learning.overdue.manager_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
       { section: 'Learning', key: 'learning.overdue.hr_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },

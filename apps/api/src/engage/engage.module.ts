@@ -10,6 +10,7 @@ import { CelebrationsService } from './celebrations.service';
 import { FeedService } from './feed.service';
 import { KudosService } from './kudos.service';
 import { AnnouncementsService } from './announcements.service';
+import { AsksService } from './asks.service';
 import { FieldAccessModule } from '../field-access/field-access.module';
 
 const QUEUE = 'engage-jobs';
@@ -25,6 +26,7 @@ export class EngageJobs implements OnModuleInit, OnModuleDestroy {
     @Inject(REDIS_CONNECTION) private readonly connection: Redis,
     private readonly announcements: AnnouncementsService,
     private readonly surveys: SurveysService,
+    private readonly feed: FeedService,
   ) {
     this.queue = logBullErrors(new Queue(QUEUE, bullOpts(connection)), QUEUE);
   }
@@ -49,6 +51,9 @@ export class EngageJobs implements OnModuleInit, OnModuleDestroy {
     const cycle = await this.surveys.cycleDue().catch((e: Error) => (this.logger.warn(`survey cycle: ${e.message}`), { repeated: 0, invited: 0 }));
     if (cycle.repeated || cycle.invited) this.logger.log(`surveys repeated ${cycle.repeated}, auto-invited ${cycle.invited}`);
     if (surveys) this.logger.log(`survey reminders ${surveys}`);
+    // Answer 3319 (1): the day before an event, Going and Maybe are reminded.
+    const events = await this.feed.remindEvents().catch((e: Error) => (this.logger.warn(`event reminders: ${e.message}`), 0));
+    if (events) this.logger.log(`event reminders ${events}`);
   }
 }
 
@@ -56,6 +61,6 @@ export class EngageJobs implements OnModuleInit, OnModuleDestroy {
 @Module({
   imports: [AuthModule, NotificationsModule, FieldAccessModule],
   controllers: [AnnouncementsController, MyEngageController, ModerationController, SurveysController],
-  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, AnnouncementsService, FeedService, KudosService, SurveysService, CelebrationsService, EngageJobs],
+  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, AnnouncementsService, FeedService, AsksService, KudosService, SurveysService, CelebrationsService, EngageJobs],
 })
 export class EngageModule {}

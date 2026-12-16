@@ -89,6 +89,33 @@ export function progressPct(requiredDone: number, requiredTotal: number): number
   return requiredTotal ? Math.round((requiredDone / requiredTotal) * 100) : 0;
 }
 
+/**
+ * Answer 3310 (9): one course's report from each person's latest enrolment: how many are in each status, the average
+ * progress (required items), each item's completions, and the funnel from enrolled to started to completed.
+ */
+export function courseReport(rows: { status: string; dueOn: string | null; done: string[] }[], items: { id: string; title: string; required: boolean }[], today: string) {
+  const required = items.filter((i) => i.required).map((i) => i.id);
+  const live = rows.filter((r) => r.status !== 'cancelled' && r.status !== 'declined');
+  const counted = live.filter((r) => r.status !== 'requested' && r.status !== 'waitlisted');
+  const statuses: Record<string, number> = {};
+  for (const r of live) {
+    const s = shownStatus(r, today);
+    statuses[s] = (statuses[s] ?? 0) + 1;
+  }
+  const pct = (r: { status: string; done: string[] }) => (r.status === 'completed' ? 100 : progressPct(r.done.filter((d) => required.includes(d)).length, required.length));
+  return {
+    statuses,
+    averageProgress: counted.length ? Math.round(counted.reduce((a, r) => a + pct(r), 0) / counted.length) : 0,
+    items: items.map((i) => ({ id: i.id, title: i.title, required: i.required, done: counted.filter((r) => r.done.includes(i.id)).length })),
+    funnel: {
+      enrolled: counted.length,
+      started: counted.filter((r) => r.status === 'completed' || r.status === 'in_progress' || r.done.length > 0).length,
+      completed: counted.filter((r) => r.status === 'completed').length,
+    },
+    progress: pct,
+  };
+}
+
 /** A completion counts for compliance while its certificate (if it expires) is still valid. */
 export function validOn(completedOn: string | null, expiresOn: string | null, day: string): boolean {
   return Boolean(completedOn) && (!expiresOn || expiresOn >= day);

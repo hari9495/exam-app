@@ -7,12 +7,12 @@ import { Button, Link } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Text } from '../../components/foundations';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable } from '../../components/table';
 import { Drawer } from '../../components/drawer';
 import { ConfirmDialog } from '../../components/overlay';
-import { FormField, useTooEarly } from '../../components/field';
-import { TextArea, TextField } from '../../components/inputs';
+import { FieldRow, FormField, useTooEarly } from '../../components/field';
+import { NumberField, TextArea, TextField, TimeField } from '../../components/inputs';
 import { RadioGroup } from '../../components/choice';
 import { DatePicker } from '../../components/date';
 import { Select } from '../../components/select';
@@ -21,7 +21,7 @@ import { useToast } from '../../components/notify';
 import { formatDate } from '../../lib/format';
 import { errorText } from '../org/org-kit';
 import { MessageBody } from '../desk/desk-kit';
-import { CelebrationChoices, CelebrationStrip, CommentsDrawer, GrowthFrame, PostCard, type Celebration, type FeedComment, type FeedPost } from './growth-kit';
+import { CelebrationChoices, CelebrationStrip, CommentsDrawer, GrowthFrame, PostCard, type Celebration, type FeedComment, type FeedPost, type RsvpAnswer } from './growth-kit';
 import { moderate } from './growth-logic';
 
 /** An announcement for me (item 12). */
@@ -40,7 +40,7 @@ export interface LiveFeedPost {
 /** An update in one of my spaces (item 100). */
 export interface LiveUpdate {
   id: string;
-  kind: 'update';
+  kind: 'update' | 'poll' | 'event';
   spaceId: string | null;
   space: string;
   body: string;
@@ -56,11 +56,35 @@ export interface LiveUpdate {
   kudos?: { to: string[]; value: string; badge: string | null } | null;
   /** Batch G2 item 75: a poll; the counts come once I voted or after it closed. */
   poll?: { options: string[]; closesOn: string; closed: boolean; myVote: number | null; votes: number[] | null } | null;
+  /** Answer 3319 (1): an event; the body says what it is. */
+  event?: LiveEvent | null;
+}
+export interface LiveEvent {
+  startsAt: string;
+  endsAt: string | null;
+  venue: string | null;
+  seats: number | null;
+  replyBy: string | null;
+  going: number;
+  maybe: number;
+  notGoing: number;
+  mine: RsvpAnswer | null;
+  full: boolean;
+  closed: boolean;
+}
+/** "Fri 20 Nov, 1:00 pm – 2:30 pm" in India time. */
+export function eventWhen(e: { startsAt: string; endsAt: string | null }) {
+  const day = (d: Date) => d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+  const time = (d: Date) => d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+  const s = new Date(e.startsAt);
+  if (!e.endsAt) return `${day(s)}, ${time(s)}`;
+  const t = new Date(e.endsAt);
+  return day(s) === day(t) ? `${day(s)}, ${time(s)} – ${time(t)}` : `${day(s)}, ${time(s)} – ${day(t)}, ${time(t)}`;
 }
 export interface LiveSpace {
   id: string;
   name: string;
-  kind: 'company' | 'location' | 'department';
+  kind: 'company' | 'location' | 'department' | 'interest';
   approval: boolean;
   members?: number;
   joined?: boolean;
@@ -86,6 +110,8 @@ export interface LiveFeed {
   onComment?: (id: string, text: string) => Promise<{ held: boolean }>;
   onReportComment?: (id: string) => Promise<unknown>;
   onVote?: (id: string, option: number) => Promise<unknown>;
+  /** Answer 3319 (1): my answer to an event. */
+  onRsvp?: (id: string, answer: RsvpAnswer) => Promise<unknown>;
   /** Batch G2 item 74: an open survey for me (the side card). */
   openSurvey?: { id: string; name: string; closesOn: string; questions: number; anonymous: boolean } | null;
   onTakeSurvey?: (id: string) => void;
@@ -95,12 +121,93 @@ export interface LiveFeed {
   onMyCelebrations?: (v: { birthday: boolean; anniversary: boolean; newJoiner: boolean }) => Promise<unknown>;
   /** A moderator switches approval on a location or department space. */
   onApproval?: (spaceId: string, approval: boolean) => Promise<unknown>;
+  /** Answer 3319 (5): interest groups: on or off, the requests I may see, asking, deciding, joining and leaving. */
+  groups?: LiveGroups | null;
+  /** The company's blocked words: a group name with one is refused, so the drawer warns first. */
+  blockedWords?: string[];
+  onRequestGroup?: (g: { name: string; about?: string }) => Promise<unknown>;
+  onDecideGroup?: (id: string, decision: 'approve' | 'decline', reason?: string) => Promise<unknown>;
+  onJoin?: (spaceId: string, join: boolean) => Promise<unknown>;
   /** Stories and tests only. */
-  start?: { tab?: 'feed' | 'spaces' };
+  start?: { tab?: 'feed' | 'spaces'; asking?: boolean };
+}
+export interface LiveGroupRequest {
+  id: string;
+  name: string;
+  about: string | null;
+  by: string;
+  mine: boolean;
+  at: string;
+  state: 'requested' | 'declined';
+  declineReason: string | null;
+}
+export interface LiveGroups {
+  on: boolean;
+  canDecide: boolean;
+  requests: LiveGroupRequest[];
 }
 
-const KIND = { company: 'Company', location: 'Location', department: 'Department' } as const;
-const policy = (s: LiveSpace) => (s.kind === 'company' ? 'Announcers post; others need approval' : s.approval ? 'Pre-approval on' : 'Everyone posts');
+const KIND = { company: 'Company', location: 'Location', department: 'Department', interest: 'Interest group' } as const;
+const policy = (s: LiveSpace) => (s.kind === 'company' ? 'Announcers post; others need approval' : s.approval ? 'Pre-approval on' : s.kind === 'interest' ? 'Members post' : 'Everyone posts');
+
+/** Answer 3319 (5): ask for an interest group; HR approves it. */
+function GroupRequestDrawer({ blockedWords, onRequest, onClose }: { blockedWords: string[]; onRequest: (g: { name: string; about?: string }) => Promise<unknown>; onClose: () => void }) {
+  const { toast } = useToast();
+  const [name, setName] = useState('');
+  const [about, setAbout] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const check = moderate(`${name} ${about}`, 0, blockedWords);
+  const early = useTooEarly([...(name.trim().length < 3 ? [{ fieldId: 'grp-name', message: 'Give the group a name (3 characters or more).' }] : [])]);
+  const send = async () => {
+    if (early.stop()) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await onRequest({ name: name.trim(), ...(about.trim() ? { about: about.trim() } : {}) });
+      toast({ tone: 'success', title: 'Sent to HR. You’ll be told when they decide.' });
+      onClose();
+    } catch (e) {
+      setFailed(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Drawer
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Ask for a group"
+      dirty={name.length > 0 || about.length > 0}
+      footer={
+        <div className="yx-growth-foot">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => void send()}>
+            Send to HR
+          </Button>
+        </div>
+      }
+    >
+      <div className="yx-growth-stack">
+        {failed && <InlineAlert tone="danger" title="Not sent">{failed}</InlineAlert>}
+        <FormField id="grp-name" label="Group name" required error={early.errorOf('grp-name')} helper="For example: Weekend cricket, Book club">
+          <TextField value={name} onChange={setName} maxLength={80} />
+        </FormField>
+        <FormField label="What it is about" optional>
+          <TextArea value={about} onChange={setAbout} rows={3} maxLength={300} />
+        </FormField>
+        {check.state === 'Held' && <InlineAlert tone="warning" title="A word on the blocked list">Change it before you send: HR can’t approve a group with that word.</InlineAlert>}
+        <div className="yx-growth-effect" aria-live="polite">
+          <span className="yx-growth-effect__title">When you send</span>
+          <ul>
+            <li>HR approves or declines it, with a reason.</li>
+            <li>Once approved, it has its own space in the feed and you are its first member.</li>
+          </ul>
+        </div>
+      </div>
+    </Drawer>
+  );
+}
 
 export function LiveFeedScreen({ live }: { live: LiveFeed }) {
   const { toast } = useToast();
@@ -134,7 +241,8 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
     src: u,
     post: {
       id: u.id,
-      type: (u.kudos ? 'Kudos' : u.poll ? 'Poll' : 'Update') as FeedPost['type'],
+      type: (u.kudos ? 'Kudos' : u.poll ? 'Poll' : u.event ? 'Event' : 'Update') as FeedPost['type'],
+      ...(u.event ? { event: { when: eventWhen(u.event), where: u.event.venue ?? '', going: u.event.going, maybe: u.event.maybe, seats: u.event.seats, replyBy: u.event.replyBy ? new Date(`${u.event.replyBy}T00:00:00`) : null, mine: u.event.mine, full: u.event.full, closed: u.event.closed } } : {}),
       ...(u.poll ? { poll: { question: u.body, options: u.poll.options, votes: u.poll.votes ?? u.poll.options.map(() => 0), myVote: u.poll.myVote, closes: new Date(`${u.poll.closesOn}T00:00:00`), closed: u.poll.closed } } : {}),
       ...(u.kudos ? { to: u.kudos.to, value: u.kudos.badge ? `${u.kudos.value} · ${u.kudos.badge}` : u.kudos.value } : {}),
       author: u.author,
@@ -195,6 +303,7 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
             onComment={live.loadComments ? () => openThread(src.id, `${src.author} in ${src.space}`) : undefined}
             onReport={!src.mine && src.state === 'published' && live.onReport ? () => report(src.id) : undefined}
             onVote={live.onVote && src.state === 'published' ? (i) => void live.onVote!(src.id, i).catch((e: unknown) => toast({ tone: 'error', title: errorText(e) })) : undefined}
+            onRsvp={live.onRsvp && src.state === 'published' ? (a) => void live.onRsvp!(src.id, a).then(() => toast({ tone: 'success', title: a === 'going' ? 'You’re going. You’ll be reminded the day before.' : a === 'maybe' ? 'Saved as Maybe. You’ll be reminded the day before.' : 'Saved as Not going.' }), (e: unknown) => toast({ tone: 'error', title: errorText(e) })) : undefined}
           />
         ))}
         {rest.map((p) => (
@@ -204,6 +313,42 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
     );
   const spaceFilter = live.spaces && live.onSpace && (
     <Select aria-label="Space" placeholder="All my spaces" clearable value={live.space ?? null} onChange={(v) => live.onSpace!(v)} options={live.spaces.map((s) => ({ value: s.id, label: s.name, description: KIND[s.kind] }))} />
+  );
+  const [asking, setAsking] = useState(Boolean(live.start?.asking));
+  const [declining, setDeclining] = useState<LiveGroupRequest | null>(null);
+  const [reason, setReason] = useState('');
+  const fail = (e: unknown) => toast({ tone: 'error', title: errorText(e) });
+  const groups = live.groups;
+  const requests = groups && groups.requests.length > 0 && (
+    <Card title={groups.canDecide ? 'Groups waiting for you' : 'Your group requests'}>
+      <ul className="yx-growth-stack">
+        {groups.requests.map((g) => (
+          <li key={g.id} className="yx-growth-row" data-between>
+            <span>
+              <strong>{g.name}</strong>
+              {g.about ? ` · ${g.about}` : ''}
+              <Text size="sm" tone="secondary">
+                {' '}
+                · asked by {g.mine ? 'you' : g.by} on {formatDate(new Date(g.at))}
+                {g.state === 'declined' ? ` · declined: ${g.declineReason}` : ''}
+              </Text>
+            </span>
+            {groups.canDecide && live.onDecideGroup && g.state === 'requested' ? (
+              <span className="yx-growth-row">
+                <Button size="sm" onClick={() => void live.onDecideGroup!(g.id, 'approve').then(() => toast({ tone: 'success', title: `${g.name} approved.` }), fail)}>
+                  Approve
+                </Button>
+                <Button size="sm" onClick={() => (setReason(''), setDeclining(g))}>
+                  Decline
+                </Button>
+              </span>
+            ) : (
+              <Badge tone={g.state === 'declined' ? 'warning' : 'info'}>{g.state === 'declined' ? 'Declined' : 'Waiting for HR'}</Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
   const directory = (
     <DataTable
@@ -220,7 +365,11 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
         { key: 'joined', header: 'You', type: 'status', value: (r) => (r.joined ? 'Member' : 'Not in this group'), statusTone: (v) => (v === 'Member' ? 'success' : 'neutral'), width: 150 },
       ]}
       rowButtons={(r) =>
-        live.onApproval && r.kind !== 'company' ? (
+        r.kind === 'interest' && live.onJoin ? (
+          <Button size="sm" onClick={() => void live.onJoin!(r.id, !r.joined).then(() => toast({ tone: 'success', title: r.joined ? `You left ${r.name}.` : `You joined ${r.name}.` }), fail)}>
+            {r.joined ? 'Leave' : 'Join'}
+          </Button>
+        ) : live.onApproval && r.kind !== 'company' ? (
           <Button size="sm" onClick={() => void live.onApproval!(r.id, !r.approval).then(() => toast({ tone: 'success', title: r.approval ? `Approval turned off for ${r.name}.` : `Approval turned on for ${r.name}.` }), (e: unknown) => toast({ tone: 'error', title: errorText(e) }))}>
             {r.approval ? 'Turn off approval' : 'Turn on approval'}
           </Button>
@@ -230,6 +379,7 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
   );
   return (
     <GrowthFrame area="engage" active="Feed" persona={live.persona ?? 'emp'}>
+      <FillPage>
       <PageHeader
         title="Feed"
         actions={
@@ -240,7 +390,8 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
           )
         }
       />
-      <Tabs defaultValue={live.start?.tab ?? 'feed'}>
+      {/* The open tab scrolls inside, so the page fits the laptop (1278 x 635). */}
+      <Tabs defaultValue={live.start?.tab ?? 'feed'} className="yx-fill__body">
         <TabsList aria-label="Feed">
           <TabsTrigger value="feed">Feed</TabsTrigger>
           {live.directory !== undefined && (
@@ -296,8 +447,44 @@ export function LiveFeedScreen({ live }: { live: LiveFeed }) {
             )}
           </div>
         </TabsContent>
-        {live.directory !== undefined && <TabsContent value="spaces">{directory}</TabsContent>}
+        {live.directory !== undefined && (
+          <TabsContent value="spaces">
+            <div className="yx-growth-stack">
+              {groups?.on && live.onRequestGroup && (
+                <div className="yx-growth-row" data-between>
+                  <Text tone="secondary">Interest groups have their own space in the feed. Join one, or ask HR for a new one.</Text>
+                  <Button icon={Plus} onClick={() => setAsking(true)}>
+                    Ask for a group
+                  </Button>
+                </div>
+              )}
+              {requests}
+              {directory}
+            </div>
+          </TabsContent>
+        )}
       </Tabs>
+      </FillPage>
+      {asking && live.onRequestGroup && <GroupRequestDrawer blockedWords={live.blockedWords ?? []} onRequest={live.onRequestGroup} onClose={() => setAsking(false)} />}
+      {declining && live.onDecideGroup && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setDeclining(null)}
+          title={`Decline ${declining.name}?`}
+          consequence="The person who asked is told, with your reason."
+          confirmLabel="Decline"
+          onConfirm={async () => {
+            if (!reason.trim()) throw new Error('Give a reason, so the person knows why.');
+            await live.onDecideGroup!(declining.id, 'decline', reason.trim());
+            toast({ tone: 'success', title: `${declining.name} declined.` });
+            setDeclining(null);
+          }}
+        >
+          <FormField label="Reason" required>
+            <TextArea value={reason} onChange={setReason} rows={3} maxLength={300} />
+          </FormField>
+        </ConfirmDialog>
+      )}
       {thread && (
         <CommentsDrawer
           open
@@ -324,22 +511,47 @@ export interface LivePostComposer {
   /** engage.announce: posts on the company space without approval. */
   canAnnounce: boolean;
   defaultSpace?: string | null;
-  onPost: (spaceId: string, body: string, poll?: { options: string[]; closesOn: string }) => Promise<{ state: 'published' | 'pending' | 'held' }>;
+  onPost: (spaceId: string, body: string, poll?: { options: string[]; closesOn: string }, event?: LiveEventInput) => Promise<{ state: 'published' | 'pending' | 'held' }>;
   today?: Date;
   onClose: () => void;
+  /** Stories and tests only. */
+  startKind?: 'Update' | 'Poll' | 'Event';
 }
+
+/** Answer 3319 (1): what the composer sends for an event (instants in ISO, India time chosen on screen). */
+export interface LiveEventInput {
+  startsAt: string;
+  endsAt?: string;
+  venue?: string;
+  seats?: number;
+  replyBy?: string;
+}
+const HHMM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+// shortcut: an event ends on the day it starts (the API allows up to 7 days); add an end day if HR asks for multi-day events.
+const mins = (t: string) => { const m = HHMM.exec(t); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
+/** A day picked on screen and "HH:MM" in India time, as an instant. */
+const istInstant = (d: Date, hhmm: string) => {
+  const [, h, m] = HHMM.exec(hhmm)!;
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), Number(h), Number(m)) - 330 * 60_000);
+};
 
 export function LivePostComposerScreen({ live }: { live: LivePostComposer }) {
   const { toast } = useToast();
   const [space, setSpace] = useState<string | null>(live.defaultSpace ?? live.spaces.find((s) => s.kind !== 'company')?.id ?? live.spaces[0]?.id ?? null);
   const [text, setText] = useState('');
-  const [kind, setKind] = useState<'Update' | 'Poll'>('Update');
+  const [kind, setKind] = useState<'Update' | 'Poll' | 'Event'>(live.startKind ?? 'Update');
+  const [evDay, setEvDay] = useState<Date | null>(null);
+  const [evStart, setEvStart] = useState<string | null>(null);
+  const [evEnd, setEvEnd] = useState<string | null>(null);
+  const [venue, setVenue] = useState('');
+  const [seats, setSeats] = useState<number | null>(null);
+  const [replyBy, setReplyBy] = useState<Date | null>(null);
   const [options, setOptions] = useState(['', '']);
   const [closes, setCloses] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const sp = live.spaces.find((s) => s.id === space);
-  const check = moderate([text, ...(kind === 'Poll' ? options : [])].join(' '), 0, live.blockedWords);
+  const check = moderate([text, ...(kind === 'Poll' ? options : []), kind === 'Event' ? venue : ''].join(' '), 0, live.blockedWords);
   const filled = options.map((o) => o.trim()).filter(Boolean);
   const today = live.today ?? new Date();
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -349,13 +561,27 @@ export function LivePostComposerScreen({ live }: { live: LivePostComposer }) {
     ...(!text.trim() ? [{ fieldId: 'pc-text', message: kind === 'Poll' ? 'Write the question.' : 'Write the post.' }] : []),
     ...(kind === 'Poll' && filled.length < 2 ? [{ fieldId: 'pc-opt-0', message: 'Add at least 2 options.' }] : []),
     ...(kind === 'Poll' && !closes ? [{ fieldId: 'pc-closes', message: 'Choose the day the poll closes.' }] : []),
+    ...(kind === 'Event' && !evDay ? [{ fieldId: 'pc-ev-day', message: 'Choose the day of the event.' }] : []),
+    ...(kind === 'Event' && !evStart ? [{ fieldId: 'pc-ev-start', message: 'Give the start time.' }] : []),
+    ...(kind === 'Event' && evStart && evEnd && mins(evEnd) <= mins(evStart) ? [{ fieldId: 'pc-ev-end', message: 'Give an end time after the start.' }] : []),
+    ...(kind === 'Event' && evDay && evStart && istInstant(evDay, evStart).getTime() <= Date.now() ? [{ fieldId: 'pc-ev-start', message: 'Choose a start time from now.' }] : []),
   ]);
   const send = async () => {
     if (early.stop()) return;
     setBusy(true);
     setFailed(null);
     try {
-      const out = await live.onPost(space!, text.trim(), kind === 'Poll' ? { options: filled, closesOn: iso(closes!) } : undefined);
+      const event: LiveEventInput | undefined =
+        kind === 'Event'
+          ? {
+              startsAt: istInstant(evDay!, evStart!).toISOString(),
+              ...(evEnd ? { endsAt: istInstant(evDay!, evEnd).toISOString() } : {}),
+              ...(venue.trim() ? { venue: venue.trim() } : {}),
+              ...(seats ? { seats } : {}),
+              ...(replyBy ? { replyBy: iso(replyBy) } : {}),
+            }
+          : undefined;
+      const out = await live.onPost(space!, text.trim(), kind === 'Poll' ? { options: filled, closesOn: iso(closes!) } : undefined, event);
       toast({ tone: out.state === 'published' ? 'success' : 'warning', title: out.state === 'published' ? 'Posted.' : out.state === 'pending' ? 'Sent for approval. You’ll be told when it appears.' : 'Your post is held for review. A moderator will check it.' });
       live.onClose();
     } catch (e) {
@@ -383,11 +609,11 @@ export function LivePostComposerScreen({ live }: { live: LivePostComposer }) {
       >
         <div className="yx-growth-stack">
           {failed && <InlineAlert tone="danger" title="Not posted">{failed}</InlineAlert>}
-          <RadioGroup aria-label="Post type" orientation="horizontal" value={kind} onChange={(v) => setKind(v as 'Update' | 'Poll')} options={[{ value: 'Update', label: 'Update' }, { value: 'Poll', label: 'Poll' }]} />
+          <RadioGroup aria-label="Post type" orientation="horizontal" value={kind} onChange={(v) => setKind(v as 'Update' | 'Poll' | 'Event')} options={[{ value: 'Update', label: 'Update' }, { value: 'Poll', label: 'Poll' }, { value: 'Event', label: 'Event' }]} />
           <FormField id="pc-space" label="Space" required error={early.errorOf('pc-space')} helper={sp ? policy(sp) : undefined}>
             <Select value={space} onChange={setSpace} options={live.spaces.map((s) => ({ value: s.id, label: s.name, description: policy(s) }))} />
           </FormField>
-          <FormField id="pc-text" label={kind === 'Poll' ? 'Question' : 'Post'} required error={early.errorOf('pc-text')}>
+          <FormField id="pc-text" label={kind === 'Poll' ? 'Question' : kind === 'Event' ? 'What’s happening' : 'Post'} required error={early.errorOf('pc-text')}>
             <TextArea value={text} onChange={setText} rows={kind === 'Poll' ? 2 : 5} maxLength={3000} />
           </FormField>
           {kind === 'Poll' && (
@@ -407,6 +633,32 @@ export function LivePostComposerScreen({ live }: { live: LivePostComposer }) {
               </FormField>
             </>
           )}
+          {kind === 'Event' && (
+            <>
+              <FieldRow>
+                <FormField id="pc-ev-day" label="Date" required error={early.errorOf('pc-ev-day')}>
+                  <DatePicker value={evDay} onChange={setEvDay} min={today} max={new Date(today.getFullYear() + 1, today.getMonth(), today.getDate())} />
+                </FormField>
+                <FormField id="pc-ev-start" label="Starts" required helper="India time" error={early.errorOf('pc-ev-start')}>
+                  <TimeField value={evStart} onChange={setEvStart} />
+                </FormField>
+                <FormField id="pc-ev-end" label="Ends" optional error={early.errorOf('pc-ev-end')}>
+                  <TimeField value={evEnd} onChange={setEvEnd} />
+                </FormField>
+              </FieldRow>
+              <FormField id="pc-ev-venue" label="Place or link" optional>
+                <TextField value={venue} onChange={setVenue} maxLength={300} />
+              </FormField>
+              <FieldRow>
+                <FormField id="pc-ev-seats" label="Seats" optional helper="Leave empty for no limit">
+                  <NumberField value={seats} onChange={setSeats} min={1} max={10000} />
+                </FormField>
+                <FormField id="pc-ev-reply" label="Reply by" optional>
+                  <DatePicker value={replyBy} onChange={setReplyBy} min={today} max={evDay ?? undefined} />
+                </FormField>
+              </FieldRow>
+            </>
+          )}
           {check.state === 'Held' && (
             <InlineAlert tone="warning" title="This post will be held for review">
               It contains a word on the company’s blocked list ({check.reason?.replace('Blocked word ', '')}). Edit it, or post and a moderator will decide.
@@ -418,6 +670,7 @@ export function LivePostComposerScreen({ live }: { live: LivePostComposer }) {
               <li>{needsApproval ? `A moderator approves it before it appears in ${sp?.name}.` : `It appears in ${sp?.name ?? 'the space'} straight away.`}</li>
               <li>Members of the space see it in their feed.</li>
               {kind === 'Poll' && <li>Results show to each person after they vote.</li>}
+              {kind === 'Event' && <li>People answer Going, Maybe or Not going. The day before, Going and Maybe are reminded, and it shows in their calendar link.</li>}
             </ul>
           </div>
         </div>

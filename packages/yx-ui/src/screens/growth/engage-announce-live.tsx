@@ -31,6 +31,8 @@ export interface AnnouncementRow {
   ackRequired: boolean;
   ackDueOn: string | null;
   pinned: boolean;
+  /** Answer 3324 (4): the last pinned day; null keeps it pinned until removed. */
+  pinnedUntil?: string | null;
 }
 export interface AnnouncementDetail {
   id: string;
@@ -42,6 +44,7 @@ export interface AnnouncementDetail {
   ackDueOn: string | null;
   email: boolean;
   pinned: boolean;
+  pinnedUntil?: string | null;
   canRemind: boolean;
   rows: { id: string; name: string; department: string | null; location: string | null; read: string | null; acked: string | null }[];
 }
@@ -56,6 +59,7 @@ export interface AnnouncementInput {
   ackRequired: boolean;
   ackDueOn?: string;
   pinned: boolean;
+  pinnedUntil?: string;
   publishAt?: string;
 }
 export interface AnnouncementOptions {
@@ -111,7 +115,7 @@ export function LiveAnnouncementScreen({ live }: { live: LiveAnnouncements }) {
   if (live.view === 'tracking') return <Tracking live={live} />;
   const rows = live.list ?? [];
   const cols: TableColumn<AnnouncementRow>[] = [
-    { key: 'title', header: 'Announcement', value: (r) => r.title, width: 320, render: (r) => <span className="yx-ops-row">{r.title}{r.pinned && <Badge tone="neutral">Pinned</Badge>}</span> },
+    { key: 'title', header: 'Announcement', value: (r) => r.title, width: 320, render: (r) => <span className="yx-ops-row">{r.title}{r.pinned && <Badge tone="neutral">{r.pinnedUntil ? `Pinned until ${formatDate(day(r.pinnedUntil))}` : 'Pinned'}</Badge>}</span> },
     { key: 'at', header: 'Published', type: 'date', value: (r) => day(r.publishAt), render: (r) => (r.scheduled ? `Scheduled for ${formatDate(day(r.publishAt))}` : formatDate(day(r.publishAt))), width: 200 },
     { key: 'people', header: 'People', type: 'number', value: (r) => r.people, width: 100 },
     { key: 'read', header: 'Read', type: 'number', value: (r) => r.read, width: 100 },
@@ -146,6 +150,7 @@ function Compose({ live }: { live: LiveAnnouncements }) {
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [on, setOn] = useState<Date | null>(null);
   const [pinned, setPinned] = useState(false);
+  const [pinUntil, setPinUntil] = useState<Date | null>(null);
   const [reach, setReach] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
   const tomorrow = new Date(live.today.getFullYear(), live.today.getMonth(), live.today.getDate() + 1);
@@ -171,7 +176,7 @@ function Compose({ live }: { live: LiveAnnouncements }) {
   const shown = audience.includes('everyone') ? (o?.everyone ?? 0) : reach;
   const publish = async () => {
     // Later: 9:00 am India time on the chosen day. A refusal shows inside the dialog (ConfirmDialog).
-    const out = await live.onPublish!({ title: title.trim(), body, ...lists(audience), email, ackRequired: ack, ...(ack && due ? { ackDueOn: iso(due) } : {}), pinned, ...(when === 'later' && on ? { publishAt: `${iso(on)}T09:00:00+05:30` } : {}) });
+    const out = await live.onPublish!({ title: title.trim(), body, ...lists(audience), email, ackRequired: ack, ...(ack && due ? { ackDueOn: iso(due) } : {}), pinned, ...(pinned && pinUntil ? { pinnedUntil: iso(pinUntil) } : {}), ...(when === 'later' && on ? { publishAt: `${iso(on)}T09:00:00+05:30` } : {}) });
     toast({ tone: 'success', title: when === 'later' ? 'Announcement scheduled.' : 'Announcement published.' });
     live.onDone?.(out.id);
   };
@@ -239,6 +244,11 @@ function Compose({ live }: { live: LiveAnnouncements }) {
                 </FormField>
               )}
               <Switch checked={pinned} onChange={setPinned} label="Pin to the top of the feed" />
+              {pinned && (
+                <FormField label="Pinned until" optional helper="Leave empty to keep it pinned until you remove it.">
+                  <DatePicker value={pinUntil} onChange={setPinUntil} min={when === 'later' && on ? on : live.today} />
+                </FormField>
+              )}
             </div>
           </Card>
         </aside>

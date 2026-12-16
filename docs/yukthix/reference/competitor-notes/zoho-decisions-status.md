@@ -126,3 +126,10 @@ WhatsApp provider (52, 93), receipt-reading provider (98), points decision (91),
 
 ## Next after current work (answer 3352, 16 Dec 2026)
 First free builder after Learning/Engage (Builder 1) or the phone app steps a+b (Builder 2): add CodeQL, Semgrep, Trivy and an OWASP ZAP baseline scan to .github/workflows/ci.yml; serious findings fail the build; fix or record every finding. Then the second full security review (everything since 25 Nov). Then the Assess list from 21 Dec.
+
+## Integrations (answer 3354, 16 Dec 2026)
+After the security scanners (3352) on the first free builder, in parts: (a) public API for every module with OpenAPI, OAuth2 client credentials, scopes, rate limits, audit, absorbing 3250; (b) OData reporting feed for Power BI, Tableau and Excel, then warehouse export; (c) MCP server with read tools first, then prepare-and-confirm actions; pay data behind three company switches (API, BI, MCP), all off by default. Security review of each part before merge.
+Answer 3355 widens 3354: any BI tool via open standards (OData, REST/CSV, Sheets, warehouse and storage exports); company-controlled data sharing per connection, module, data set and field with a 'data leaving YukthiX' page; job posting to Indian and global boards beyond LinkedIn and Indeed, applications back into the ATS with source; video interview, background check and assessment tool connections.
+Answer 3356: company brand kit (letterhead, logo, colour, signatory signature and seal, per legal entity) applied to every generated document and outside page; on the first free builder after the security scanners, before the integrations.
+
+**Read first:** docs/yukthix/build/BUILD-NOTES-2026-12-16.md holds every decision of 16 Dec (3350-3356) and the current order of work.
