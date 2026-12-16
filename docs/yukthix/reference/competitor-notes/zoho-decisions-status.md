@@ -73,3 +73,11 @@ Builder 2 (HR core: leave, time, pay, money, performance, exit):
 After Builder 1's list: Assess certification features without payment (exam owners and the rest, 3336). Paid booking and the YukthiX proctor service go with the plans and billing work, together with the locked view (3326), at the end.
 From Monday 21 Dec 2026 (answer 3338), YukthiX Assess list from assess-deep-REPORT-2026-12-15.md section 8, on the first builder that is free, one item at a time: A1-A14 (A4 face match on the device, A14 three exam modes: answer 3339), then B1, B2, B3, B5, B7, C2, C3, C1a overlay detector (3341), C6, C7, then the D certification items (no payment first).
 Checking after all building: full walks of every area as every role, Assess first (3336).
+
+## Missed from the queue (found 16 Dec 2026): answers 3250-3298 (Keka deep research, 14 Dec)
+Answer 3334 covers these too, but they were never put in the build queue above. A quick code search on 16 Dec suggests these are NOT built yet:
+3262 attendance month start day, 3266 roster upload from Excel, 3267 liveness check, 3269 attendance phone app, 3273 payslips on WhatsApp,
+3277 screening and knockout questions, 3278 job templates, 3281 consent notice translations, 3290 performance outcomes by group,
+3292 Slack and Teams for performance, 3298 AI help for help desk agents.
+Others in 3250-3298 look part-built or built (3251, 3253, 3254, 3258, 3283, 3295, 3296) and each needs a proper check against its answer.
+Plan: check every answer 3233-3298 item by item against the code, write the result here, and add the missing items to the builders' lists after Builder 1's item 7 and before the Assess certification work. Partner items (3242, 3248, 3270, 3271) wait for the partner contracts.
