@@ -103,8 +103,8 @@ jobs:
         run: node apps/mobile/scripts/check-release-network.mjs "$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -1)" "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2"
       - name: MobSF static scan of our sources
         run: |
-          pipx run mobsfscan==0.4.3 --json -o mobsfscan.json apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main || true
-          pipx run mobsfscan==0.4.3 apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main
+          pipx run mobsfscan==0.4.3 --config apps/mobile/.mobsf --json -o mobsfscan.json apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main || true
+          pipx run mobsfscan==0.4.3 --config apps/mobile/.mobsf apps/mobile/android-plugin apps/mobile/ios-plugin apps/mobile/android/app/src/main
       - uses: actions/upload-artifact@v4
         if: always()
         with:
