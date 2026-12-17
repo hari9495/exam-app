@@ -55,7 +55,7 @@ jobs:
       - name: npm audit (high and critical fail)
         run: npm audit --workspace apps/mobile --omit=dev --audit-level=high
       - name: SBOM (CycloneDX, built into npm)
-        run: npm sbom --workspace apps/mobile --sbom-format cyclonedx > mobile-sbom.cdx.json
+        run: npm sbom --workspace apps/mobile --sbom-format cyclonedx --package-lock-only > mobile-sbom.cdx.json
       - name: OSV scan of the lockfile (OSV-Scanner, Apache-2.0)
         run: docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v1.9.2 --lockfile=/src/package-lock.json
       - uses: actions/upload-artifact@v4
@@ -77,8 +77,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install the phone app's packages only (no install scripts)
-        run: npm ci --workspace apps/mobile --include-workspace-root=false --ignore-scripts
+      - name: Install packages (no install scripts; the offline page bundles React and the yx-ui kit)
+        run: npm ci --ignore-scripts
       - name: Sync the app config into the Android project
         working-directory: apps/mobile
         env:

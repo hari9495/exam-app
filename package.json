@@ -1,5 +1,6 @@
 {
   "name": "exam-platform",
+  "version": "0.0.0",
   "private": true,
   "engines": {
     "node": ">=24.11 <25"
@@ -13,7 +14,6 @@
     "ws": "^8.23.1",
     "fast-uri": "^3.1.7",
     "multer": "^2.3.0",
-    "@xmldom/xmldom": "^0.8.15",
     "uuid": "^11.1.1",
     "unzipper": "^0.12.5",
     "@capacitor/cli": {
