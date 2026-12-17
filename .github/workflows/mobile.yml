@@ -56,12 +56,15 @@ jobs:
         run: npm audit --workspace apps/mobile --omit=dev --audit-level=high
       - name: SBOM (CycloneDX, built into npm)
         run: npm sbom --workspace apps/mobile --sbom-format cyclonedx --package-lock-only > mobile-sbom.cdx.json
+      # Report only: the lockfile is the whole monorepo and OSV has no severity cut-off; the high/critical gate is npm audit above.
       - name: OSV scan of the lockfile (OSV-Scanner, Apache-2.0)
-        run: docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v1.9.2 --lockfile=/src/package-lock.json
+        run: docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v1.9.2 --format json --output /src/osv.json --lockfile=/src/package-lock.json || true
       - uses: actions/upload-artifact@v4
         with:
           name: mobile-sbom
-          path: mobile-sbom.cdx.json
+          path: |
+            mobile-sbom.cdx.json
+            osv.json
 
   # Debug APK for the emulator Appium runs, plus MobSF's static source scan (mobsfscan, LGPL-3.0, CI only).
   android-apk:
