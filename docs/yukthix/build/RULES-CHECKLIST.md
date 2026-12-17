@@ -59,9 +59,27 @@ Monday 21 Dec: close the GAP rows first (a check where it is cheap), then audit 
 | D7 | Brief must list: rls-isolation table list, Settings menu entry, this checklist | Lead | MANUAL |
 | D8 | Plain English to the founder; no ids; one question at a time | Lead | MANUAL |
 
+## E. Simple for everyone (founder's product motto, 17 Dec 2026)
+
+"Anyone can use it casually, without thinking deeper and without anyone helping them. Complicated = disaster."
+
+| # | Rule | Caught by | Status |
+|---|---|---|---|
+| E1 | Each role's top tasks (apply leave, check in, see payslip, approve, add a person, run payroll, raise a request...) take 3 clicks or fewer from Home | Task-click walk per role (to build: one e2e per role that counts clicks) | GAP |
+| E2 | One task = one screen or drawer: every field it needs is right there; never "go to another page first" | Area audit | MANUAL |
+| E3 | Ask only what is needed; smart defaults filled in; rare fields under "More options" | Area audit | MANUAL |
+| E4 | Every empty page says what it is for and has the one next-step button | Area audit (empty state per page) | MANUAL |
+| E5 | No HR or tech jargon on screen; if a term is unavoidable, a one-line hint explains it | kit-words (kit only) + area audit | PARTIAL |
+| E6 | A blocked action says why and what to do, in the same place (never a dead end) | ui-rules-guard (b) partly | PARTIAL |
+| E7 | Anything can be found from one place: search / Ask YukthiX / help hub always visible (3362) | Not built yet (3362) | GAP |
+| E8 | A new company is live in one sitting: setup with defaults, every step skippable and come-back-able | Area audit of setup | MANUAL |
+| E9 | Works on a phone the same way (same words, same steps) | phone matrix + page-fit | PARTIAL |
+| E10 | First-time test: someone who never saw YukthiX does the top tasks without help; every place they hesitate is a finding | Founder + real users before launch | MANUAL |
+
 ## Monday order (cheapest checks that close the biggest gaps first)
 1. A2 menu guard (biggest miss so far), then the menu design pass (3359) makes it pass.
 2. A5/A6 widen ui-rules-guard to every area (fix what it finds).
 3. A11 date guard with a shrinking count.
 4. C2 company-deletion coverage, C3 applied-migration guard, B2 settings-entry check.
 5. Then the area-by-area audit for the MANUAL rows, starting with Leave (review plan of 14 Dec).
+   Each area's audit starts with E: walk its top tasks as each role, count clicks, list every extra step, far-away field and confusing word.
