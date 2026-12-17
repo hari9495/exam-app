@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
@@ -17,6 +17,7 @@ import { LearningReportsService } from './learning-reports.service';
 import { LearningSessionsService } from './learning-sessions.service';
 import { LearningFeedbackService } from './learning-feedback.service';
 import { LearningSkillsService } from './learning-skills.service';
+import { LearningSavedService } from './learning-saved.service';
 import { MAX_ZIP_MB } from './scorm';
 
 export class CourseDto {
@@ -69,6 +70,13 @@ export class ItemDto {
   @IsOptional() @IsString() @MaxLength(1000) url?: string | null;
   /** Answer 3310 (14): the help article or policy, for those kinds. */
   @IsOptional() @IsUUID() refId?: string;
+}
+
+/** Answer 3310 (4): save or unsave a help article, policy or course. */
+export class SavedDto {
+  @IsIn(['article', 'policy', 'course']) kind!: 'article' | 'policy' | 'course';
+  @IsUUID() refId!: string;
+  @IsBoolean() saved!: boolean;
 }
 
 export class ItemUpdateDto {
@@ -311,6 +319,7 @@ export class LearningController {
     private readonly sessions: LearningSessionsService,
     private readonly feedback: LearningFeedbackService,
     private readonly skills: LearningSkillsService,
+    private readonly saved_: LearningSavedService,
   ) {}
 
   private user(req: Request) {
@@ -420,6 +429,18 @@ export class LearningController {
   setStatus(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CourseStatusDto) {
     ownSession(req);
     return this.learning.setStatus(ctx, this.user(req), id, dto.status, dto.version);
+  }
+
+  // Answer 3310 (4): my Saved list (help articles, policies, courses); the service checks I may read each one.
+  @Get('saved')
+  saved(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.saved_.list(ctx, this.user(req));
+  }
+
+  @Put('saved')
+  save(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: SavedDto) {
+    ownSession(req);
+    return this.saved_.toggle(ctx, this.user(req), dto);
   }
 
   // Answer 3310 (14): the published help articles and policies a course can point to.

@@ -158,6 +158,13 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'itsm.freeze.first_days': { label: 'IT changes: freeze in the first days of the month', scopes: ['tenant'], dated: false, values: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], default: '7' },
   'itsm.freeze.last_days': { label: 'IT changes: freeze in the last days of the month', scopes: ['tenant'], dated: false, values: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], default: '3' },
   'itsm.freeze.dates': { label: 'IT changes: also freeze on these dates of the month (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 60 }, default: '7,15,20' },
+  // Answer 3310 (2): making a knowledge space public waits for a second space manager (off: it goes public at once, as before).
+  'desk.kb.public_second_approver': { label: 'Help: a second approver before a space goes public', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', labels: { on: 'Needed', off: 'Not needed' } },
+  // Answer 3310 (7): the editor offers an AI-drafted summary that the author checks and saves (off: no AI button).
+  'desk.kb.ai_summary': { label: 'Help: offer an AI-drafted article summary (the author checks it)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', labels: { on: 'Offered', off: 'Not offered' } },
+  // Answer 3310 (1): share one published article or policy outside with an expiring link and a password or email code.
+  'desk.kb.outside_share': { label: 'Help: share an article or policy outside the company by link', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', labels: { on: 'Allowed', off: 'Not allowed' } },
+  'desk.kb.outside_share_max_days': { label: 'Help: longest an outside link may work (days)', scopes: ['tenant'], dated: false, values: ['1', '7', '30'], default: '30' },
   'desk.kb.review_months': { label: 'Check help articles again every (months)', scopes: ['tenant'], dated: false, values: ['3', '6', '12', '24'], default: '12' },
   // HLP-10 / HLP-11 company policies (docs/yukthix/helpdesk-design-map.md 4d): when acknowledgements fall due, reminders,
   // re-acknowledging a new version, typing one's name, and the second person who publishes (loosening that is access).
@@ -891,6 +898,15 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'hybrid.evidence': { label: 'An office day counts with', scopes: ['tenant', 'legal_entity', 'location', 'department'], dated: false, multi: true, values: ['geofence', 'network', 'kiosk'], default: 'geofence,network,kiosk' },
   // TIM-12 / TIM-14: phone check-in only from the one phone HR approved for the person.
   'attendance.phone_binding': { label: 'Phone check-in only from an approved phone', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'on'], default: 'off', guard: 'access.role.manage' },
+  // Answer 3347 (b): how long the phone app may hold a punch taken offline before it is too old to sync (the person
+  // asks for a regularisation after that). Up to 72 hours (the server's limit for any device).
+  'attendance.offline_max_hours': { label: 'A phone may sync a punch taken offline up to (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['12', '24', '48', '72'], default: '72' },
+  // Answer 3347: the store app opens locked (fingerprint or face, checked on the phone) and locks again after this long away.
+  'attendance.app_biometric': { label: 'The phone app opens with fingerprint or face unlock', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on', guard: 'access.role.manage' },
+  'attendance.app_lock_minutes': { label: 'The phone app locks again after (minutes away)', scopes: ['tenant'], dated: false, values: ['1', '5', '15', '30'], default: '5' },
+  // Answer 3347 (MASVS-RESILIENCE): a phone the app reports as rooted, jailbroken, an emulator, debugged or hooked: its
+  // check-ins are flagged for HR (default) or refused.
+  'attendance.device_integrity': { label: 'A check-in from a rooted or tampered phone is', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['flag', 'refuse'], default: 'flag', guard: 'access.role.manage' },
   // Extra · My attendance today · DeviceNotApproved: web clock-in only from a computer HR approved for the person.
   'attendance.web_device_approval': { label: 'Web clock-in only from an approved computer', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'on'], default: 'off', guard: 'access.role.manage' },
   // TIM-13: how people identify themselves at a kiosk, and wrong PIN tries before a 15-minute lock.

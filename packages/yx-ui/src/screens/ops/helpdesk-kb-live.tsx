@@ -5,9 +5,11 @@
 // recycle bin) are drawn in the same look. Four eyes: an author sends a version for review, a publisher who did not
 // write it publishes it. The server checks every rule again; article text is cleaned by its allow-list.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Download, Plus } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
-import { Badge, type BadgeTone } from '../../components/display';
+import { AiBadge, Badge, type BadgeTone } from '../../components/display';
+import { TagsEditor, type LiveTags } from '../growth/content-tags-live';
+import { OutsideShareCard, type LiveOutsideShare } from './kb-outside-share';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
@@ -75,7 +77,7 @@ export function articleStatus(a: Pick<KbArticle, 'state' | 'reviewOverdue'>): { 
   return { label: ARTICLE_STATE_LABEL[a.state], tone: ARTICLE_TONE[a.state] };
 }
 
-export type KbTab = 'articles' | 'categories' | 'blocks' | 'templates' | 'gaps' | 'settings' | 'bin';
+export type KbTab = 'articles' | 'categories' | 'blocks' | 'templates' | 'gaps' | 'settings' | 'rules' | 'bin';
 export type KbDialog = 'new-article' | 'new-space' | 'edit-space' | 'preview' | 'compare' | 'details' | 'publish' | 'send-back' | 'flag' | 'delete';
 
 export interface LiveKb {
@@ -103,6 +105,10 @@ export interface LiveKb {
   /** desk.task.work. */
   canMakeTask: boolean;
   onLoadGaps: (from: string, to: string) => Promise<KbGaps>;
+  /** Answer 3310 (5): this space's activity in 90 days, counts only (nobody named). */
+  activity?: { days: number; views: number; searches: number; solved: number; helpful: number; notHelpful: number } | null;
+  /** Answer 3310 (6): download the article list (this space and filters) as CSV; the download is audited. */
+  onExport?: () => Promise<void>;
   onGapTask: (deskId: string, query: string) => Promise<void>;
   /**
    * Answers 1642, 1681: the company's search words that mean the same, on their own tab (the company's Service Desk
@@ -113,6 +119,20 @@ export interface LiveKb {
   reviewMonths?: { value: number; onSave: (months: number) => Promise<unknown> } | null;
   /** Answer 1841: "Show page help" in the Help drawer (moved here from desk Settings); null: not shown. */
   pageHelp?: { value: boolean; onChange: (on: boolean) => Promise<unknown> } | null;
+  /** Answer 3310 (2): a second space manager approves a space going public (company setting, off by default); null: not shown. */
+  publicApproval?: { value: boolean; onChange: (on: boolean) => Promise<unknown> } | null;
+  /** Answer 3310 (8): the open article's shared tags (absent: not shown). */
+  articleTags?: LiveTags | null;
+  /** Answer 3310 (1): outside links to the open published article (absent: sharing is off, or not published for employees). */
+  outsideShare?: LiveOutsideShare | null;
+  /** Answer 3310 (7): the company switch for AI summaries; null: not shown. */
+  aiSummary?: { value: boolean; onChange: (on: boolean) => Promise<unknown> } | null;
+  /** Answer 3310 (1): sharing an article or policy outside by link (off by default) and the longest link, for desk admins. */
+  outsideShareRule?: { on: boolean; maxDays: number; onChange: (v: { outsideShare?: boolean; outsideShareMaxDays?: 1 | 7 | 30 }) => Promise<unknown> } | null;
+  /** Answer 3310 (7): an AI-drafted summary of the text being edited, for the author to check (absent: the company has it off). */
+  onAiSummary?: (articleId: string, input: { title: string; bodyHtml: string }) => Promise<string>;
+  /** Answer 3310 (2): approve or decline (the one who asked: withdraw) making the space public. */
+  onPublicDecision?: (spaceId: string, approve: boolean) => Promise<unknown>;
   /** null: no recycle bin for this person. */
   bin: BinItem[] | null;
   onRestore: (id: string) => Promise<void>;
@@ -168,7 +188,10 @@ export function LiveKbEditor({ live }: { live: LiveKb }) {
 // ---------------------------------------------------------------- the knowledge base: articles and set-up
 
 function KbHome({ live }: { live: LiveKb }) {
-  const hasSettings = !!(live.searchWords || live.reviewMonths || live.pageHelp);
+  const { toast } = useToast();
+  const hasSettings = !!(live.searchWords || live.reviewMonths);
+  // The company's on/off rules have their own tab, so both tabs fit a laptop screen without a page scroll.
+  const hasRules = !!(live.pageHelp || live.publicApproval || live.aiSummary || live.outsideShareRule);
   const [tab, setTab] = useState<KbTab>(live.start?.tab ?? 'articles');
   const [dialog, setDialog] = useState<KbDialog | null>(live.start?.dialog ?? null);
   const space = live.spaces.find((s) => s.id === live.spaceId) ?? null;
@@ -179,9 +202,20 @@ function KbHome({ live }: { live: LiveKb }) {
       <PageHeader
         title="Knowledge base"
         description="Answers for your agents and the people you help. A second person checks every change before it goes live."
-        facts={space ? `${live.articles.length} ${live.articles.length === 1 ? 'article' : 'articles'} in ${space.name} · ${AUDIENCE_LABEL[space.audience]}` : undefined}
+        facts={
+          space
+            ? `${live.articles.length} ${live.articles.length === 1 ? 'article' : 'articles'} in ${space.name} · ${AUDIENCE_LABEL[space.audience]}${
+                live.activity ? ` · last ${live.activity.days} days: ${live.activity.views} views, ${live.activity.searches} searches, ${live.activity.solved} solved, ${live.activity.helpful} helpful, ${live.activity.notHelpful} not helpful` : ''
+              }`
+            : undefined
+        }
         actions={
           <>
+            {live.onExport && space && (
+              <Button icon={Download} onClick={() => void live.onExport!().catch((e: unknown) => toast({ tone: 'error', title: e instanceof Error ? e.message : 'The export did not download.' }))}>
+                Export CSV
+              </Button>
+            )}
             {live.canCreateSpace && (
               <Button icon={Plus} onClick={() => setDialog('new-space')}>
                 New space
@@ -195,6 +229,7 @@ function KbHome({ live }: { live: LiveKb }) {
           </>
         }
       />
+      {space?.publicRequested && <PublicRequestAlert space={space} onDecide={live.onPublicDecision} />}
       <Tabs value={tab} onValueChange={(v) => setTab(v as KbTab)}>
         <TabsList aria-label="Knowledge base">
           <TabsTrigger value="articles">Articles</TabsTrigger>
@@ -203,6 +238,7 @@ function KbHome({ live }: { live: LiveKb }) {
           {writer && <TabsTrigger value="templates">Templates</TabsTrigger>}
           {live.canSeeGaps && <TabsTrigger value="gaps">Content gaps</TabsTrigger>}
           {hasSettings && <TabsTrigger value="settings">Settings</TabsTrigger>}
+          {hasRules && <TabsTrigger value="rules">Company rules</TabsTrigger>}
           {live.bin && <TabsTrigger value="bin">Recycle bin</TabsTrigger>}
         </TabsList>
         <TabsContent value="articles">
@@ -234,12 +270,47 @@ function KbHome({ live }: { live: LiveKb }) {
         )}
         {hasSettings && (
           <TabsContent value="settings">
-            {/* Answer 1991: the three settings side by side, so the tab fits a laptop screen without a page scroll. */}
-            <div className="yx-ops-split" data-cols="3">
+            {/* Answer 1991: the settings side by side, so the tab fits a laptop screen without a page scroll. */}
+            <div className="yx-ops-split" data-cols="2">
               {live.searchWords && <SearchWordsCard key={live.searchWords.value} {...live.searchWords} />}
               {live.reviewMonths && <KbReviewRule key={live.reviewMonths.value} value={live.reviewMonths.value} onSave={live.reviewMonths.onSave} />}
-              {live.pageHelp && <PageHelpRule value={live.pageHelp.value} onChange={live.pageHelp.onChange} />}
             </div>
+          </TabsContent>
+        )}
+        {hasRules && (
+          <TabsContent value="rules">
+            <Card title="For the whole company">
+              <div className="yx-ops-split" data-cols="2">
+                    {live.pageHelp && (
+                      <SwitchRow
+                        label="Show page help"
+                        description="The Help drawer's This page tab lists the articles tagged for the page someone is on."
+                        onText="Page help is shown in the Help drawer."
+                        offText="Page help is hidden from the Help drawer."
+                        {...live.pageHelp}
+                      />
+                    )}
+                    {live.publicApproval && (
+                      <SwitchRow
+                        label="Second approver before a space goes public"
+                        description="Off: a space goes public as soon as its manager saves it."
+                        onText="A second space manager now approves a space going public."
+                        offText="A space now goes public when its manager saves it."
+                        {...live.publicApproval}
+                      />
+                    )}
+                    {live.aiSummary && (
+                      <SwitchRow
+                        label="Offer an AI-drafted summary"
+                        description="The author checks it before saving. Uses your company's AI key."
+                        onText="Authors are now offered an AI-drafted summary."
+                        offText="AI summaries are no longer offered."
+                        {...live.aiSummary}
+                      />
+                    )}
+                    {live.outsideShareRule && <OutsideShareRule {...live.outsideShareRule} />}
+                  </div>
+            </Card>
           </TabsContent>
         )}
         {live.bin && (
@@ -252,6 +323,7 @@ function KbHome({ live }: { live: LiveKb }) {
         <SpaceDrawer
           space={dialog === 'edit-space' ? space! : undefined}
           desks={live.desks}
+          publicNeedsApproval={Boolean(live.publicApproval?.value)}
           onClose={() => setDialog(null)}
           onSave={async (i) => {
             await live.onSaveSpace(dialog === 'edit-space' ? space!.id : null, i);
@@ -385,6 +457,8 @@ function ArticleEditor({ live, article: a, crumbs }: { live: LiveKb; article: Kb
   const canReview = Boolean(waiting && a.canPublish && !waiting.mine);
   const [title, setTitle] = useState(last?.title ?? a.title);
   const [summary, setSummary] = useState(last?.summary ?? a.summary ?? '');
+  // Answer 3310 (7): the summary came from the AI and the author has not changed it yet.
+  const [aiDrafted, setAiDrafted] = useState(false);
   const [body, setBody] = useState(last?.bodyHtml ?? a.bodyHtml);
   const [note, setNote] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(a.categoryId);
@@ -506,9 +580,27 @@ function ArticleEditor({ live, article: a, crumbs }: { live: LiveKb; article: Kb
                 <FormField id="ke-title" label="Title" required error={early.errorOf('ke-title') ?? sendEarly.errorOf('ke-title')}>
                   <TextField value={title} onChange={setTitle} maxLength={200} />
                 </FormField>
-                <FormField label="Summary" optional helper="One or two lines shown in search results.">
-                  <TextField value={summary} onChange={setSummary} maxLength={300} />
+                <FormField label="Summary" optional helper={aiDrafted ? 'Drafted by AI from the answer below. Check it and change anything that is wrong before you save.' : 'One or two lines shown in search results.'}>
+                  <TextField value={summary} onChange={(v) => (setSummary(v), setAiDrafted(false))} maxLength={300} />
                 </FormField>
+                {live.onAiSummary && (
+                  <span className="yx-ops-row">
+                    <Button
+                      size="sm"
+                      loading={busy === 'ai-summary'}
+                      onClick={() =>
+                        void run('ai-summary', async () => {
+                          setSummary(await live.onAiSummary!(a.id, { title: title.trim(), bodyHtml: body }));
+                          setAiDrafted(true);
+                          toast({ tone: 'default', title: 'Summary drafted. Check it before you save.' });
+                        })
+                      }
+                    >
+                      Draft summary with AI
+                    </Button>
+                    <AiBadge />
+                  </span>
+                )}
                 <FormField id="ke-body" label="Answer" required helper="Write the steps in plain words. Link to the policy instead of copying it. A block shows as {{block:key}} here; readers see its current text." error={sendEarly.errorOf('ke-body')}>
                   <RichTextEditor hide={STYLE_TOOLS} value={body} onChange={setBody} mergeFields={[]} placeholder="Write the answer" />
                 </FormField>
@@ -573,6 +665,8 @@ function ArticleEditor({ live, article: a, crumbs }: { live: LiveKb; article: Kb
                       <TextField value={pages} onChange={setPages} maxLength={2000} />
                     </FormField>
                     <Switch checked={assistantUse} onChange={setAssistantUse} label="Use in assistant answers" description="The help assistant is not switched on yet. When it is, it uses this article only if this is on." />
+                    {live.articleTags && <TagsEditor key={live.articleTags.value.join('|')} tags={live.articleTags} />}
+                    {live.outsideShare && <OutsideShareCard share={live.outsideShare} what="article" />}
                   </>
                 ) : (
                   <DescriptionList
@@ -935,7 +1029,7 @@ function TranslationsCard({ live, article: a }: { live: LiveKb; article: KbArtic
 
 // ---------------------------------------------------------------- spaces, new article, categories
 
-function SpaceDrawer({ space, desks, onClose, onSave }: { space?: KbSpace; desks: DeskSummary[]; onClose: () => void; onSave: (i: KbSpaceInput) => Promise<void> }) {
+function SpaceDrawer({ space, desks, publicNeedsApproval, onClose, onSave }: { space?: KbSpace; desks: DeskSummary[]; publicNeedsApproval?: boolean; onClose: () => void; onSave: (i: KbSpaceInput) => Promise<void> }) {
   const [name, setName] = useState(space?.name ?? '');
   const [slug, setSlug] = useState(space?.slug ?? '');
   const [audience, setAudience] = useState<KbAudience>(space?.audience ?? 'agents');
@@ -960,7 +1054,8 @@ function SpaceDrawer({ space, desks, onClose, onSave }: { space?: KbSpace; desks
               !early.stop() &&
               void run('save', async () => {
                 await onSave({ name: name.trim(), slug, audience, languages, ...(!space && deskId ? { deskId } : {}), ...(space ? { version: space.version } : {}) });
-                toast({ tone: 'success', title: space ? `${name.trim()} saved.` : `Space ${name.trim()} added.` });
+                const waits = publicNeedsApproval && audience === 'public' && space?.audience !== 'public';
+                toast({ tone: 'success', title: space ? `${name.trim()} saved.` : `Space ${name.trim()} added.`, ...(waits ? { description: 'It goes public once another space manager approves.' } : {}) });
               })
             }
           >
@@ -977,7 +1072,7 @@ function SpaceDrawer({ space, desks, onClose, onSave }: { space?: KbSpace; desks
         <FormField id="ks-slug" label="Web address" required rule="2 to 40 small letters, digits and dashes, like it-help." error={slug && !slugOk ? 'Use 2 to 40 small letters, digits and dashes' : early.errorOf('ks-slug')}>
           <TextField value={slug} onChange={(v) => setSlug(v.toLowerCase())} maxLength={40} />
         </FormField>
-        <FormField label="Who can read it">
+        <FormField label="Who can read it" helper={publicNeedsApproval && audience === 'public' && space?.audience !== 'public' ? 'Another space manager approves before it goes public. Until then it keeps who can read it now.' : undefined}>
           <Segment label="Who can read it" options={(Object.keys(AUDIENCE_LABEL) as KbAudience[]).map((x) => ({ value: x, label: AUDIENCE_LABEL[x] }))} value={audience} onChange={setAudience} />
         </FormField>
         <fieldset className="yx-ops-stack" data-gap="sm">
@@ -1343,28 +1438,100 @@ const REVIEW_CHOICES = [3, 6, 12, 24];
 
 /** Registry setting desk.kb.review_months: one value for the company, not per desk. */
 /** Help H-1 (answer 942): the Help drawer's "This page" tab, for the whole company. Takes effect at once (a switch). */
-function PageHelpRule({ value, onChange }: { value: boolean; onChange: (on: boolean) => Promise<unknown> }) {
+/** Answer 3310 (2): "Make it public" waits for a second space manager; the one who asked may withdraw. */
+function PublicRequestAlert({ space, onDecide }: { space: KbSpace; onDecide?: (spaceId: string, approve: boolean) => Promise<unknown> }) {
+  const { busy, error, run } = useRun();
+  const { toast } = useToast();
+  const decide = (approve: boolean) =>
+    void run(approve ? 'approve' : 'decline', async () => {
+      await onDecide!(space.id, approve);
+      toast({ tone: 'success', title: approve ? `${space.name} is now on the public help centre.` : space.publicRequestedByMe ? 'Your request was withdrawn.' : `${space.name} stays as it is.` });
+    });
+  return (
+    <InlineAlert tone="warning" title={space.publicRequestedByMe ? 'Waiting for a second approver' : 'Asked to go public'}>
+      <div className="yx-ops-stack" data-gap="sm">
+        <span>
+          {space.publicRequestedByMe
+            ? `You asked to put ${space.name} on the public help centre. Another space manager approves it.`
+            : `Someone asked to put ${space.name} on the public help centre, open to anyone on the internet. Approve only if every published article may be read outside the company.`}
+        </span>
+        {error && <span role="alert">{error}</span>}
+        {onDecide && space.canManage && (
+          <div className="yx-ops-row">
+            {!space.publicRequestedByMe && (
+              <Button size="sm" variant="primary" loading={busy === 'approve'} onClick={() => decide(true)}>
+                Approve
+              </Button>
+            )}
+            <Button size="sm" loading={busy === 'decline'} onClick={() => decide(false)}>
+              {space.publicRequestedByMe ? 'Withdraw' : 'Decline'}
+            </Button>
+          </div>
+        )}
+      </div>
+    </InlineAlert>
+  );
+}
+
+/** A company on/off setting of the knowledge base (answer 3310 (2) public approval, (7) AI summaries). Takes effect at once. */
+function SwitchRow({ label, description, onText, offText, value, onChange }: { label: string; description: string; onText: string; offText: string; value: boolean; onChange: (on: boolean) => Promise<unknown> }) {
   const [on, setOn] = useState(value);
   const { error, run } = useRun();
   const { toast } = useToast();
   return (
-    <Card title="Page help in the Help drawer">
-      <div className="yx-ops-stack">
+    <div className="yx-ops-stack">
+      {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
+      <Switch
+        checked={on}
+        onChange={(next) =>
+          void run('switch', async () => {
+            await onChange(next);
+            setOn(next);
+            toast({ tone: 'success', title: next ? onText : offText });
+          })
+        }
+        label={label}
+        description={description}
+      />
+    </div>
+  );
+}
+
+function OutsideShareRule({ on: on0, maxDays: max0, onChange }: { on: boolean; maxDays: number; onChange: (v: { outsideShare?: boolean; outsideShareMaxDays?: 1 | 7 | 30 }) => Promise<unknown> }) {
+  const [on, setOn] = useState(on0);
+  const [max, setMax] = useState(max0);
+  const { error, run } = useRun();
+  const { toast } = useToast();
+  return (
+    <div className="yx-ops-stack">
         {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
         <Switch
           checked={on}
           onChange={(next) =>
-            void run('page-help', async () => {
-              await onChange(next);
+            void run('switch', async () => {
+              await onChange({ outsideShare: next });
               setOn(next);
-              toast({ tone: 'success', title: next ? 'Page help is shown in the Help drawer.' : 'Page help is hidden from the Help drawer.' });
+              toast({ tone: 'success', title: next ? 'Writers can now share an article or policy outside by link.' : 'Sharing outside is off. Every outside link stopped.' });
             })
           }
-          label="Show page help"
-          description="For the whole company. The Help drawer's This page tab lists the help articles tagged with the page someone is on (Show in Help on these pages, on each article)."
+          label="Share an article or policy outside by link"
+          description="The link needs a password or an emailed code; every open is recorded. Off stops every link at once."
         />
-      </div>
-    </Card>
+        {on && (
+          <Segment
+            label="Longest link"
+            value={max}
+            onChange={(next) =>
+              void run('days', async () => {
+                await onChange({ outsideShareMaxDays: next as 1 | 7 | 30 });
+                setMax(next);
+                toast({ tone: 'success', title: `Links now work for at most ${next} day${next === 1 ? '' : 's'}.` });
+              })
+            }
+            options={[1, 7, 30].map((d) => ({ value: d, label: d === 1 ? '1 day' : `${d} days` }))}
+          />
+        )}
+    </div>
   );
 }
 

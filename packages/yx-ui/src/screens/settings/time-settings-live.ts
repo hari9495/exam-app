@@ -60,6 +60,13 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
       { section: 'Check-in methods', key: 'attendance.auto_clock_out_hours', synonyms: ['auto clock-out', 'forgot to check out'] },
       { section: 'Device binding', key: 'attendance.phone_binding', synonyms: ['device binding', 'buddy punching'] },
+      // Answer 3347 (b): how long the phone app may hold a punch taken offline.
+      { section: 'Device binding', key: 'attendance.offline_max_hours', synonyms: ['offline punch', 'sync'] },
+      // Answer 3347: a check-in from a rooted or tampered phone is flagged for HR or refused.
+      { section: 'Device binding', key: 'attendance.device_integrity', synonyms: ['rooted', 'jailbreak', 'emulator'] },
+      // Answer 3347: the phone app's fingerprint or face lock, and how soon it locks again.
+      { section: 'Device binding', key: 'attendance.app_biometric', synonyms: ['fingerprint', 'face unlock', 'app lock'] },
+      { section: 'Device binding', key: 'attendance.app_lock_minutes', synonyms: ['app lock', 'timeout'] },
       { section: 'Shared kiosk', key: 'kiosk.methods' },
       { section: 'Shared kiosk', key: 'kiosk.training_opens_minutes' },
       { section: 'Shared kiosk', key: 'kiosk.pin_tries' },

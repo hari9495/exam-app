@@ -1333,7 +1333,7 @@ export class AuthService {
     );
   }
 
-  async refresh(refreshToken: string, ip: string | null = null): Promise<TokenPair> {
+  async refresh(refreshToken: string, ip: string | null = null, deviceProof: { sig?: string; ts?: string; attestKind?: string } = {}): Promise<TokenPair> {
     let payload: { sub: string; familyId: string };
     try {
       payload = this.jwt.verify(refreshToken, { secret: process.env.JWT_REFRESH_SECRET });
@@ -1351,6 +1351,19 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
       throw new UnauthorizedException('Session expired');
+    }
+
+    // Answer 3347 (b): a session tied to the store app's phone key refreshes only with that phone's signature; a phone
+    // reported lost or signed out ends the session.
+    if (session.deviceKeyId) {
+      const proof = await this.sessions.deviceProof(session.deviceKeyId, refreshToken, deviceProof);
+      if (proof === 'device_gone') {
+        await this.sessions.revokeById(payload.familyId, payload.sub, 'device_not_active');
+        throw new UnauthorizedException('This phone can no longer sign in. Sign in again on your current phone.');
+      }
+      if (proof === 'attest_due') throw new UnauthorizedException({ statusCode: 401, code: 'ATTESTATION_DUE', message: 'This phone must confirm it is genuine (once a day). The app does this and tries again.' });
+      if (proof === 'attest_unavailable') throw new ServiceUnavailableException('Phone attestation is not set up on this server yet. Ask your administrator.');
+      if (proof !== 'ok') throw new UnauthorizedException('This session belongs to a phone: the refresh must be signed by it.');
     }
 
     const stored = await this.prisma.refreshToken.findFirst({

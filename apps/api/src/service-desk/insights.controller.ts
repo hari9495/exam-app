@@ -26,6 +26,8 @@ import {
   PeriodDto,
   ReviewDto,
   TemplateDto,
+  AiSummaryDto,
+  KbPublicDecisionDto,
   KbSettingsDto,
   VersionDto,
 } from './dto-kb';
@@ -94,6 +96,15 @@ export class DeskInsightsController {
     return this.kb.saveSpace(await this.actor(req, t), id, dto);
   }
 
+  // Answer 3310 (2): a second space manager approves or declines making the space public.
+  @Post('kb/spaces/:id/public')
+  @HttpCode(200)
+  @RequireAnyPermission('desk.settings.manage', 'desk.desk.create')
+  async decidePublic(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: KbPublicDecisionDto) {
+    assertOwnSession(req);
+    return this.kb.decidePublic(await this.actor(req, t), id, dto.approve);
+  }
+
   @Post('kb/spaces/:id/categories')
   @RequireAnyPermission('desk.kb.publish', 'desk.settings.manage', 'desk.desk.create')
   async addCategory(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CategoryDto) {
@@ -128,6 +139,24 @@ export class DeskInsightsController {
     return this.kb.list(await this.actor(req, t), q);
   }
 
+  // Answer 3310 (5): a space's knowledge activity, counts only (readers never named).
+  @Get('kb/spaces/:id/activity')
+  @RequireAnyPermission(...KB_READ)
+  async kbActivity(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.kb.activity(await this.actor(req, t), id);
+  }
+
+  // Answer 3310 (6): the article list as a formula-safe CSV, audited (before kb/articles/:id).
+  @Get('kb/articles/export')
+  @RequireAnyPermission(...KB_READ)
+  async exportArticles(@Req() req: Request, @CurrentTenant() t: TenantContext, @Query() q: KbListQueryDto, @Res({ passthrough: true }) res: Response) {
+    assertOwnSession(req);
+    const out = await this.kb.exportList(await this.actor(req, t), q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="knowledge-articles-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return toCsv(out.columns, out.rows);
+  }
+
   @Post('kb/articles')
   @RequirePermissions('desk.kb.author')
   async addArticle(@Req() req: Request, @CurrentTenant() t: TenantContext, @Body() dto: ArticleDto) {
@@ -146,6 +175,15 @@ export class DeskInsightsController {
   async saveDraft(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DraftDto) {
     assertOwnSession(req);
     return this.kb.saveDraft(await this.actor(req, t), id, dto);
+  }
+
+  // Answer 3310 (7): an AI-drafted summary of the text being edited; the author checks it (company setting, off by default).
+  @Post('kb/articles/:id/ai-summary')
+  @HttpCode(200)
+  @RequirePermissions('desk.kb.author')
+  async aiSummary(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AiSummaryDto) {
+    assertOwnSession(req);
+    return this.kb.aiSummary(await this.actor(req, t), id, dto);
   }
 
   @Patch('kb/articles/:id')

@@ -998,8 +998,10 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       if (!comp || !asg) throw new NotReady('compensation', `No salary or job details on ${sFrom}.`);
       const pkg = packages.find((x) => x.changeId === comp.changeId);
       if (!pkg) throw new NotReady('compensation', `The salary from ${dateOf(comp.validFrom)} has no breakup. Revise it in Payroll › Compensation.`);
-      const pl = packageLines.filter((l) => l.packageId === pkg.id);
       const codes = new Map(allComponents.map((x) => [x.id, x.code]));
+      // Salary lines have no stored order and an updated row moves in the table: order by the component's age, then code, so payslip lines never reshuffle.
+      const age = new Map(allComponents.map((x) => [x.id, x.createdAt.getTime()]));
+      const pl = packageLines.filter((l) => l.packageId === pkg.id).sort((a, b) => age.get(a.componentId)! - age.get(b.componentId)! || codes.get(a.componentId)!.localeCompare(codes.get(b.componentId)!));
       const loc = locations.find((x) => x.id === asg.locationId);
       if (!loc) throw new NotReady('assignment', 'The job has no work location.');
       segments.push({ from: sFrom, to: sTo, days: Number(sTo.slice(8)) - Number(sFrom.slice(8)) + 1, lines: pl.map((l) => ({ code: codes.get(l.componentId)!, monthly: l.monthly.toFixed(2) })), payBasis: pkg.payBasis as Segment['payBasis'], rate: pkg.rate?.toFixed(2) ?? null, otMultiplier: pkg.otMultiplier?.toFixed(2) ?? null, holidayMultiplier: pkg.holidayMultiplier?.toFixed(2) ?? null, state: loc.state, zone: loc.minWageZone, skill: asg.skillClass ?? null, changeId: comp.changeId });

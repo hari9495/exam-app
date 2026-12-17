@@ -147,3 +147,6 @@ A0, first on Mon 21 Dec before A1-A13: Assess gets its own left-menu icon, pages
 
 ## 9. Menu design pass, all 16 areas (3359)
 First job Mon 21 Dec (includes A0 of 3358): design every area's full menu in the kit (all real pages, grouped; Assess own rail icon); build or drop designed items missing live; check access gaps (employee Performance reviews/skills, manager Buddies, HR My time); founder approves screenshots of all 16 menus; then live menus come from the kit definition filtered by role, with a guard that fails on any difference. The 16 Dec audit of differences per area is in docs/yukthix/review/menu-audit-2026-12-16.md.
+
+## 10. Ask YukthiX help hub (3361, 3362)
+After item 7: redesign the Ask YukthiX window as a hub with Home / Messages / Help tabs (kit first, founder approves screenshots); launcher always shown, works without AI for tickets and help; then the remaining Ask YukthiX parts (manager team questions, HR numbers, approve from chat last, recruiter tools). Founder: AI key in server config.

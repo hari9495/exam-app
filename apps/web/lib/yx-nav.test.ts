@@ -160,10 +160,10 @@ describe('buildNav: G4 report library and company documents', () => {
 
 describe('buildNav: Learning', () => {
   it('employees learn; managers add My team; training reports and L&D add Compliance and Course builder', () => {
-    expect(labels(nav([], { employee: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills']);
-    expect(labels(nav([], { employee: true, manager: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills', 'My team', 'Team skills', 'Training checks', 'Course ratings']);
+    expect(labels(nav([], { employee: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'Saved', 'Tags', 'My skills']);
+    expect(labels(nav([], { employee: true, manager: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'Saved', 'Tags', 'My skills', 'My team', 'Team skills', 'Training checks', 'Course ratings']);
     expect(labels(nav(['learning.report.view', 'learning.manage']), 'learning')).toEqual(['Sessions', 'Compliance', 'Course builder', 'Needs & budgets']);
-    expect(labels(nav([], { employee: true, trainer: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'My skills', 'Sessions']);
+    expect(labels(nav([], { employee: true, trainer: true }), 'learning')).toEqual(['My learning', 'Catalogue', 'Saved', 'Tags', 'My skills', 'Sessions']);
     expect(areas(nav(['learning.manage'], { support: true }))).not.toContain('learning');
     expect(activeLink(nav(['learning.manage', 'learning.report.view'], { employee: true }), '/yx/learning/compliance/rules')?.link.label).toBe('Compliance');
     expect(activeLink(nav([], { employee: true }), '/yx/learning/enrolments/abc')?.link.label).toBe('My learning');

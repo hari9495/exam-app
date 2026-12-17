@@ -201,6 +201,51 @@ export class PhonePunchItemDto extends DevicePunchDto {
   @IsString()
   @MaxLength(32)
   wifi?: string;
+
+  // Answer 3347 (b): from the store app with a bound key: the signature over the punch (DER, base64), the chain head
+  // before it, and the phone's own elapsed-time clock (since it started) for the offline clock check.
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  sig?: string;
+
+  @IsOptional()
+  @Matches(/^[0-9a-f]{64}$/)
+  prev?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  elapsedMs?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  bootId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  mock?: boolean;
+
+  /** Answer 3347: what the app saw about the phone (root, jailbreak, emulator, debugger, hooking). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsIn(['root', 'jailbreak', 'emulator', 'debugger', 'hooking'], { each: true })
+  signals?: string[];
+}
+
+/** Answer 3347 (b): the phone's elapsed-time clock when it sends (with its bootId), for the offline clock check. */
+class PhoneNowDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  nowElapsedMs?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  nowBootId?: string;
 }
 
 export class PhonePunchDto extends PhonePunchItemDto {
@@ -208,9 +253,62 @@ export class PhonePunchDto extends PhonePunchItemDto {
   @MinLength(8)
   @MaxLength(200)
   installId!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  nowElapsedMs?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  nowBootId?: string;
 }
 
-export class PhoneSyncDto {
+export class KeyChallengeDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(200)
+  installId!: string;
+}
+
+/** Answer 3347 (b): bind the store app's key to this phone (the phone must be the person's approved or current one). */
+export class BindKeyDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(200)
+  installId!: string;
+
+  /** base64 SPKI DER of a P-256 public key. */
+  @IsString()
+  @MaxLength(400)
+  publicKey!: string;
+
+  @IsIn(['play', 'appattest', 'dev'])
+  attestationKind!: 'play' | 'appattest' | 'dev';
+
+  @IsString()
+  @MaxLength(20000)
+  attestation!: string;
+
+  @IsString()
+  @MaxLength(200)
+  challenge!: string;
+
+  /** The challenge signed by the new key (DER, base64): the app holds the private half. */
+  @IsString()
+  @MaxLength(200)
+  proof!: string;
+
+  /** Answer 3347: what the app saw about the phone (root, jailbreak, emulator, debugger, hooking). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsIn(['root', 'jailbreak', 'emulator', 'debugger', 'hooking'], { each: true })
+  signals?: string[];
+}
+
+export class PhoneSyncDto extends PhoneNowDto {
   @IsString()
   @MinLength(8)
   @MaxLength(200)

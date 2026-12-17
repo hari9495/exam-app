@@ -2,6 +2,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   MobileAnnouncementScreen,
+  MobileAppLockScreen,
+  MobileOfflineCheckInScreen,
+  MobileThisPhoneScreen,
   MobileExpensesScreen,
   MobileFirstRunScreen,
   MobileHomeScreen,
@@ -28,6 +31,15 @@ export const FirstRunOtpError: S = { name: 'MOB-01 First run · wrong code', ren
 export const FirstRunLanguage: S = { name: 'MOB-01 First run · language', render: () => <MobileFirstRunScreen step="language" /> };
 export const FirstRunNotifications: S = { name: 'MOB-01 First run · notifications', render: () => <MobileFirstRunScreen step="notifications" /> };
 export const FirstRunDevice: S = { name: 'MOB-01 First run · device binding (restricted staff)', render: () => <MobileFirstRunScreen step="device" restricted /> };
+// Answer 3347 (store app): the device step's other states, the app lock and the offline check-in.
+export const FirstRunDeviceWaiting: S = { name: 'MOB-01 First run · device link · waiting for HR', render: () => <MobileFirstRunScreen step="device" restricted link="waiting" /> };
+export const ThisPhoneLinked: S = { name: 'Time · this phone · linked for check-in', render: () => <MobileThisPhoneScreen link="approved" /> };
+export const ThisPhoneLost: S = { name: 'Time · this phone · reported lost', render: () => <MobileThisPhoneScreen link="lost" /> };
+export const AppLock: S = { name: 'Store app · biometric unlock', render: () => <MobileAppLockScreen /> };
+export const AppLockFailed: S = { name: 'Store app · biometric unlock · not recognised', render: () => <MobileAppLockScreen failed /> };
+export const OfflineCheckIn: S = { name: 'Store app · offline check-in · waiting to sync', render: () => <MobileOfflineCheckInScreen /> };
+export const OfflineCheckInEmpty: S = { name: 'Store app · offline check-in · nothing waiting', render: () => <MobileOfflineCheckInScreen queue={[]} /> };
+export const OfflineCheckInTooOld: S = { name: 'Store app · offline check-in · too old to send', render: () => <MobileOfflineCheckInScreen queue={[{ id: 'q0', kind: 'in', at: new Date(2026, 9, 8, 9, 5), tooOld: true }, { id: 'q1', kind: 'out', at: new Date(2026, 9, 12, 18, 41) }]} /> };
 export const FirstRunInstall: S = { name: 'MOB-01 First run · add to home screen', render: () => <MobileFirstRunScreen step="install" /> };
 
 export const HomeEmployee: S = { name: 'MOB-02 Home · employee', render: () => <MobileHomeScreen /> };

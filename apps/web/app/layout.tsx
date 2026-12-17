@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 // YukthiX design system: tokens and .yx-* components (the /yx pages and the step-up prompt).
 import '@yukthix/ui/styles.css';
@@ -18,6 +18,10 @@ import { THEME_SCRIPT } from '../lib/theme-script';
 // filename and links automatically -- no <head> markup needed. It (and public/logo.png, the candidate header's
 // fallback, and the install icon in manifest.ts) is the YukthiX icon, docs/yukthix/brand/logo/yukthix-icon-azure.svg
 // exported at 512 x 512 (answer 3211).
+// Answer 3347: the page may draw under a notch, the home bar and the gesture bar; the shell keeps its content inside
+// them with env(safe-area-inset-*). Zoom stays allowed (large text and pinch zoom).
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+
 export const metadata: Metadata = {
   title: { default: 'YukthiX', template: '%s | YukthiX' },
   description: 'YukthiX: people, hiring and assessments in one place.',

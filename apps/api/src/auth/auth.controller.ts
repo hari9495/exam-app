@@ -145,7 +145,7 @@ export class AuthController {
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh token required');
     }
-    const tokens = await this.authService.refresh(refreshToken, req.ip ?? null);
+    const tokens = await this.authService.refresh(refreshToken, req.ip ?? null, { sig: req.header('x-device-proof') ?? undefined, ts: req.header('x-device-proof-time') ?? undefined, attestKind: req.header('x-device-attestation-kind') ?? undefined });
     res.cookie(REFRESH_COOKIE, tokens.refreshToken, refreshCookieOptions());
     return { accessToken: tokens.accessToken };
   }

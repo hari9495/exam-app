@@ -148,6 +148,8 @@ const LATER_SUPPORT_EXCLUDED = [
   // Answers 3316 (1), 3317 (4): metric alert rules and their followers.
   'metric_alerts',
   'metric_alert_subscriptions',
+  // Answer 3347 (b): phone punches HR must look at.
+  'device_punch_flags',
   // Answer 3332: custom buttons on record pages.
   'custom_buttons',
   // Answer 3332 (2): public web forms and the entries they received (HR reviews them).
@@ -161,7 +163,7 @@ const LATER_SUPPORT_EXCLUDED = [
   // Batch G2 item 73: kudos.
   'eng_kudos',
   // Batch G2 items 74 and 75: surveys, invitations, anonymous responses, action plans, poll votes.
-  'eng_surveys', 'eng_survey_invites', 'eng_survey_responses', 'eng_action_plans', 'eng_poll_votes', 'eng_event_rsvps', 'eng_qa_sessions', 'eng_asks', 'eng_ask_votes', 'eng_space_members',
+  'eng_surveys', 'eng_survey_invites', 'eng_survey_responses', 'eng_action_plans', 'eng_poll_votes', 'eng_event_rsvps', 'eng_qa_sessions', 'eng_asks', 'eng_ask_votes', 'eng_space_members', 'saved_items', 'content_tags', 'content_tag_links', 'kb_outside_shares',
   // Batch G2 item 76: personal celebration opt-outs.
   'eng_celebration_optouts',
   // GLPI 7 (answer 2719): IT ticket cost lines and departments' IT budgets.

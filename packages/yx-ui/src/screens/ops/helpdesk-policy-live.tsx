@@ -33,6 +33,9 @@ import type { LoadState } from '../desk/types';
 import type { MyAckInput, MyPolicy, MyPolicyRow, MyPolicyStatus, PendingPerson, PolicyAdmin, PolicyChange, PolicyFile, PolicyMethod, PolicyOptions, PolicyRowAdmin, PolicyVersionStatus } from '../desk/policy-types';
 import { Actions, OpsDesk, useSay } from './ops-kit';
 import { ackPercent } from './ops-rules';
+import { SaveToggle } from '../growth/learn-saved-live';
+import { TagsEditor, type LiveTags } from '../growth/content-tags-live';
+import { OutsideShareCard, type LiveOutsideShare } from './kb-outside-share';
 
 const day = (iso: string | null | undefined) => (iso ? formatDate(new Date(`${iso.slice(0, 10)}T00:00:00`)) : '—');
 const STATUS_TONE: Record<MyPolicyStatus, BadgeTone> = { pending: 'warning', overdue: 'danger', acknowledged: 'success' };
@@ -64,6 +67,9 @@ export interface LivePolicyLibrary {
   onOpenFile: (policyId: string, fileId: string) => void;
   /** Phone: back to Me. */
   onBack?: () => void;
+  /** Answer 3310 (4): is this policy in my Saved list, and save or unsave it. */
+  isSaved?: (policyId: string) => boolean;
+  onSave?: (policyId: string, saved: boolean) => Promise<unknown>;
   /** Stories and tests only. */
   start?: { tab?: 'pending' | 'all'; codeSentTo?: string; newer?: string };
 }
@@ -186,11 +192,14 @@ export function LivePolicyLibrary({ live }: { live: LivePolicyLibrary }) {
         )
       ) : (
         <>
-          <p className="yx-ops-muted">
-            {policy.version} · effective {day(policy.effectiveOn)}
-            {policy.owner ? ` · owner ${policy.owner}` : ''}
-            {policy.dueOn ? ` · acknowledge by ${day(policy.dueOn)}` : ''}
-          </p>
+          <div className="yx-ops-row">
+            <p className="yx-ops-muted">
+              {policy.version} · effective {day(policy.effectiveOn)}
+              {policy.owner ? ` · owner ${policy.owner}` : ''}
+              {policy.dueOn ? ` · acknowledge by ${day(policy.dueOn)}` : ''}
+            </p>
+            {live.onSave && <SaveToggle saved={Boolean(live.isSaved?.(policy.id))} onChange={(s) => live.onSave!(policy.id, s)} />}
+          </div>
           {policy.changeSummary && (
             <InlineAlert tone="info" title="What changed">
               {policy.changeSummary}
@@ -283,7 +292,7 @@ export function LivePolicyLibrary({ live }: { live: LivePolicyLibrary }) {
  * HLP-11 · Policy admin (live)
  * ======================================================================================= */
 
-export type PolicyAdminTab = 'overview' | 'pending' | 'versions' | 'audience' | 'write';
+export type PolicyAdminTab = 'overview' | 'pending' | 'versions' | 'audience' | 'write' | 'tags' | 'share';
 export interface LivePolicyAdmin {
   state: LoadState;
   onRetry?: () => void;
@@ -312,6 +321,10 @@ export interface LivePolicyAdmin {
   onPublish: (id: string, version: number, counselSeen?: boolean) => Promise<{ notified: number }>;
   onSendBack: (id: string, version: number, note: string) => Promise<void>;
   onRemind: (id: string, employeeIds?: string[]) => Promise<{ sent: number; skipped: number }>;
+  /** Answer 3310 (8): the open policy's shared tags (absent: no Tags tab). */
+  tags?: LiveTags | null;
+  /** Answer 3310 (1): outside links to the published policy (absent: sharing is off or nothing is published yet). */
+  outsideShare?: LiveOutsideShare | null;
   onExport: (id: string) => Promise<void>;
   onOpenFile: (id: string, fileId: string) => void;
   /** Stories and tests only. */
@@ -886,7 +899,19 @@ export function LivePolicyAdmin({ live }: { live: LivePolicyAdmin }) {
           </TabsTrigger>
           <TabsTrigger value="audience">Audience & method</TabsTrigger>
           {(live.canManage || waiting) && <TabsTrigger value="write">{p.open ? `v${p.open.number}` : 'New version'}</TabsTrigger>}
+          {live.tags && <TabsTrigger value="tags">Tags</TabsTrigger>}
+          {live.outsideShare && <TabsTrigger value="share">Share outside</TabsTrigger>}
         </TabsList>
+        {live.outsideShare && (
+          <TabsContent value="share">
+            <OutsideShareCard share={live.outsideShare} what="policy" />
+          </TabsContent>
+        )}
+        {live.tags && (
+          <TabsContent value="tags">
+            <TagsEditor key={live.tags.value.join('|')} tags={live.tags} />
+          </TabsContent>
+        )}
         <TabsContent value="overview">
           {!p.current ? (
             <EmptyState compact title="Not published yet." description="Once a version is published, you see here who has acknowledged it." />

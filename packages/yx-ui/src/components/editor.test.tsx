@@ -68,8 +68,10 @@ describe('RichTextEditor: alignment and fonts', () => {
     await u.click(screen.getByRole('button', { name: 'Alignment' }));
     await u.click(await screen.findByRole('radio', { name: 'Centre' }));
     await waitFor(() => expect(html(onChange)).toContain('<p class="yx-align-center">'));
+    // The alignment menu must be gone before the font menu opens (it flaked on a loaded CI runner, 17 Dec 2026).
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'Centre' })).toBeNull());
     await u.click(screen.getByRole('button', { name: 'Font' }));
-    await u.click(await screen.findByRole('radio', { name: 'Noto Sans' }));
+    await u.click(await screen.findByRole('radio', { name: 'Noto Sans' }, { timeout: 5000 }));
     await waitFor(() => expect(html(onChange)).toContain('<span class="yx-font-noto">नमस्ते team</span>'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Font' })).toHaveAttribute('aria-pressed', 'true'));
     await u.click(screen.getByRole('button', { name: 'Font' }));

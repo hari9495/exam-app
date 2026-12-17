@@ -161,6 +161,10 @@ export {
 // LRN-12: a session's rating and the manager's training check (ported onto the sessions above).
 export { TrainingFeedbackScreen } from '../growth/learn-me';
 export type { LiveFeedback } from '../growth/learn-feedback-live';
+// Answer 3310 (4): Learning › Saved and the Save toggle.
+export { SavedScreen, SaveToggle, type LiveSaved, type SavedItem, type SavedKind } from '../growth/learn-saved-live';
+// Answer 3310 (8): shared tags (Learning › Tags and the tags editor).
+export { TagsScreen, TagsEditor, type LiveTags, type LiveTagsPage, type CompanyTag, type TaggedItem, type TagKind } from '../growth/content-tags-live';
 // G3d: skills (LRN-09, 10, 15), training needs and budgets (LRN-11), and the committees' counts (answer 2620).
 export { SkillsProfileScreen, SkillSuggestionsScreen } from '../growth/learn-me';
 export { TeamSkillsMatrixScreen, TrainingNeedsScreen } from '../growth/learn-admin';
@@ -193,7 +197,7 @@ export { HomeReminderCards, dismissedToday, dismissForToday, type HomeReminder }
 // T2-F 82 (answer 2887): the stub an in-app moved page shows for 6 months.
 export { AccessDeniedState, AvailabilityState, MovedPageState, NotFoundState } from '../settings/help';
 // T2-H (answer 2741): the designed phone screens, live at phone width (the tab landings, Home, search, settings).
-export { MobileAnnouncementScreen, MobileExpensesScreen, MobileFirstRunScreen, type LiveFirstRun, type LiveMobileAnnouncement, type LiveMobileExpenses, MobileHomeScreen, MobileKudosScreen, MobilePayTabScreen, MobileTimeTabScreen, type LiveMobileHome, type LiveMobilePay, type LiveMobileTime, MobileTeamMemberScreen, type LiveMobileTeamMember, type TeamMemberSummary, MobileTodosScreen, type LiveMobileTodos } from '../settings/mobile-home';
+export { MobileAnnouncementScreen, MobileExpensesScreen, MobileFirstRunScreen, type LiveFirstRun, type LiveDeviceLink, type DeviceLinkState, MobileAppLockScreen, type LiveAppLock, MobileOfflineCheckInScreen, type QueuedPunch, MobileThisPhoneScreen, type LiveThisPhone, type LiveMobileAnnouncement, type LiveMobileExpenses, MobileHomeScreen, MobileKudosScreen, MobilePayTabScreen, MobileTimeTabScreen, type LiveMobileHome, type LiveMobilePay, type LiveMobileTime, MobileTeamMemberScreen, type LiveMobileTeamMember, type TeamMemberSummary, MobileTodosScreen, type LiveMobileTodos } from '../settings/mobile-home';
 export { MobileHelpTicketsScreen, MobilePolicyAckScreen, MobileProfileScreen, type LiveMobileProfile, type LiveMobileHelp, MobileMeTabScreen, MobileMoreScreen, MobilePrivacyScreen, type LiveMobilePrivacy, MobileMyExitScreen, type LiveMobileMyExit, type MyExitSummary, MobilePresenceConsentScreen, type LiveMobilePresenceConsent, MobileVisitorsScreen, MobileProbationReviewScreen, type LiveMobileProbation, MobileLearningScreen, type LiveMobileLearning, MobileRequestTypePickerScreen, MobileRequestsTabScreen, MobileSettingsScreen, type LiveRequestTypePicker, type LiveMobileMe, type LiveMobileMore, type LiveMobileRequests, type LiveMobileSettings, MobileGrowthScreen, type LiveMobileGrowth } from '../settings/mobile-me';
 export { MobileSearchScreen, type LiveMobileSearch } from '../platform-a/shell-home';
 // Platform tools group 3 (rules, validation, lookups and "why"): the designed screens with `live`.
@@ -216,3 +220,6 @@ export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPo
 export { JobsErrorsScreen } from '../platform-b/growth-screens';
 export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';
 export type { LiveAiBuild } from '../platform-b/ai-build-live';
+// Answer 3310 (1): outside links to an article or policy, and the outsider's page.
+export { OutsideShareCard, SharedItemScreen } from '../ops/kb-outside-share';
+export type { LiveOutsideShare, OutsideLink, ShareGateView, SharedItem, SharedItemProps } from '../ops/kb-outside-share';

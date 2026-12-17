@@ -1,0 +1,7 @@
+---
+# Rules ignored on purpose (checked 17 Dec 2026):
+# android_task_hijacking1/2: targetSdkVersion is 35 (variables.gradle), above the 28/29 the rule names as the platform fix;
+# mobsfscan reads only the manifest and cannot see it. MainActivity also has taskAffinity="".
+ignore-rules:
+  - android_task_hijacking1
+  - android_task_hijacking2

@@ -36,6 +36,11 @@ describe('device punch time window (72 h back, 2 min ahead)', () => {
     else expect(got).toMatch(want as RegExp);
   });
   it('an invalid time is refused', () => expect(punchTimeProblem(new Date('nope'), NOW)).toMatch(/not a valid time/));
+  it('answer 3347: the company may allow less than 72 hours offline, never more', () => {
+    expect(punchTimeProblem(ago(13 * 3_600_000), NOW, 12)).toMatch(/more than 12 hours old/);
+    expect(punchTimeProblem(ago(11 * 3_600_000), NOW, 12)).toBeNull();
+    expect(punchTimeProblem(ago(73 * 3_600_000), NOW, 500)).toMatch(/more than 72 hours old/);
+  });
 });
 
 describe('PIN lock maths (kiosk.pin_tries, then 15 minutes)', () => {

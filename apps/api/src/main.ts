@@ -6,6 +6,7 @@ import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-option
 import { configureTrustProxy } from '@exam-platform/shared';
 import { AppModule } from './app.module';
 import { InternalAppModule } from './internal-app.module';
+import { devAttestationOn } from './time/device-key';
 import { assertProductionSecrets, resolveInternalBindHost } from './bootstrap-config';
 import { mountSmsCallbackBody } from './sms-channel/sms-channel.controller';
 import { mountInboundMailBody } from './service-desk/channels.controller';
@@ -22,6 +23,7 @@ const JSON_BODY_LIMIT = '7mb';
 async function bootstrap() {
   // Security review F9: never run in production on the example secrets.
   assertProductionSecrets();
+  devAttestationOn(); // answer 3347 (4): refuses to start with PHONE_DEV_ATTESTATION=on in production
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   configureTrustProxy(app);
   // The Stripe webhook must verify an HMAC over the EXACT raw request bytes, so it needs the raw

@@ -67,8 +67,8 @@ describe('Time & Leave settings (S-2): every hidden setting has a field', () => 
     // 54 with answer 3233's earned-leave law; 60 with answers 3251, 3252, 3254, 3256, 3259 (and the deduct order).
     // 73 with absent-days alert; 72 with answers 3320 (2)'s availability notice and 3320 (3)'s giveaway (2); 69 with answers 3301 (1) / 3320 (1)'s punch reminders (2) and 3320 (4)'s auto clock-out; 66 with answer 3301 (2)'s named people; 65 with answer 3299 (f)'s late-night hours; 64 with answer 3299 (e)'s office hours; 63 with answer 3311 (2)'s absence-score period; 62 with answer 3299 (a)'s absence score and its warning number.
     // 79 with answer 3300 (4)'s shift from the check-in time; 78 with answer 3300 (3)'s shift allowance minimum hours; 77 with answer 3300 (5)'s weekly minimum and maximum (3); 74 with answer 3300 (6)'s hours on a holiday or leave day.
-    expect(keys).toHaveLength(79);
-    expect(new Set(keys).size).toBe(79);
+    expect(keys).toHaveLength(83); // 3347 (b) offline punch hours, device integrity, app lock and its minutes.
+    expect(new Set(keys).size).toBe(83);
     expect(TIME_SETTINGS['3.11']).toBeUndefined();
     // The one 3.11 is Projects' page: its pre-fill switch is owned by the projects API since P-3 (answer 1409).
     const v = { 'projects.enabled': 'on', 'timesheet.tool_suggestions': 'off' };

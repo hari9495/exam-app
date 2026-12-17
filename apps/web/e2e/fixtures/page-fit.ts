@@ -359,6 +359,7 @@ export const PAGE_FIT_ROUTES: string[] = [
   '/yx/time/my-field-day',
   '/yx/time/my-open-shifts',
   '/yx/time/my-standby',
+  '/yx/time/this-phone',
   '/yx/time/open-shifts',
   '/yx/time/overtime',
   '/yx/time/overtime-review',

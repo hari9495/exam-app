@@ -1,0 +1,10 @@
+Answer 3347: attributes set on <application> in android/app/src/main/AndroidManifest.xml after `cap add android`
+(to apply after the founder approves the native toolchain):
+    android:allowBackup="false"
+    android:fullBackupContent="false"
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    android:networkSecurityConfig="@xml/network_security_config"
+    android:usesCleartextTraffic="false"
+and on the main <activity>: android:configChanges includes orientation|screenSize|screenLayout|smallestScreenSize
+(rotation keeps state). Release build: minifyEnabled true, shrinkResources true (R8); signing by Play App Signing
+(the founder's key, never in this repo).

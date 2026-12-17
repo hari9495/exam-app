@@ -354,6 +354,8 @@ model Session {
   // The identity provider that signed this session in (SSO only): disabling it ends the session.
   identityProviderId String?           @map("identity_provider_id") @db.Uuid
   identityProvider   IdentityProvider? @relation(fields: [identityProviderId], references: [id], onDelete: SetNull)
+  // Answer 3347 (b): signed in on the store app with a bound phone key: each refresh must be signed by that phone.
+  deviceKeyId        String?           @map("device_key_id") @db.Uuid
 
   @@index([userId, createdAt])
   @@index([organizationId, lastSeenAt])
@@ -5287,6 +5289,9 @@ model SdKbSpace {
   createdBy      String?  @map("created_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Answer 3310 (2): asked to go public, waiting for a second space manager.
+  publicRequestedBy String?   @map("public_requested_by") @db.Uuid
+  publicRequestedAt DateTime? @map("public_requested_at") @db.Timestamptz(3)
 
   @@unique([organizationId, slug])
   @@map("sd_kb_spaces")
@@ -13845,6 +13850,15 @@ model TimeDevice {
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   version        Int       @default(1)
+  // Answer 3347 (b): the phone's own P-256 key (base64 SPKI), how it was attested, and the head of its punch chain.
+  publicKey      String?   @map("public_key")
+  keyAttestation String?   @map("key_attestation") @db.VarChar(10)
+  keyBoundAt     DateTime? @map("key_bound_at") @db.Timestamptz(3)
+  chainHead      String?   @map("chain_head") @db.Char(64)
+  // Answer 3347: what the app reported about the phone when its key was bound (root, jailbreak, emulator, debugger, hooking).
+  integritySignals String[] @default([]) @map("integrity_signals") @db.VarChar(12)
+  // Answer 3347: when the phone's attestation last passed (at binding, then once a day at refresh).
+  attestedAt     DateTime? @map("attested_at") @db.Timestamptz(3)
 
   @@index([organizationId, employeeId, kind, installHash], map: "time_devices_person_hash_idx")
   @@map("time_devices")
@@ -13873,6 +13887,27 @@ model KioskFaceEnrolment {
 
   @@id([organizationId, employeeId])
   @@map("kiosk_face_enrolments")
+}
+
+/// Answer 3347 (b): a phone punch HR must look at (refused or accepted with a doubt).
+model DevicePunchFlag {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  deviceId       String    @map("device_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  clientRef      String    @map("client_ref") @db.Uuid
+  kind           String    @db.VarChar(10)
+  punchedAt      DateTime  @map("punched_at") @db.Timestamptz(3)
+  reason         String    @db.VarChar(20)
+  accepted       Boolean
+  punchId        String?   @map("punch_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  reviewedBy     String?   @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, deviceId, clientRef, reason], map: "device_punch_flags_one_idx")
+  @@index([organizationId, reviewedAt, createdAt], map: "device_punch_flags_open_idx")
+  @@map("device_punch_flags")
 }
 
 model DevicePunchReceipt {
@@ -14334,6 +14369,75 @@ model EngSpace {
   members        EngSpaceMember[]
 
   @@map("eng_spaces")
+}
+
+/// Answer 3310 (8): a company tag shared by help articles, courses, policies and company documents.
+/// One per name whatever the case (unique index on lower(name) in the migration).
+model ContentTag {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  name           String           @db.VarChar(40)
+  createdBy      String?          @map("created_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  links          ContentTagLink[]
+
+  @@map("content_tags")
+}
+
+/// Answer 3310 (8): a tag on one item (article · course · policy · document).
+model ContentTagLink {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  tagId          String     @map("tag_id") @db.Uuid
+  tag            ContentTag @relation(fields: [tagId], references: [id], onDelete: Cascade, map: "content_tag_links_tag_fkey")
+  kind           String     @db.VarChar(10)
+  refId          String     @map("ref_id") @db.Uuid
+  createdBy      String?    @map("created_by") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tagId, kind, refId], map: "content_tag_links_key")
+  @@index([organizationId, kind, refId], map: "content_tag_links_ref_idx")
+  @@map("content_tag_links")
+}
+
+/// Answer 3310 (1): an outside link to one published article or policy (token stored only as SHA-256; password as argon2).
+model KbOutsideShare {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  refId          String    @map("ref_id") @db.Uuid
+  title          String    @db.VarChar(200)
+  createdBy      String    @map("created_by") @db.Uuid
+  tokenHash      String    @unique(map: "kb_outside_shares_token_key") @map("token_hash") @db.Char(64)
+  gate           String    @db.VarChar(10)
+  passwordHash   String?   @map("password_hash")
+  email          String?   @db.VarChar(320)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedBy      String?   @map("revoked_by") @db.Uuid
+  failedTries    Int       @default(0) @map("failed_tries")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  opens          Int       @default(0)
+  lastOpenedAt   DateTime? @map("last_opened_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, kind, refId], map: "kb_outside_shares_ref_idx")
+  @@map("kb_outside_shares")
+}
+
+/// Answer 3310 (4): a person's Saved list (help articles, policies, courses).
+model SavedItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  /// article · policy · course
+  kind           String   @db.VarChar(10)
+  refId          String   @map("ref_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userId, kind, refId], map: "saved_items_key")
+  @@index([organizationId, userId, createdAt], map: "saved_items_user_idx")
+  @@map("saved_items")
 }
 
 /// Answer 3319 (5): who joined an interest group.
