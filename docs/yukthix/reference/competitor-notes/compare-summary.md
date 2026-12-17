@@ -1526,3 +1526,8 @@ Founder answers, 17 Dec 2026 (product discussion):
 - 3372 (on 3370): founder: the build-time translation of only our fixed words is good, "let us work on this". Tool (AI or Bhashini translation API for our words only) to decide Mon 21 Dec. Monday list: docs/yukthix/build/MONDAY-2026-12-21.md.
 - 3373 (refines 3363): founder: do not hide what is built; give each role only the screens it needs (employee, manager, HR/admin, payroll), compared with Keka (founder has full access, founder signs in) and Zoho. Role-to-screen map for founder approval Mon 21 Dec.
 - 3374 (on 3370/3372): founder: use Bhashini for YukthiX's own words. Lead: yes, at release time on our fixed words only; not live page translation, because a live page also holds customer data and is sent whole.
+- 3375: no CA budget (quotes run to lakhs). Plan: official-calculator cross-check of payroll test cases, side-by-side pilot payroll checked by the pilot company's own accountant, small fixed-scope CA check later.
+- 3376: founder asked the lead to prepare the legal papers (privacy policy, terms, data processing agreement, grievance officer). Lead drafts from the real product; a lawyer reviews.
+- 3377: price explained; research competitor pricing and propose a rough price before the pilot.
+- 3378: founder asked for a demo company; lead builds it.
+- Hosting: founder: after development; plan discussed Mon 21 Dec.
