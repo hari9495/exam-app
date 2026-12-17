@@ -203,7 +203,8 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     expect(sent).toEqual({ sent: true, channel: 'sms', to: `••••••${mobile.slice(-4)}` });
     const text = texts.at(-1)!;
     expect(text).toMatchObject({ to: mobile, channel: 'sms', organizationId: org.A.id });
-    expect(email.send.mock.calls.some(([m]) => /^\d{6}/.test(m.subject))).toBe(false);
+    // The text-message code is never also emailed (other codes from earlier steps may still be in flight, so match this one).
+    expect(email.send.mock.calls.some(([m]) => String(m.subject).includes(text.code) || String(m.html ?? '').includes(text.code))).toBe(false);
     // The store keeps a keyed hash, never the code.
     const kept = await redis.hgetall(`letter-sign:${org.A.id}:${ids.plain}:${ids.person}`);
     expect(kept.channel).toBe('sms');
