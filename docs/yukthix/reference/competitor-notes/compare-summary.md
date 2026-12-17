@@ -1531,3 +1531,4 @@ Founder answers, 17 Dec 2026 (product discussion):
 - 3377: price explained; research competitor pricing and propose a rough price before the pilot.
 - 3378: founder asked for a demo company; lead builds it.
 - Hosting: founder: after development; plan discussed Mon 21 Dec.
+- 3379 (on 3375): founder: lead does the official-calculator check (30-50 sample employees) from Mon 21 Dec. Pilot check made easy: YukthiX itself produces the difference report; if a company will not run side by side, use their last 2-3 months (import inputs, compare with what they actually paid). Small paid CA check of a fixed case list once revenue comes in.
