@@ -1,5 +1,7 @@
 # YukthiX build standard (every feature, every builder)
 
+> Before "done", tick every row you touched in [build/RULES-CHECKLIST.md](build/RULES-CHECKLIST.md): each rule and the check that catches it.
+
 The founder's rule (29 Oct 2026): think through every rule before building, build it production-grade, test every positive and
 negative path. Rework costs more than doing it right once. A builder follows every line below; "done" means all of it.
 
