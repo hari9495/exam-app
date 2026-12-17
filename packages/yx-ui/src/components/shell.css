@@ -175,8 +175,8 @@
   position: sticky; top: 0; z-index: var(--yx-z-sticky);
   display: flex; align-items: center; gap: var(--yx-space-3);
   /* Answer 3347: below a notch or status bar (viewport-fit=cover); 0 everywhere else. */
-  box-sizing: border-box;
-  height: calc(var(--yx-shell-bar) + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) var(--yx-space-4) 0;
+  /* content-box: the bar keeps its height plus the 1px border; the notch inset adds on top as padding. */
+  height: var(--yx-shell-bar); padding: env(safe-area-inset-top, 0px) var(--yx-space-4) 0;
   background: var(--yx-color-bg-surface);
   border-bottom: var(--yx-border-width) solid var(--yx-color-border);
   font-family: var(--yx-font-sans); font-size: var(--yx-text-body); color: var(--yx-color-text);
