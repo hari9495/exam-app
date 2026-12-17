@@ -194,6 +194,8 @@ describe('Letters: Zoho Sign follow-ups (answers 3318, 3325, 3327)', () => {
     // Email stays the default.
     await noCooldown();
     expect((await api('emp', 'post', `/letters/${ids.plain}/sign/code`).expect(200)).body).toMatchObject({ channel: 'email' });
+    // The email goes out asynchronously: wait for it, so it cannot land after the mockClear below (flaked in CI 17 Dec 2026).
+    for (let i = 0; i < 50 && !email.send.mock.calls.some(([m]) => /^\d{6}/.test(m.subject)); i++) await new Promise((r) => setTimeout(r, 100));
     await setting('letters.accept.code_channel', 'sms');
     await noCooldown();
     email.send.mockClear();
