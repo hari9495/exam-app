@@ -1532,3 +1532,8 @@ Founder answers, 17 Dec 2026 (product discussion):
 - 3378: founder asked for a demo company; lead builds it.
 - Hosting: founder: after development; plan discussed Mon 21 Dec.
 - 3379 (on 3375): founder: lead does the official-calculator check (30-50 sample employees) from Mon 21 Dec. Pilot check made easy: YukthiX itself produces the difference report; if a company will not run side by side, use their last 2-3 months (import inputs, compare with what they actually paid). Small paid CA check of a fixed case list once revenue comes in.
+
+Pricing (founder, 18 Dec 2026; builds on 2462-2465 "YukthiX One" plan, mechanism still at the end, prices set in the console, never in code):
+- 3380: HR product "YukthiX Complete": every HR feature, Rs 99 per employee per month + 18% GST; yearly upfront = 2 months free; minimum Rs 999 a month; no setup fee; free data import; founding offer for the first 50 companies: Rs 49 for year one (feedback, testimonial, logo); pilot: 3 months free then founding price. Founder: "it works for me".
+- 3381: bring your own for per-use outside services (WhatsApp, SMS, AI model, e-sign, background checks): free if the company brings its own account; using YukthiX's is a paid add-on. Lead: plain email (sign-in codes, notices) stays included.
+- 3382: Hire (ATS) and Assess (proctoring) are separate products, priced by their own use, not by employees: proposal per recruiter per month (Hire) and per candidate test (Assess); each product added beside another gets 30 percent off that product; YukthiX One = all three. Exact Hire/Assess numbers after a competitor check (Mon 21 Dec), founder decides.
