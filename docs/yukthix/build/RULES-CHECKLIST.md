@@ -76,6 +76,17 @@ Monday 21 Dec: close the GAP rows first (a check where it is cheap), then audit 
 | E9 | Works on a phone the same way (same words, same steps) | phone matrix + page-fit | PARTIAL |
 | E10 | First-time test: someone who never saw YukthiX does the top tasks without help; every place they hesitate is a finding | Founder + real users before launch | MANUAL |
 
+## F. Production-ready (20 checks from the "Production-ready AI code" playbook the founder shared, 18 Dec 2026)
+
+Build side (in place, keep it): 1 authentication, 2 authorization (RBAC + RLS + negative tests), 3 input validation, 4 transactions,
+5 rate limits (throttlers), 7 automated tests (CI), 8 secret scan (gitleaks), 9 dependency scan (npm audit, OSV), 16 phone sizes.
+Partly: 6 error handling (check no stack trace ever reaches the browser), 10 migrations (forward-only proven; old and new app
+running together during a release not tested), 13 request logging (check request IDs and that personal data is masked),
+15 accessibility (key screens only), 19 code review (lead + second reviewer), 20 security testing (security review planned, ASVS L2).
+GAP, all need the server (hosting comes after development, founder): 11 staging then production release pipeline,
+12 monitoring and alerts with an owner, 14 load test (p95 time at normal vs peak), 17 encrypted backups + a rehearsed restore,
+18 rollback plan. These MUST be done before the first pilot company puts real data in.
+
 ## Monday order (cheapest checks that close the biggest gaps first)
 1. A2 menu guard (biggest miss so far), then the menu design pass (3359) makes it pass.
 2. A5/A6 widen ui-rules-guard to every area (fix what it finds).
