@@ -42,6 +42,21 @@ describe('SystemEventsExceptionFilter', () => {
     expect(superCatch).toHaveBeenCalled();
   });
 
+  it('never sends crash details to the screen: the user gets only the plain 500 body (production check 6)', () => {
+    superCatch.mockRestore();
+    const reply = jest.fn();
+    const real = new SystemEventsExceptionFilter(
+      { httpAdapter: { reply, isHeadersSent: () => false, end: jest.fn() } } as never,
+      { record } as unknown as SystemEventsService,
+      'api',
+    );
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    real.catch(new Error('DB password=secret at prisma.ts:42'), { ...httpHost({ method: 'GET', originalUrl: '/x' }), getArgByIndex: () => ({}) } as unknown as ArgumentsHost);
+    expect(reply).toHaveBeenCalledWith(expect.anything(), { statusCode: 500, message: 'Internal server error' }, 500);
+    expect(JSON.stringify(reply.mock.calls[0][1])).not.toMatch(/secret|prisma|stack/);
+    superCatch = jest.spyOn(Object.getPrototypeOf(SystemEventsExceptionFilter.prototype), 'catch').mockImplementation(() => undefined);
+  });
+
   it('records deliberate 5xx HttpExceptions', () => {
     filter.catch(new InternalServerErrorException('it broke'), httpHost());
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));

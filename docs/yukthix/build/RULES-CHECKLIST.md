@@ -80,7 +80,7 @@ Monday 21 Dec: close the GAP rows first (a check where it is cheap), then audit 
 
 Build side (in place, keep it): 1 authentication, 2 authorization (RBAC + RLS + negative tests), 3 input validation, 4 transactions,
 5 rate limits (throttlers), 7 automated tests (CI), 8 secret scan (gitleaks), 9 dependency scan (npm audit, OSV), 16 phone sizes.
-Partly: 6 error handling (check no stack trace ever reaches the browser), 10 migrations (forward-only proven; old and new app
+AUTO since 19 Dec: 6 error handling (a crash shows only "Internal server error"; guard test in packages/shared system-events-exception.filter.spec.ts). Partly: 10 migrations (forward-only proven; old and new app
 running together during a release not tested), 13 request logging (check request IDs and that personal data is masked),
 15 accessibility (key screens only), 19 code review (lead + second reviewer), 20 security testing (security review planned, ASVS L2).
 GAP, all need the server (hosting comes after development, founder): 11 staging then production release pipeline,
